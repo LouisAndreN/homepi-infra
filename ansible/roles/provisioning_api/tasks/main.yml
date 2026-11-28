@@ -534,10 +534,18 @@
   register: api_geo_csv
   failed_when: false
 
-- name: Address list not downloaded (location search unavailable, the rest goes on)
+# The decisions below look at the file itself: with failed_when: false the download result never says
+# "failed", so a guard on it let the build run without the list and fail the release (v1.8.1, 2026-11-29).
+- name: Address list on disk?
+  ansible.builtin.stat:
+    path: "{{ api_geo_dir }}/japanese-addresses.csv"
+    checksum_algorithm: sha256
+  register: api_geo_csv_file
+
+- name: Address list missing or wrong (location search unavailable, the rest goes on)
   ansible.builtin.debug:
-    msg: "geo: {{ api_geo_csv.msg | default('download failed') }}"
-  when: api_geo_csv.failed | default(false) or (api_geo_csv.status_code | default(200)) not in [200, 304]
+    msg: "geo: list not available ({{ api_geo_csv.msg | default('no message') }}); the search answers 503 until a later apply downloads it"
+  when: not (api_geo_csv_file.stat.exists and api_geo_csv_file.stat.checksum == api_geo_csv_sha256)
 
 - name: Address index present?
   ansible.builtin.stat:
@@ -549,7 +557,8 @@
     argv: [/usr/bin/python3, /opt/homepi/api/geo.py, --build, "{{ api_geo_dir }}/japanese-addresses.csv", "{{ api_geo_dir }}/towns-v2.sqlite"]
     chdir: /
   when:
-    - not (api_geo_csv.failed | default(false))
+    - api_geo_csv_file.stat.exists
+    - api_geo_csv_file.stat.checksum == api_geo_csv_sha256
     - api_geo_csv is changed or not api_geo_index.stat.exists
 
 - name: Address index of v1.7.0 removed (v2 adds the municipality code)
@@ -563,5 +572,5 @@
     owner: root
     group: root
     mode: "0644"
-  when: not ansible_check_mode and (api_geo_index.stat.exists or not (api_geo_csv.failed | default(false)))
+  when: not ansible_check_mode
   failed_when: false

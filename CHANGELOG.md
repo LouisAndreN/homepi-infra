@@ -16,7 +16,11 @@ v1.8.1 fixes the Telegraf configuration of v1.7.0: on Telegraf 1.40 `inputs.exec
 `command = [...]` failed to parse and Telegraf did not restart (2026-11-29 from 00:55, held v1.7.0, fixed by
 hand on the Pi, then by this release). The role's Telegraf test now parses and runs the exec inputs too
 (the collectors replaced by /bin/true), so a configuration error stops the release before the restart.
+v1.8.2: the address list download is best effort again. Its result is forced to "not failed"
+(failed_when: false), so the guard on it let the index build run without the file and fail the release
+(v1.8.1, 2026-11-29). The role now checks the file on disk and its checksum before building.
 
+- `v1.8.2` 2026-11-29: Address list download best effort again (guard on the file, not on the result)
 - `v1.8.1` 2026-11-29: Telegraf exec inputs back to commands (1.40), exec inputs covered by the role test
 - `v1.8.0` 2026-11-29: Forecast of the day on the Energy chart, home area picked on the Pi
 
