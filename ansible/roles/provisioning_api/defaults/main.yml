@@ -19,8 +19,15 @@ api_code_files:
   - {src: "{{ playbook_dir }}/../apps/api/rollout.py", dest: /opt/homepi/api/rollout.py}
   - {src: "{{ playbook_dir }}/../apps/api/nilm_calibration.py", dest: /opt/homepi/api/nilm_calibration.py}
   - {src: "{{ playbook_dir }}/../apps/api/routines.py", dest: /opt/homepi/api/routines.py}
+  - {src: "{{ playbook_dir }}/../apps/api/geo.py", dest: /opt/homepi/api/geo.py}
 api_db: /var/lib/homepi/devices.db
 # /var/lib/homepi is not writable by homepi-api: the backup lives in a directory the role gives it
 api_db_backup: /var/backups/homepi-api/devices.db.before-deploy
 api_db_target_version: 1
 api_health_device: esp32-0a171a18
+# Local address resolver (v1.7.0, apps/api/geo.py): national list of neighbourhoods, Geolonia
+# japanese-addresses (CC BY 4.0), pinned to a commit and its checksum. Downloaded once; the same file for
+# everyone, so the download says nothing about the home. Re-downloadable: not in the nightly backup.
+api_geo_csv_url: https://raw.githubusercontent.com/geolonia/japanese-addresses/384a5b52472363416275ac6c3e30a678b6b1252d/data/latest.csv
+api_geo_csv_sha256: 3edd04b15b787e2e0ae2fcaf3e8201346161048dc808e8f8ca5944d77d00a61b  # gitleaks:allow (checksum of a public file, not a secret)
+api_geo_dir: /var/lib/homepi/geo

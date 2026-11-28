@@ -4,7 +4,8 @@ docs/runbooks/weather.md.
 
 Privacy: the location never leaves the Pi. Every request is for a file that is the same for everyone
 (the national station table, and one file per time holding every AMeDAS station of Japan); the nearest
-stations are chosen here, from the location in Telegraf's environment (HOMEPI_WEATHER_LAT / _LON, SOPS).
+stations are chosen here, from the home set in the dashboard (/var/lib/homepi/location/home.json) or,
+without one, the operator default in Telegraf's environment (HOMEPI_WEATHER_LAT / _LON, SOPS).
 Sunrise and sunset are computed here (NOAA solar position), with no request at all.
 
 Measurements (bucket iot-hot through Telegraf; the hourly Influx task copies them to iot-archives):
@@ -36,11 +37,22 @@ ARCHIVE = os.environ.get("HOMEPI_WEATHER_ARCHIVE", "/var/lib/homepi/weather/amed
 ELEMS = ("precipitation1h", "sun1h", "temp")
 
 
-def location(env=os.environ):
+HOME_FILE = os.environ.get("HOMEPI_LOCATION_FILE", "/var/lib/homepi/location/home.json")
+
+
+def location(env=os.environ, home_file=None):
+    """The home chosen in the dashboard (Settings, resolved on the Pi, v1.7.0) when there is one,
+    else the operator default from SOPS (Telegraf's environment)."""
+    lat = lon = None
     try:
-        lat, lon = float(env["HOMEPI_WEATHER_LAT"]), float(env["HOMEPI_WEATHER_LON"])
-    except (KeyError, ValueError):
-        raise SystemExit("homepi-weather: HOMEPI_WEATHER_LAT / HOMEPI_WEATHER_LON missing or not numbers")
+        with open(home_file or HOME_FILE, encoding="utf-8") as f:
+            home = json.load(f)
+        lat, lon = float(home["lat"]), float(home["lon"])
+    except (OSError, ValueError, KeyError, TypeError):
+        try:
+            lat, lon = float(env["HOMEPI_WEATHER_LAT"]), float(env["HOMEPI_WEATHER_LON"])
+        except (KeyError, ValueError):
+            raise SystemExit("homepi-weather: no home location (dashboard Settings) and HOMEPI_WEATHER_LAT / _LON missing")
     if not (20 <= lat <= 46 and 122 <= lon <= 154):
         raise SystemExit("homepi-weather: location outside Japan (AMeDAS covers Japan only)")
     return lat, lon

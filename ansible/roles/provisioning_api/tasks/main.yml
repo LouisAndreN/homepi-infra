@@ -511,3 +511,52 @@
   delay: 3
   until: api_state.rc == 0
   when: not (ansible_check_mode and (api_checker is changed or api_code_probe is changed))
+
+# Local address resolver (v1.7.0). Best effort: without the index the location search answers 503 and
+# the weather keeps the operator default (SOPS); a failed download (GitHub down) never holds a release.
+- name: Address index directory
+  ansible.builtin.file:
+    path: "{{ api_geo_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: National list of neighbourhoods (pinned commit and checksum)
+  ansible.builtin.get_url:
+    url: "{{ api_geo_csv_url }}"
+    dest: "{{ api_geo_dir }}/japanese-addresses.csv"
+    checksum: "sha256:{{ api_geo_csv_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 120
+  register: api_geo_csv
+  failed_when: false
+
+- name: Address list not downloaded (location search unavailable, the rest goes on)
+  ansible.builtin.debug:
+    msg: "geo: {{ api_geo_csv.msg | default('download failed') }}"
+  when: api_geo_csv.failed | default(false) or (api_geo_csv.status_code | default(200)) not in [200, 304]
+
+- name: Address index present?
+  ansible.builtin.stat:
+    path: "{{ api_geo_dir }}/towns.sqlite"
+  register: api_geo_index
+
+- name: Address index built from the list (read-only for the API)
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /opt/homepi/api/geo.py, --build, "{{ api_geo_dir }}/japanese-addresses.csv", "{{ api_geo_dir }}/towns.sqlite"]
+    chdir: /
+  when:
+    - not (api_geo_csv.failed | default(false))
+    - api_geo_csv is changed or not api_geo_index.stat.exists
+
+- name: Address index readable by the API
+  ansible.builtin.file:
+    path: "{{ api_geo_dir }}/towns.sqlite"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not ansible_check_mode and (api_geo_index.stat.exists or not (api_geo_csv.failed | default(false)))
+  failed_when: false

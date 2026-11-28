@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStore, useT } from '../store/index.jsx'
 import { LANGUAGES }      from '../i18n/index.js'
+import { HomeLocation } from '../components/HomeLocation.jsx'
 
 export function SettingsTab(){
   const {state,setSettingsBulk}=useStore()
@@ -72,6 +73,12 @@ export function SettingsTab(){
         {applied ? t.settings.applied : t.settings.apply}
       </button>
 
+      {/* Home location (weather): saved on the Pi at once, resolved locally */}
+      <div style={{marginBottom:'var(--sp-6)'}}>
+        <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>Home location (weather)</div>
+        <HomeLocation/>
+      </div>
+
       {/* Danger zone */}
       <div style={{marginBottom:'var(--sp-6)'}}>
         <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>
@@ -91,4 +98,4 @@ export function SettingsTab(){
 
     </div>
   )
-}
+}

@@ -6,7 +6,6 @@ import { NilmCalibrationWizard } from '../components/NilmCalibrationWizard.jsx'
 import { EnergyCalendar } from '../components/EnergyCalendar.jsx'
 import { MonthCalendar } from '../components/MonthCalendar.jsx'
 import { RoutinesEditor } from '../components/RoutinesEditor.jsx'
-import { eventIntervals, findGaps, classifyGaps } from '../energy/timelineEvents.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useNilmLegs } from '../hooks/useNilmLegs.js'
 import { useRoutines } from '../hooks/useRoutines.js'
@@ -295,6 +294,8 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, su
           const x0 = mx(m0), x1 = mx(m1)
           return (
             <g key={r.id}>
+              {m0 >= 0 && <line x1={x0} y1={P.top} x2={x0} y2={laneY} stroke={ROUTINE} strokeWidth="1" strokeDasharray="3 3" opacity="0.55" />}
+              {m1 <= DAY_MIN && <line x1={x1} y1={P.top} x2={x1} y2={laneY} stroke={ROUTINE} strokeWidth="1" strokeDasharray="3 3" opacity="0.55" />}
               <rect x={x0} y={laneY} width={Math.max(2, x1 - x0)} height={8} rx="2" fill={ROUTINE} fillOpacity="0.15" stroke={ROUTINE} strokeWidth="1.2">
                 <title>{`${r.detail} ${fmtClock(r.start)}–${fmtClock(r.end)} (declared)`}</title></rect>
               {x1 - x0 > 46 && <text x={x0 + 4} y={laneY + 6.5} fontSize="7" fill="var(--text2)">{r.detail.slice(0, Math.floor((x1 - x0 - 8) / 4))}</text>}
@@ -325,49 +326,6 @@ function interpPred(curve, m) {
     }
   }
   return curve.at(-1).mid
-}
-
-function PowerChart({ pts, nowMin, baseW, bands = [], H = 150 }) {
-  const [hm, hover] = useMinuteHover()
-  const pw = CW - CPAD.left - CPAD.right, ph = H - CPAD.top - CPAD.bottom
-  const maxW = Math.max(...pts.map(p => p.v), 100)
-  const { max: yMax, ticks } = niceScale(maxW)
-  const mx = m => CPAD.left + (m / DAY_MIN) * pw
-  const vy = v => CPAD.top + (1 - Math.max(0, v) / yMax) * ph
-  const segs = toSegments(pts, mx, vy, 2.5)
-
-  let hv = null
-  if (hm != null && pts.length) {
-    const near = pts.reduce((b, p) => Math.abs(p.m - hm) < Math.abs(b.m - hm) ? p : b, pts[0])
-    if (Math.abs(near.m - hm) <= 2) hv = near
-  }
-
-  return (
-    <div data-no-swipe style={{ position: 'relative' }}>
-      <svg width="100%" viewBox={`0 0 ${CW} ${H}`} style={{ display: 'block', touchAction: 'pan-y' }} {...hover}
-        role="img" aria-label={`Whole-home power today, 1-minute mean, peak ${fmtW(maxW)}`}>
-        <TimeAxes H={H} yMax={yMax} ticks={ticks} unit="W" fmtTick={v => v >= 1000 ? `${+(v / 1000).toFixed(2)}k` : Math.round(v)} />
-        {bands.map((b, i) => {
-          const x0 = mx(Math.max(0, b.m0)), x1 = mx(Math.min(DAY_MIN, b.m1))
-          if (x1 <= x0) return null
-          return <rect key={`b${i}`} x={x0} y={CPAD.top} width={Math.max(1, x1 - x0)} height={ph} fill={b.update ? 'var(--warn)' : 'var(--text3)'} opacity={b.suspect ? 0.08 : b.update ? 0.18 : 0.12}>
-            <title>{b.suspect ? 'Readings right after a Teensy update may be wrong' : b.update ? 'Teensy update: no readings (not filled)' : 'No NILM readings (not filled)'}</title>
-          </rect>
-        })}
-        {isNum(baseW) && <line x1={CPAD.left} y1={vy(baseW)} x2={CPAD.left + pw} y2={vy(baseW)} stroke="var(--text3)" strokeWidth="1" strokeDasharray="2 3" opacity="0.8" />}
-        {segs.map((s, i) => <polyline key={i} points={s} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" />)}
-        <line x1={mx(nowMin)} y1={CPAD.top} x2={mx(nowMin)} y2={CPAD.top + ph} stroke="var(--text3)" strokeWidth="0.7" strokeDasharray="3 3" opacity="0.6" />
-        {hv && <>
-          <line x1={mx(hv.m)} y1={CPAD.top} x2={mx(hv.m)} y2={CPAD.top + ph} stroke="var(--text2)" strokeWidth="0.8" />
-          <circle cx={mx(hv.m)} cy={vy(hv.v)} r="4" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />
-        </>}
-      </svg>
-      {hv && <ChartTooltip x={mx(hv.m)} title={fmtHM(hv.m)} rows={[
-        { label: 'Power (1 min mean)', value: fmtW(hv.v), stroke: 'var(--accent)' },
-        ...(isNum(baseW) ? [{ label: 'Base load', value: fmtW(baseW), stroke: 'var(--text3)', dash: '2 3' }] : []),
-      ]} />}
-    </div>
-  )
 }
 
 // This week (Monday first) next to the same weekday of last week: last week = dashed outline (as in the
@@ -504,6 +462,10 @@ function ContractModal({contract,onSave,onCancel}){
     <Modal onClose={onCancel}>
       <div className="hp-card hp-card--elevated" style={{boxShadow:'var(--shadow-3)',padding:'var(--sp-5)',width:'min(500px,100%)',maxHeight:'88vh',overflow:'auto'}}>
         <div style={{fontSize:'var(--fs-md)',fontWeight:700,marginBottom:'var(--sp-4)'}}>Edit Contract</div>
+        <PeakTimeline24h />
+        <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',margin:'calc(-1 * var(--sp-2)) 0 var(--sp-4)'}}>
+          Reference pattern only: costs use the contract tiers below, not these periods.
+        </div>
 
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-4)'}}>
           <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>Name</div>
@@ -666,16 +628,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   const todayDay = useMemo(() => buildDays(tdayPts, 1, now).get(todayKey) || null, [tdayPts, todayKey, now])
   const todayKwh = todayDay?.total ?? (tday.loading ? null : 0)
   const todayCoverage = todayDay ? todayDay.filled / Math.max(1, Math.ceil(nowMin)) : null
-  const powerPts = useMemo(() => tdayPts.map(p => ({ m: (p.t - todayMs) / 60000, v: p.w })), [tdayPts, todayMs])
-  const evToday = useFlux(useMemo(() => FLUX.homepiEvents(fluxTime(todayMs)), [todayMs]), 60000)
-  const todayBands = useMemo(() => {
-    const evs = eventIntervals(evToday.data, now)
-    const { gaps, suspect } = classifyGaps(findGaps(tdayPts.map(p => p.t + 60000), todayMs, Math.min(now, todayMs + DAY_MIN * 60000), 150), evs)
-    const toM = t => (t - todayMs) / 60000
-    return [...gaps.map(g => ({ m0: toM(g.start), m1: toM(g.end), update: !!g.cause })), ...suspect.map(g => ({ m0: toM(g.start), m1: toM(g.end), update: true, suspect: true }))]
-  }, [evToday.data, tdayPts, todayMs, Math.floor(now / 60000)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const peak = useMemo(() => powerPts.reduce((b, p) => (!b || p.v > b.v) ? p : b, null), [powerPts])
-  const baseW = useMemo(() => percentile(powerPts.map(p => p.v), 0.05), [powerPts])
 
   // ── CT polarity: per leg, over the last windowMin of 1-min means
   const polarity = useMemo(() => {
@@ -730,14 +682,10 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
     return { kwh: s, partial: !oldestKey || oldestKey > firstOfMonth }
   }
   const mtdToday = monthBefore(todayKey)
-  const yKey = dayKeyOf(addDays(today, -1))
-  const mtdYesterday = monthBefore(yKey)
 
   const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract)
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
-  const costYesterday = yesterday ? dayCost(yesterday.total, mtdYesterday.kwh, activeContract) : null
 
-  const ySameTime = yesterday ? cumAt(yesterday, nowMin) : null
   const verdict = !pred || !yesterday || !(yesterday.total > 0) ? null
     : pred.total < yesterday.total * 0.95 ? { kind: 'below', icon: '✓', color: 'var(--ok)', text: `${((1 - pred.total / yesterday.total) * 100).toFixed(0)}% below yesterday` }
     : pred.total > yesterday.total * 1.05 ? { kind: 'above', icon: '⚠', color: 'var(--danger)', text: `${((pred.total / yesterday.total - 1) * 100).toFixed(0)}% above yesterday` }
@@ -755,7 +703,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   const weather = useWeather(15)
   const routinesToday = useMemo(() => expandRoutines(routines, todayMs, todayMs + DAY_MIN * 60000 - 1), [routines, todayMs])
 
-  const curPeriod = getCurrentPeriod()
 
   function handleSaveContract(form) {
     if (editingContract === 'new') addContract(form)
@@ -830,10 +777,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
               <Kpi icon="📊" label="Today so far" value={fmtKwh(todayKwh)} sub={`${fmtYen(costToday)} · coverage ${fmtPct(todayCoverage)}`} />
               <Kpi icon="🎯" label="Day prediction" value={pred ? fmtKwh(pred.total) : '—'}
                 sub={pred ? `${fmtKwh(pred.lo, 1)}–${fmtKwh(pred.hi, 1)} · ${fmtYen(costPred)}` : (hist.loading ? 'loading history…' : 'not enough history yet')} />
-              <Kpi icon="📅" label="Yesterday" value={yesterday ? fmtKwh(yesterday.total) : '—'}
-                sub={yesterday ? `${fmtKwh(ySameTime)} at this time · ${fmtYen(costYesterday)}` : (hist.loading ? 'loading…' : 'no data')} />
-              <Kpi icon="⏫" label="Peak today" value={peak ? fmtW(peak.v) : '—'} sub={peak ? `at ${fmtHM(peak.m)} · 1 min mean` : '—'} />
-              <Kpi icon="🌙" label="Base load" value={fmtW(baseW)} sub="5th percentile today · always-on" />
             </div>
 
             {verdict && (
@@ -883,20 +826,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
             </div>
             <WeekChart week={week} pred={pred} weatherKinds={weather.kinds} />
             <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 2 }}>faded = partial day or &lt;{Math.round(ENERGY.minCoverage * 100)}% data</div>
-          </Section>
-
-          <Section title="Power today (1 min mean)" right={<Legend items={[
-            { label: 'Whole home', stroke: 'var(--accent)' },
-            { label: 'Base load', stroke: 'var(--text3)', dash: '2 3' },
-          ]} />}>
-            <PowerChart pts={powerPts} nowMin={nowMin} baseW={baseW} bands={todayBands} />
-          </Section>
-
-          <Section title="Tariff periods">
-            <PeakTimeline24h />
-            <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
-              Now: {curPeriod.label}. Reference pattern only: costs above use the contract tiers, not these periods.
-            </div>
           </Section>
 
           {/* Data provenance: what the numbers are made of */}

@@ -10,6 +10,7 @@
     - homepi-gitops@.service
     - homepi-gitops-apply.timer
     - homepi-gitops-check.timer
+    - homepi-gitops-push.path
   register: gitops_units
 
 - name: Reload systemd when a unit changed
@@ -17,10 +18,11 @@
     daemon_reload: true
   when: gitops_units is changed
 
-- name: Switch the timers on or off
+# The push path unit follows the timers: off together (maintenance), on together
+- name: Switch the timers and the push trigger on or off
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: "{{ gitops_timers_enabled }}"
     state: "{{ 'started' if gitops_timers_enabled else 'stopped' }}"
-  loop: [homepi-gitops-apply.timer, homepi-gitops-check.timer]
+  loop: [homepi-gitops-apply.timer, homepi-gitops-check.timer, homepi-gitops-push.path]
   when: not (ansible_check_mode and gitops_units is changed)

@@ -10,7 +10,14 @@ def ok(c, m):
     print(f"  {'ok ' if c else 'BAD'} {m}")
 
 HOME = (35.68, 139.77)   # test location (Tokyo station area), not anyone's home
-ok(w.location({"HOMEPI_WEATHER_LAT": "35.68", "HOMEPI_WEATHER_LON": "139.77"}) == HOME, "location read")
+w.HOME_FILE = "/nonexistent/home.json"
+ok(w.location({"HOMEPI_WEATHER_LAT": "35.68", "HOMEPI_WEATHER_LON": "139.77"}) == HOME, "location read (SOPS default)")
+with tempfile.TemporaryDirectory() as tmp:
+    hf = os.path.join(tmp, "home.json")
+    json.dump({"label": "x", "lat": 43.04, "lon": 141.32}, open(hf, "w"))
+    ok(w.location({"HOMEPI_WEATHER_LAT": "35.68", "HOMEPI_WEATHER_LON": "139.77"}, hf) == (43.04, 141.32), "home set in the dashboard wins")
+    open(hf, "w").write("{broken")
+    ok(w.location({"HOMEPI_WEATHER_LAT": "35.68", "HOMEPI_WEATHER_LON": "139.77"}, hf) == HOME, "unreadable home file: SOPS default")
 for env, why in [({}, "missing"), ({"HOMEPI_WEATHER_LAT": "x", "HOMEPI_WEATHER_LON": "1"}, "not a number"),
                  ({"HOMEPI_WEATHER_LAT": "48.85", "HOMEPI_WEATHER_LON": "2.35"}, "outside Japan")]:
     try: w.location(env); ok(False, f"location {why} refused")
@@ -73,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
     st = json.load(open(w.STATE))
     ok(rc == 0 and [l.rsplit(" ", 1)[1] for l in got if l.startswith("weather,")] == [f"{int(H(11))}000000000", f"{int(H(13))}000000000"],
        "live: hours ending 12:00 and 14:00 written, 13:00 (404) skipped")
-    ok(st["last_end"] == int(H(14)) and st["table_day"] == "2026-11-28", "state: last hour written and the table of the day kept")
+    ok(st["last_end"] == int(H(14)) and st["table_day"] == dt.datetime.now(w.JST).date().isoformat(), "state: last hour written and the table of the day kept")
     ok(sum(l.startswith("weather_daily") for l in got) == 2, "daily lines for yesterday and today")
     urls.clear(); sys.stdout = io.StringIO(); w.main(["homepi-weather"]); sys.stdout = real
     ok(all("amedastable" not in u for u in urls), "second run: table from the state, not fetched again")

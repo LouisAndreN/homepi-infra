@@ -1,4 +1,4 @@
-# Weather at home (v1.6.0, JMA AMeDAS since v1.6.1)
+# Weather at home (v1.6.0, JMA AMeDAS since v1.6.1, home set in the dashboard since v1.7.0)
 
 Hourly weather for the Energy tab: icons per day (week chart, month and year calendars), weather by hour,
 sunrise and sunset on the cumulative chart.
@@ -47,8 +47,8 @@ sudo env $(sudo grep '^HOMEPI_WEATHER_' /var/lib/secrets/telegraf.env | xargs) \
   /usr/local/sbin/homepi-weather --reprocess 2026-12-01 2026-12-31 > /tmp/weather-reprocess.lp
 ```
 
-Size: estimated at a few hundred MB a year (about 1,300 stations per hour, gzip); measure it after a week
-with `sudo du -sh /var/lib/homepi/weather/amedas`. It is excluded from the nightly state backup (it would
+Size: about 20 kB per hour, 0.2 GB a year (measured on 2026-11-28: 520 kB for 24 hours and the station
+table); check with `sudo du -sh /var/lib/homepi/weather/amedas`. It is excluded from the nightly state backup (it would
 grow every backup): the derived points are in InfluxDB and covered by its backups; the raw archive is a
 bonus that a disk loss would take with it. A write error (full disk) is logged and never stops the weather.
 
@@ -81,9 +81,28 @@ rm /tmp/downsample.flux; exit
 
 ## Location
 
-`ansible/secrets/weather.sops.yaml`, keys `weather_lat` and `weather_lon` (decimal degrees). The role
-checks they are plain numbers and writes them to `/var/lib/secrets/telegraf.env` (root, 0600, read by
-systemd). The script refuses a location outside Japan (AMeDAS covers Japan only).
+**Set in the dashboard (v1.7.0):** Settings → Home location. The address is matched on the Pi against a local
+copy of the national list of neighbourhoods (町丁目, Geolonia japanese-addresses, CC BY 4.0, about 190,000
+entries with a representative point), like the local DNS resolver: no request carries it. The address is
+never written anywhere (no file, no log, no audit text); only the neighbourhood picked in the list is
+saved, its point rounded to 0.01° (about 1 km), in `/var/lib/homepi/location/home.json` (written by the
+admin API as homepi-api, read by the collector through the group telegraf, setgid directory). The weather
+follows from the next collector run (15 min). Routes (admin surface): `GET /api/admin/location`,
+`POST /api/admin/location/resolve` (answers candidates, stores nothing), `PUT /api/admin/location` (an id from
+the candidates: the coordinates come from the index, never from the client), `DELETE /api/admin/location`.
+
+The list is downloaded once by the provisioning_api role from a pinned commit with its checksum
+(`api_geo_csv_url`, `api_geo_csv_sha256`; the same file for everyone) to `/var/lib/homepi/geo/`, and indexed
+into `towns.sqlite` (read-only for the API). Best effort: if the download fails the release goes on, the
+search answers 503 and the operator default stays. Re-downloadable, so not in the nightly backup. To move to
+a newer list: change the URL commit and the checksum together. Matching: prefecture optional, district (郡)
+optional, 大字/字 optional, 丁目 in kanji or digits, `1-9-1` read as 一丁目; a partial city (名古屋市) offers its
+wards, an unknown neighbourhood falls back to the city centre.
+
+**Operator default:** `ansible/secrets/weather.sops.yaml`, keys `weather_lat` and `weather_lon` (decimal
+degrees), used while no home is set in the dashboard (and after "Use the operator default instead"). The role
+checks they are plain numbers and writes them to `/var/lib/secrets/telegraf.env` (root, 0600, read by systemd).
+The script refuses a location outside Japan (AMeDAS covers Japan only).
 
 ```bash
 cd ~/homepi-infra

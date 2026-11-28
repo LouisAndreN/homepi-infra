@@ -87,13 +87,25 @@
     mode: "0755"
   register: telegraf_weather_tool
 
-- name: Weather collector state (hours already written, station table of the day)
+# Readable by all (0755): the admin API reads the station table in state.json to preview the stations a
+# location gives; nothing in it is secret (national files, the last hour written).
+- name: Weather collector state (hours already written, station table of the day, archive)
   ansible.builtin.file:
     path: /var/lib/homepi/weather
     state: directory
     owner: telegraf
     group: telegraf
-    mode: "0750"
+    mode: "0755"
+
+# Home location chosen in the dashboard (v1.7.0): written by the admin API, read by the collector.
+# Same pattern as the NILM calibration: setgid keeps the group telegraf on the file the API creates.
+- name: Home location state directory (API writes, Telegraf reads)
+  ansible.builtin.file:
+    path: /var/lib/homepi/location
+    state: directory
+    owner: homepi-api
+    group: telegraf
+    mode: "2750"
 
 - name: NILM calibration state directory (API writes, Telegraf reads)
   ansible.builtin.file:

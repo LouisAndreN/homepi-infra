@@ -1,0 +1,15 @@
+[Unit]
+Description=Apply as soon as a signed tag reaches the local push repository (v1.7.0)
+
+# A push creates refs/tags/<tag> (lock file then rename) or rewrites packed-refs. The apply service checks
+# the signature and everything else as when the timer starts it; the timer stays the fallback (a push made
+# while a run is in progress does not start a second one: the next timer run takes it, within 11 min).
+[Path]
+PathChanged=/var/lib/homepi-gitops/origin.git/refs/tags
+PathChanged=/var/lib/homepi-gitops/origin.git/packed-refs
+Unit=homepi-gitops@apply.service
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=5
+
+[Install]
+WantedBy=paths.target

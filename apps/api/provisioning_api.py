@@ -30,6 +30,7 @@ from versions import same_version, version_key
 import rollout
 import nilm_calibration
 import routines
+import geo
 from urllib.parse import unquote
 from cryptography import x509
 
@@ -862,6 +863,68 @@ async def put_routines(data: routines.RoutineList):
     out = routines.save(data)
     audit("system", "routines_saved", f"count={len(data.routines)}", "operator")
     return out
+
+
+# --- Home location (weather), resolved on the Pi (geo.py, docs/runbooks/weather.md) -----------
+# The address is matched against the local index and never stored or logged; only the chosen
+# neighbourhood (label, point rounded to 0.01°) is saved. No outgoing request.
+class AddressQuery(BaseModel):
+    address: str
+
+    @field_validator("address")
+    @classmethod
+    def _len(cls, v):
+        v = v.strip()
+        if not 2 <= len(v) <= geo.MAX_ADDRESS:
+            raise ValueError(f"address must be 2 to {geo.MAX_ADDRESS} characters")
+        return v
+
+
+class LocationChoice(BaseModel):
+    id: int
+
+
+def _location_view(home):
+    view = {"home": home, "index_installed": geo.INDEX.exists()}
+    if home:
+        view["stations"] = geo.nearest_stations(home["lat"], home["lon"])
+    return view
+
+
+@app.get("/api/admin/location")
+async def get_location():
+    return _location_view(geo.load_home())
+
+
+@app.post("/api/admin/location/resolve")
+async def resolve_location(q: AddressQuery):
+    try:
+        cands = geo.resolve(q.address)
+    except FileNotFoundError:
+        raise HTTPException(503, "address index not installed on the Pi (provisioning_api role, docs/runbooks/weather.md)")
+    for c in cands:
+        c["stations"] = geo.nearest_stations(c["lat"], c["lon"])
+    return {"candidates": cands}
+
+
+@app.put("/api/admin/location")
+async def put_location(choice: LocationChoice):
+    try:
+        cand = geo.candidate(choice.id)
+    except FileNotFoundError:
+        raise HTTPException(503, "address index not installed on the Pi")
+    if not cand:
+        raise HTTPException(404, "unknown location id")
+    home = geo.save_home(cand)
+    audit("system", "location_saved", f"level={cand['level']}", "operator")   # never the place itself
+    return _location_view(home)
+
+
+@app.delete("/api/admin/location")
+async def delete_location():
+    geo.clear_home()
+    audit("system", "location_cleared", "back to the operator default (SOPS)", "operator")
+    return _location_view(None)
 
 
 # ======================================
