@@ -12,7 +12,12 @@ forecast of every area of Japan and picks the home's area itself, from the munic
 Settings (`homepi-forecast`, measurement `weather_forecast`); a municipality split between two forecast
 areas gets a choice in Settings. The address index is rebuilt with the municipality code (`towns-v2`);
 a home saved with v1.7.0 must be picked again. docs/runbooks/weather.md.
+v1.8.1 fixes the Telegraf configuration of v1.7.0: on Telegraf 1.40 `inputs.exec` takes `commands` (a list);
+`command = [...]` failed to parse and Telegraf did not restart (2026-11-29 from 00:55, held v1.7.0, fixed by
+hand on the Pi, then by this release). The role's Telegraf test now parses and runs the exec inputs too
+(the collectors replaced by /bin/true), so a configuration error stops the release before the restart.
 
+- `v1.8.1` 2026-11-29: Telegraf exec inputs back to commands (1.40), exec inputs covered by the role test
 - `v1.8.0` 2026-11-29: Forecast of the day on the Energy chart, home area picked on the Pi
 
 ## 1.7

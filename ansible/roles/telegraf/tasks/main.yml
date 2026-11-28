@@ -166,10 +166,13 @@
     trap 'rm -rf "$d"' EXIT
     cp /etc/telegraf/telegraf.d/*.conf "$d/"
     sed -i -E 's/^(\s*client_id\s*=\s*"[^"]*)"/\1-test"/; s/^(\s*persistent_session\s*=\s*)true/\1false/' "$d"/*.conf
+    # The exec inputs are parsed and run too, with /bin/true in place of the collectors (no request to JMA):
+    # a configuration error in them used to pass this test and crash the restart (v1.7.0, 2026-11-29).
+    sed -i -E 's#"/usr/local/sbin/homepi-(weather|forecast)"#"/bin/true"#' "$d"/*.conf
     chgrp -R telegraf "$d"; chmod 0750 "$d"; chmod 0640 "$d"/*.conf
     systemd-run --quiet --wait --pipe --collect -p User=telegraf -p EnvironmentFile=/var/lib/secrets/telegraf.env \
       /usr/bin/telegraf --config /etc/telegraf/telegraf.conf --config-directory "$d" \
-      --test --test-wait 10 --input-filter mqtt_consumer
+      --test --test-wait 10 --input-filter mqtt_consumer:exec
   args:
     executable: /bin/bash
     chdir: /
