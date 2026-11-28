@@ -1,0 +1,11 @@
+#!/bin/sh
+# Managed by Ansible (gitops_runtime). Runs as the push user after every push to the local repository: when a
+# tag arrives, it rewrites the stamp file that homepi-gitops-push.path watches, so the apply starts at once.
+# (Watching refs/tags did not work: git creates a ref as a lock file and renames it.) Never fails a push.
+stamp="${GIT_DIR:-.}/homepi-push-stamp"
+while read -r old new ref; do
+  case "$ref" in
+    refs/tags/*) date +%s > "$stamp" 2> /dev/null; break ;;
+  esac
+done
+exit 0

@@ -44,6 +44,24 @@
     group: "{{ gitops_push_user }}"
     recurse: true
 
+# A pushed tag starts the apply at once (v1.8.3): the hook writes a stamp, homepi-gitops-push.path watches it
+- name: Hook of the local push repository that signals a pushed tag
+  ansible.builtin.copy:
+    src: post-receive
+    dest: "{{ gitops_origin }}/hooks/post-receive"
+    owner: "{{ gitops_push_user }}"
+    group: "{{ gitops_push_user }}"
+    mode: "0755"
+
+- name: Stamp file of the last pushed tag (created once; rewriting it would start an apply)
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ gitops_origin }}/homepi-push-stamp"
+    owner: "{{ gitops_push_user }}"
+    group: "{{ gitops_push_user }}"
+    mode: "0644"
+    force: false
+
 - name: Trust the bare repository for every local user (it is owned by the push user)
   ansible.builtin.blockinfile:
     path: /etc/gitconfig

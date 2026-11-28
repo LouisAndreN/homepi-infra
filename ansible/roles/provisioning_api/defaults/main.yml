@@ -29,5 +29,7 @@ api_health_device: esp32-0a171a18
 # japanese-addresses (CC BY 4.0), pinned to a commit and its checksum. Downloaded once; the same file for
 # everyone, so the download says nothing about the home. Re-downloadable: not in the nightly backup.
 api_geo_csv_url: https://raw.githubusercontent.com/geolonia/japanese-addresses/384a5b52472363416275ac6c3e30a678b6b1252d/data/latest.csv
-api_geo_csv_sha256: 3edd04b15b787e2e0ae2fcaf3e8201346161048dc808e8f8ca5944d77d00a61b  # gitleaks:allow (checksum of a public file, not a secret)
+# Checksum of the file at that commit (branch develop, the repository default). v1.7.0 to v1.8.2 pinned the
+# checksum of the master branch's copy by mistake: every download was refused.
+api_geo_csv_sha256: e97dc0e334dd96cf5d6017a10e5c54fd44f143551528d1fcff7373bcfe1fb88f  # gitleaks:allow (checksum of a public file, not a secret)
 api_geo_dir: /var/lib/homepi/geo

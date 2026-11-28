@@ -26,3 +26,13 @@
     state: "{{ 'started' if gitops_timers_enabled else 'stopped' }}"
   loop: [homepi-gitops-apply.timer, homepi-gitops-check.timer, homepi-gitops-push.path]
   when: not (ansible_check_mode and gitops_units is changed)
+
+# A path unit keeps its old watches after a daemon-reload: restart it when its file changed (v1.8.3)
+- name: Push trigger watches its current path
+  ansible.builtin.systemd_service:
+    name: homepi-gitops-push.path
+    state: restarted
+  when:
+    - gitops_timers_enabled
+    - not ansible_check_mode
+    - gitops_units.results | selectattr('item', 'equalto', 'homepi-gitops-push.path') | selectattr('changed') | list | length > 0

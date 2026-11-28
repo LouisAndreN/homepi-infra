@@ -19,7 +19,12 @@ hand on the Pi, then by this release). The role's Telegraf test now parses and r
 v1.8.2: the address list download is best effort again. Its result is forced to "not failed"
 (failed_when: false), so the guard on it let the index build run without the file and fail the release
 (v1.8.1, 2026-11-29). The role now checks the file on disk and its checksum before building.
+v1.8.3: the address list checksum is the one of the pinned commit (the repository's default branch is
+develop; the master copy had been hashed by mistake, so every download was refused). A pushed tag starts
+the apply at once through a post-receive hook that writes a stamp watched by homepi-gitops-push.path
+(watching refs/tags missed the lock-and-rename git uses). A failed GitHub fetch logs git's own error.
 
+- `v1.8.3` 2026-11-29: Address list checksum of the pinned commit; apply on push through a post-receive stamp; GitHub fetch error logged
 - `v1.8.2` 2026-11-29: Address list download best effort again (guard on the file, not on the result)
 - `v1.8.1` 2026-11-29: Telegraf exec inputs back to commands (1.40), exec inputs covered by the role test
 - `v1.8.0` 2026-11-29: Forecast of the day on the Energy chart, home area picked on the Pi
