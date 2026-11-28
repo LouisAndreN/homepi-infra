@@ -17,6 +17,7 @@ export const WEATHER_KINDS = {
   drizzle: { icon: '🌦️', label: 'Drizzle', wet: true },
   rain:    { icon: '🌧️', label: 'Rain', wet: true },
   snow:    { icon: '🌨️', label: 'Snow', wet: true },
+  sleet:   { icon: '🌨️', label: 'Rain or snow', wet: true },
   thunder: { icon: '⛈️', label: 'Thunderstorm', wet: true },
 }
 
@@ -29,6 +30,7 @@ export function kindOf(code) {
   if (c === 45 || c === 48) return 'fog'
   if (c >= 51 && c <= 57) return 'drizzle'
   if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return 'rain'
+  if (c === 68 || c === 69) return 'sleet'
   if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow'
   if (c >= 95 && c <= 99) return 'thunder'
   return null
@@ -103,3 +105,36 @@ export function hourAt(hours, t) {
   for (let i = hours.length - 1; i >= 0; i--) if (hours[i].t <= t) return t - hours[i].t < 3600e3 ? hours[i] : null
   return null
 }
+
+// ── Forecast (JMA 地域時系列予報 through the Pi, measurement weather_forecast, v1.8.0) ───────────────────
+// One point per 3-hour slot (t = slot start): code (WMO), pop (% of its 6-hour window), issued (Unix s).
+export function parseForecast(rows) {
+  const slots = new Map()
+  for (const r of rows || []) {
+    const t = Date.parse(r._time), v = parseFloat(r._value)
+    if (!Number.isFinite(t) || !Number.isFinite(v)) continue
+    const s = slots.get(t) || { t }
+    if (r._field === 'code') { s.code = v; s.kind = kindOf(v) }
+    else if (r._field === 'pop') s.pop = v
+    else if (r._field === 'issued') s.issued = v * 1000
+    slots.set(t, s)
+  }
+  return [...slots.values()].filter(s => s.kind).sort((a, b) => a.t - b.t)
+}
+
+// Forecast runs for the hours still to come: each slot from max(start, cutMs) to its end, inside
+// [fromMs, toMs), merged while the kind stays the same. In minutes from fromMs, like weatherRuns.
+export function forecastRuns(slots, fromMs, toMs, cutMs) {
+  const runs = []
+  for (const s of slots) {
+    const a = Math.max(s.t, cutMs, fromMs), b = Math.min(s.t + 3 * 3600e3, toMs)
+    if (b <= a) continue
+    const m0 = (a - fromMs) / 60000, m1 = (b - fromMs) / 60000
+    const last = runs.at(-1)
+    if (last && last.kind === s.kind && Math.abs(last.m1 - m0) < 1) { last.m1 = m1; last.slots.push(s) }
+    else runs.push({ kind: s.kind, m0, m1, slots: [s], forecast: true })
+  }
+  return runs
+}
+
+export const slotAt = (slots, t) => slots.find(s => s.t <= t && t < s.t + 3 * 3600e3) || null

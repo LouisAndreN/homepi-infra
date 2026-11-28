@@ -1,4 +1,4 @@
-import { kindOf, parseWeather, dayKinds, weatherRuns, hourAt, iconOf } from '../src/energy/weather.js'
+import { kindOf, parseWeather, dayKinds, weatherRuns, hourAt, iconOf, parseForecast, forecastRuns, slotAt } from '../src/energy/weather.js'
 import { energyCost, dayCost, monthCost, tierAt } from '../src/energy/tariff.js'
 import { buildWeek, mondayOf } from '../src/energy/week.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
@@ -41,6 +41,21 @@ const dry = parseWeather([{ _time: iso(T0 + 3 * H), _measurement: 'weather', _fi
   { _time: iso(T0 + 3 * H), _measurement: 'weather', _field: 'dist_km', _value: '7.9' }]).hours
 ok(dry.length === 1 && !dry[0].kind && dry[0].temp === 4.2 && dry[0].distKm === 7.9, 'hour without a code kept, with temperature and station distance')
 ok(!dayKinds(dry).size && !weatherRuns(dry, T0, T0 + 24 * H).length && hourAt(dry, T0 + 3.5 * H).temp === 4.2, 'no icon, no run; the tooltip still finds the hour')
+
+// Forecast: 3-hour slots, runs only for the hours to come, merged by kind
+ok(kindOf(68) === 'sleet' && kindOf(69) === 'sleet', 'rain or snow (JMA 雨または雪)')
+const fRows = []
+;[[0, 3, 10], [3, 3, 10], [6, 0, 0], [9, 0, 0], [12, 61, 60], [15, 61, 60]].forEach(([h, c, p]) => {
+  fRows.push({ _time: iso(T0 + h * H), _field: 'code', _value: String(c) }, { _time: iso(T0 + h * H), _field: 'pop', _value: String(p) })
+})
+fRows.push({ _time: iso(T0 + 18 * H), _field: 'code', _value: '999' })
+const slots = parseForecast(fRows)
+ok(slots.length === 6 && slots[4].kind === 'rain' && slots[4].pop === 60, 'forecast slots parsed, unknown code dropped')
+const fr = forecastRuns(slots, T0, T0 + 24 * H, T0 + 4.5 * H)
+ok(fr.length === 3 && fr[0].kind === 'cloudy' && fr[0].m0 === 270 && fr[0].m1 === 360 && fr[1].m0 === 360 && fr[1].m1 === 720 && fr[2].m1 === 1080,
+  `runs from now: cloudy 04:30-06:00, clear 06:00-12:00, rain 12:00-18:00 (${JSON.stringify(fr.map(r => [r.kind, r.m0, r.m1]))})`)
+ok(forecastRuns(slots, T0, T0 + 24 * H, T0 + 30 * H).length === 0, 'nothing left to forecast at the end of the day')
+ok(slotAt(slots, T0 + 13 * H).kind === 'rain' && slotAt(slots, T0 + 20 * H) === null, 'slot under the cursor')
 
 // Tariff: monthly tiers, standing charge per day
 const contract = { utilities: { electricity: { enabled: true, standingChargePerDay: 30, tiers: [{ from: 0, to: 120, ratePerKwh: 30 }, { from: 120, to: 300, ratePerKwh: 36 }, { from: 300, to: null, ratePerKwh: 40 }] } } }

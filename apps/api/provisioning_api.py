@@ -888,6 +888,8 @@ def _location_view(home):
     view = {"home": home, "index_installed": geo.INDEX.exists()}
     if home:
         view["stations"] = geo.nearest_stations(home["lat"], home["lon"])
+        view["forecast_areas"] = geo.forecast_areas(home.get("city_code"))
+        view["forecast_area"] = geo.forecast_area(home)
     return view
 
 
@@ -917,6 +919,19 @@ async def put_location(choice: LocationChoice):
         raise HTTPException(404, "unknown location id")
     home = geo.save_home(cand)
     audit("system", "location_saved", f"level={cand['level']}", "operator")   # never the place itself
+    return _location_view(home)
+
+
+class ForecastAreaChoice(BaseModel):
+    code: str
+
+
+@app.put("/api/admin/location/forecast-area")
+async def put_forecast_area(choice: ForecastAreaChoice):
+    home = geo.set_forecast_area(choice.code)
+    if not home:
+        raise HTTPException(422, "not a forecast area of the home's municipality")
+    audit("system", "forecast_area_saved", "split municipality", "operator")
     return _location_view(home)
 
 

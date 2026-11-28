@@ -78,13 +78,14 @@
     mode: "0755"
   register: telegraf_nilm_processor
 
-- name: Weather collector (run by Telegraf inputs.exec)
+- name: Weather collectors (observations and forecast, run by Telegraf inputs.exec)
   ansible.builtin.copy:
-    src: homepi-weather
-    dest: /usr/local/sbin/homepi-weather
+    src: "{{ item }}"
+    dest: "/usr/local/sbin/{{ item }}"
     owner: root
     group: root
     mode: "0755"
+  loop: [homepi-weather, homepi-forecast]
   register: telegraf_weather_tool
 
 # Readable by all (0755): the admin API reads the station table in state.json to preview the stations a
@@ -122,7 +123,7 @@
     owner: root
     group: telegraf
     mode: "0640"
-  loop: [homepi_mqtt.conf, nilm.conf, homepi_events.conf, homepi_time.conf, weather.conf]
+  loop: [homepi_mqtt.conf, nilm.conf, homepi_events.conf, homepi_time.conf, weather.conf, forecast.conf]
   register: telegraf_confs
 
 # A restart decided only from "changed in this run" is lost when the run fails after the copy: the next run
@@ -136,7 +137,7 @@
     mono=$(systemctl show telegraf -p ActiveEnterTimestampMonotonic --value)
     btime=$(awk '/^btime/ {print $2}' /proc/stat)
     start_s=$(( ${mono:-0} > 0 ? btime + mono / 1000000 : 0 ))
-    newest=$(stat -c %Y /etc/telegraf/telegraf.conf /etc/telegraf/telegraf.d/*.conf /usr/local/sbin/homepi-nilm-calibrate /usr/local/sbin/homepi-weather \
+    newest=$(stat -c %Y /etc/telegraf/telegraf.conf /etc/telegraf/telegraf.d/*.conf /usr/local/sbin/homepi-nilm-calibrate /usr/local/sbin/homepi-weather /usr/local/sbin/homepi-forecast \
       /var/lib/secrets/telegraf.env /etc/systemd/system/telegraf.service.d/*.conf 2>/dev/null | sort -n | tail -1)
     if [ "${newest:-0}" -gt "$start_s" ]; then echo stale; else echo current; fi
   args:

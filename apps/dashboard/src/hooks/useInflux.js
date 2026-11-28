@@ -137,6 +137,14 @@ from(bucket: "${bucket}")
   |> group()
   |> keep(columns: ["_time", "_measurement", "_field", "_value"])`,
 
+  // Forecast of the day at home (v1.8.0): JMA 3-hour slots written by homepi-forecast (iot-hot)
+  weatherForecast: (start, stop, bucket = ENERGY.bucket) => `
+from(bucket: "${bucket}")
+  |> range(start: ${start}, stop: ${stop})
+  |> filter(fn: (r) => r._measurement == "weather_forecast")
+  |> group()
+  |> keep(columns: ["_time", "_field", "_value"])`,
+
   // Presence of NILM readings (count per window), for gap detection. rssi exists in every bridge
   // message whatever the firmware version.
   nilmPresence: (start, every, bucket = ENERGY.bucket) => `

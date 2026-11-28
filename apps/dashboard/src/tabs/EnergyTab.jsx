@@ -9,13 +9,13 @@ import { RoutinesEditor } from '../components/RoutinesEditor.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useNilmLegs } from '../hooks/useNilmLegs.js'
 import { useRoutines } from '../hooks/useRoutines.js'
-import { useWeather } from '../hooks/useWeather.js'
+import { useWeather, useForecast } from '../hooks/useWeather.js'
 import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
 import { dayCost } from '../energy/tariff.js'
 import { expandRoutines } from '../energy/routines.js'
-import { weatherRuns, hourAt, iconOf, WEATHER_KINDS } from '../energy/weather.js'
+import { weatherRuns, hourAt, iconOf, WEATHER_KINDS, forecastRuns, slotAt } from '../energy/weather.js'
 import { buildWeek, mondayOf } from '../energy/week.js'
 
 // Sub-tabs of Energy, in swipe order (App.jsx swipes through them before moving to the next tab)
@@ -216,7 +216,7 @@ const KPAD = { top: 30, right: 14, bottom: 42, left: 50 }
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, sun, routines, H = 236 }) {
+function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, forecast, sun, routines, H = 236 }) {
   const [hm, hover] = useMinuteHover()
   const P = KPAD
   const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
@@ -228,6 +228,10 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, su
   }, [todayDay, nowMin])
   const yPts = useMemo(() => yesterday ? yesterday.cum.map((v, i) => ({ m: i * yesterday.step, v })) : [], [yesterday])
   const runs = useMemo(() => weatherRuns(weather || [], dayMs, dayMs + DAY_MIN * 60000), [weather, dayMs])
+  // Forecast for the hours to come (JMA 3-hour slots), dashed like the energy prediction; the observed
+  // weather replaces it as the hours pass
+  const fRuns = useMemo(() => forecastRuns(forecast || [], dayMs, dayMs + DAY_MIN * 60000, dayMs + nowMin * 60000),
+    [forecast, dayMs, Math.floor(nowMin / 5)]) // eslint-disable-line react-hooks/exhaustive-deps
   const toM = t => (t - dayMs) / 60000
 
   const { max: yMax, ticks } = niceScale(Math.max(yesterday?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, 0.5))
@@ -241,8 +245,11 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, su
   const curKwh = todayPts.at(-1)?.v
   const rise = sun?.sunrise != null ? toM(sun.sunrise) : null, set = sun?.sunset != null ? toM(sun.sunset) : null
   const laneY = H - 16
+  // Forecast icon by day or night (a clear night forecast is a moon), from the computed sunrise and sunset
+  const dayAt = m => rise == null || set == null || (m >= rise && m < set)
 
-  const hw = hm == null ? null : hourAt(weather || [], dayMs + hm * 60000)
+  const hw = hm == null || hm > nowMin ? null : hourAt(weather || [], dayMs + hm * 60000)
+  const hf = hm == null || hm <= nowMin ? null : slotAt(forecast || [], dayMs + hm * 60000)
   const activeRoutines = hm == null ? [] : (routines || []).filter(r => r.instant ? Math.abs(toM(r.start) - hm) <= 10 : toM(r.start) <= hm && hm <= toM(r.end))
   const rows = hm == null ? null : [
     hm <= nowMin && todayDay && { label: 'Today', value: fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
@@ -250,6 +257,7 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, su
     yesterday && { label: 'Yesterday', value: fmtKwh(cumAt(yesterday, hm)), stroke: 'var(--text3)', dash: '4 3' },
     hw && { label: hw.kind ? `${iconOf(hw.kind, hw.isDay !== false)} ${WEATHER_KINDS[hw.kind].label}` : 'Dry (night: cloud cover not observed)',
       value: [isNum(hw.temp) && `${hw.temp.toFixed(1)} °C`, hw.precip > 0 && `${hw.precip.toFixed(1)} mm`].filter(Boolean).join(' · '), stroke: 'transparent' },
+    hf && { label: `${iconOf(hf.kind, dayAt(hm))} ${WEATHER_KINDS[hf.kind].label} (forecast)`, value: hf.pop != null ? `rain ${hf.pop}%` : '', stroke: 'transparent' },
     ...activeRoutines.map(r => ({ label: `${r.detail} (routine)`, value: r.instant ? fmtClock(r.start) : `${fmtClock(r.start)}–${fmtClock(r.end)}`, stroke: ROUTINE })),
   ].filter(Boolean)
 
@@ -278,6 +286,16 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, su
               {i > 0 && <line x1={x0} y1={P.top - 22} x2={x0} y2={P.top - 6} stroke="var(--border)" strokeWidth=".5" />}
               {x1 - x0 >= 14 && <text x={(x0 + x1) / 2} y={P.top - 10} textAnchor="middle" fontSize="12">{iconOf(r.kind, r.isDay)}
                 <title>{`${WEATHER_KINDS[r.kind].label} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`}</title></text>}
+            </g>
+          )
+        })}
+        {fRuns.map((r, i) => {
+          const x0 = mx(r.m0), x1 = mx(r.m1)
+          return (
+            <g key={`f${i}`} opacity="0.85">
+              <rect x={x0 + 1} y={P.top - 25} width={Math.max(0, x1 - x0 - 2)} height={20} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />
+              {x1 - x0 >= 16 && <text x={(x0 + x1) / 2} y={P.top - 10} textAnchor="middle" fontSize="12">{iconOf(r.kind, dayAt((r.m0 + r.m1) / 2))}
+                <title>{`Forecast ${WEATHER_KINDS[r.kind].label} ${fmtHM(r.m0)}–${fmtHM(r.m1)}${r.slots.some(s => s.pop != null) ? ` · rain ${r.slots.map(s => s.pop ?? '–').join('/')}%` : ''} (JMA)`}</title></text>}
             </g>
           )
         })}
@@ -701,6 +719,7 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
   const weather = useWeather(15)
+  const forecast = useForecast(todayMs)
   const routinesToday = useMemo(() => expandRoutines(routines, todayMs, todayMs + DAY_MIN * 60000 - 1), [routines, todayMs])
 
 
@@ -796,14 +815,15 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
               { label: 'Yesterday', stroke: 'var(--text3)', dash: '5 4' },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               { label: 'Range of past days', band: true },
+              { label: 'Forecast (JMA)', swatch: <span style={{ width: 16, height: 8, border: '1px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
             ]} />}>
             <CumulativeChart todayDay={todayDay} nowMin={nowMin} yesterday={yesterday} pred={pred}
-              dayMs={todayMs} weather={weather.hours} sun={weather.sun.get(todayKey)} routines={routinesToday} />
+              dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />
             <div style={{ display: 'flex', gap: 'var(--sp-3)', alignItems: 'center', flexWrap: 'wrap', marginTop: 'var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
               <span>{weather.error ? `⚠ weather unavailable (${weather.error})` : weather.hours.length
-                ? `Weather observed by JMA AMeDAS (出典: 気象庁), stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km · night: rain or snow only (cloud cover not observed)`
+                ? `Weather observed by JMA AMeDAS (出典: 気象庁), stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km · night: rain or snow only (cloud cover not observed)${forecast.slots.length ? ' · hours to come: JMA forecast for your area' : ' · forecast: set your home in Settings'}`
                 : 'No weather data yet (collector added in v1.6.1)'}</span>
               <button onClick={() => setEditRoutines(true)} className="hp-focus-visible" style={{ marginLeft: 'auto', padding: '2px 8px', borderRadius: 'var(--r-sm)',
                 fontSize: 'var(--fs-2xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>

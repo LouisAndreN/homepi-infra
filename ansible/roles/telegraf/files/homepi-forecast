@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Weather forecast for the day at home, JMA 地域時系列予報 -> InfluxDB line protocol (Telegraf inputs.exec).
+docs/runbooks/weather.md.
+
+The dominant weather of each 3-hour slot until tomorrow 24:00, for the forecast area (一次細分区域) of the
+home, with the probability of precipitation of the 6-hour window it falls in. Drawn in dashed outline over
+the hours to come on the Energy chart; the observed weather (homepi-weather, AMeDAS) replaces it as the
+hours pass.
+
+Privacy, as for the observations: the Pi downloads the forecast of EVERY area of Japan (142 area files and
+58 office files, the same for everyone) and picks the home's area itself, from the municipality of the home
+set in the dashboard (/var/lib/homepi/location/home.json, city_code). Without a home set there, no forecast.
+A national download runs at most once per publication slot (02:35, 05:35 ... 23:35 JST, about 200 small
+files); every other run re-emits the cached forecast of the home area (cheap, and follows a change of home).
+
+Measurement weather_forecast (tag source=jma), one point per 3-hour slot, stamped at its start:
+  code (WMO: 0 clear, 3 cloudy, 61 rain, 68 rain or snow, 71 snow), pop (% for its 6-hour window, when known),
+  issued (Unix seconds of the JMA report).
+"""
+import datetime as dt, json, os, sys, time, urllib.error, urllib.request
+
+BASE = "https://www.jma.go.jp/bosai"
+JST = dt.timezone(dt.timedelta(hours=9))
+UA = {"User-Agent": "homepi-forecast/1 (home energy dashboard; national files a few times a day)"}
+DIR = os.environ.get("HOMEPI_FORECAST_DIR", "/var/lib/homepi/weather")
+HOME_FILE = os.environ.get("HOMEPI_LOCATION_FILE", "/var/lib/homepi/location/home.json")
+SLOTS = [(h, 35) for h in (2, 5, 8, 11, 14, 17, 20, 23)]       # publications at 05/11/17 plus 3-hourly updates
+WORDS = [("雨または雪", 68), ("晴", 0), ("くもり", 3), ("曇", 3), ("雨", 61), ("雪", 71)]
+
+
+def path(name):
+    return os.path.join(DIR, name)
+
+
+def fetch_json(url, timeout=15):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+        return json.load(r)
+
+
+def read_json(name, default=None):
+    try:
+        with open(path(name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(name, data):
+    tmp = path(name) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path(name))
+
+
+def word_code(word):
+    w = (word or "").replace(" ", "").replace("　", "")
+    for key, code in WORDS:
+        if w.startswith(key):
+            return code
+    return None
+
+
+def last_slot(now):
+    """Most recent publication slot at or before now (a datetime in JST)"""
+    for back in range(0, 2):
+        day = (now - dt.timedelta(days=back)).date()
+        for h, m in reversed(SLOTS):
+            t = dt.datetime(day.year, day.month, day.day, h, m, tzinfo=JST)
+            if t <= now:
+                return t
+    return now
+
+
+# ── Area of the home ───────────────────────────────────────────────────────────────────────────────
+def class20_parts(city_code, area):
+    """class20 codes of a municipality: itself, its parts (split municipalities: 仙台市東部 / 西部), or the
+    designated city of a ward (横浜市戸塚区 14110 -> 横浜市 1410000)."""
+    c20 = area.get("class20s", {})
+    for base in (city_code, city_code[:3] + "00"):
+        parts = sorted(k for k in c20 if k[:5] == base)
+        if parts:
+            return parts
+    return []
+
+
+def forecast_areas(city_code, area):
+    """Distinct forecast areas (class10) of a municipality, in code order: usually one, two for 18 municipalities"""
+    out = []
+    for k in class20_parts(city_code or "", area):
+        try:
+            c10 = area["class15s"][area["class20s"][k]["parent"]]["parent"]
+        except KeyError:
+            continue
+        if c10 not in out:
+            out.append(c10)
+    return out
+
+
+def home_area(area, home_file=None):
+    try:
+        with open(home_file or HOME_FILE, encoding="utf-8") as f:
+            home = json.load(f)
+    except (OSError, ValueError):
+        return None
+    opts = forecast_areas(home.get("city_code"), area)
+    chosen = home.get("forecast_area")
+    return chosen if chosen in opts else (opts[0] if opts else None)
+
+
+# ── National download ──────────────────────────────────────────────────────────────────────────────
+def refresh(area):
+    """Every area's 3-hourly weather and every office's 6-hour precipitation probabilities."""
+    areas, pops, failed = {}, {}, 0
+    for c10 in sorted(area.get("class10s", {})):
+        try:
+            d = fetch_json(f"{BASE}/jmatile/data/wdist/VPFD/{c10}.json")
+            ts = d["areaTimeSeries"]
+            areas[c10] = {"issued": d.get("reportDateTime"), "times": [t["dateTime"] for t in ts["timeDefines"]], "weather": ts["weather"]}
+        except (urllib.error.URLError, ValueError, KeyError, TypeError, OSError):
+            failed += 1
+        time.sleep(0.05)
+    for office in sorted(area.get("offices", {})):
+        try:
+            d = fetch_json(f"{BASE}/forecast/data/forecast/{office}.json")
+            series = d[0]["timeSeries"][1]
+            for a in series["areas"]:
+                pops[a["area"]["code"]] = {"times": series["timeDefines"], "pops": a["pops"]}
+        except (urllib.error.URLError, ValueError, KeyError, TypeError, IndexError, OSError):
+            pass
+        time.sleep(0.05)
+    return areas, pops, failed
+
+
+def pop_at(pops, t):
+    """Probability of the 6-hour window that contains t (JMA windows start at 00, 06, 12, 18)"""
+    if not pops:
+        return None
+    starts = [dt.datetime.fromisoformat(x) for x in pops["times"]]
+    for i, s in enumerate(starts):
+        if s <= t < s + dt.timedelta(hours=6):
+            v = pops["pops"][i] if i < len(pops["pops"]) else ""
+            return int(v) if str(v).isdigit() else None
+    return None
+
+
+def lines_for(c10, cache):
+    a = cache.get("areas", {}).get(c10)
+    if not a:
+        return []
+    issued = dt.datetime.fromisoformat(a["issued"]).timestamp() if a.get("issued") else None
+    out = []
+    for t, w in zip(a["times"], a["weather"]):
+        code = word_code(w)
+        if code is None:
+            continue
+        start = dt.datetime.fromisoformat(t)
+        f = [f"code={code}i"]
+        p = pop_at(cache.get("pops", {}).get(c10), start)
+        if p is not None: f.append(f"pop={p}i")
+        if issued: f.append(f"issued={int(issued)}i")
+        out.append(f"weather_forecast,source=jma {','.join(f)} {int(start.timestamp())}000000000")
+    return out
+
+
+def main():
+    now = dt.datetime.now(JST)
+    state = read_json("forecast-state.json", {})
+    try:
+        area = read_json("jma-area.json")
+        if not area or state.get("area_day") != now.date().isoformat():
+            area = fetch_json(f"{BASE}/common/const/area.json")
+            write_json("jma-area.json", area)
+            state["area_day"] = now.date().isoformat()
+        cache = read_json("forecast.json", {})
+        due = last_slot(now).timestamp()
+        if not cache or state.get("refreshed", 0) < due:
+            areas, pops, failed = refresh(area)
+            if len(areas) < len(area.get("class10s", {})) / 2:
+                raise RuntimeError(f"only {len(areas)} forecast areas downloaded ({failed} failed): previous forecast kept")
+            cache = {"fetched": now.isoformat(timespec="seconds"), "areas": areas, "pops": pops}
+            write_json("forecast.json", cache)
+            state["refreshed"] = int(now.timestamp())
+        write_json("forecast-state.json", state)
+    except Exception as e:   # network or JMA error: logged by Telegraf, retried by the next run
+        print(f"homepi-forecast: {type(e).__name__}: {e}", file=sys.stderr)
+        cache = read_json("forecast.json", {})
+        area = read_json("jma-area.json", {})
+        if not cache:
+            return 1
+    c10 = home_area(area or {})
+    lines = lines_for(c10, cache) if c10 else []
+    if lines:
+        sys.stdout.write("\n".join(lines) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,4 +1,4 @@
-# Weather at home (v1.6.0, JMA AMeDAS since v1.6.1, home set in the dashboard since v1.7.0)
+# Weather at home (v1.6.0, JMA AMeDAS since v1.6.1, home set in the dashboard since v1.7.0, forecast since v1.8.0)
 
 Hourly weather for the Energy tab: icons per day (week chart, month and year calendars), weather by hour,
 sunrise and sunset on the cumulative chart.
@@ -33,6 +33,34 @@ to `iot-hot`; the hourly task `downsample_iot_hot_to_archives` (part 3) copies t
 
 Each element comes from the nearest station that measured it that hour (within 40 km): about 1,300
 stations measure precipitation, about 840 also temperature; sunshine is measured at fewer stations.
+
+## Forecast of the day (v1.8.0)
+
+`/usr/local/sbin/homepi-forecast` (role telegraf, Telegraf `inputs.exec` every 15 min) gives the hours to come:
+the JMA 地域時系列予報, the dominant weather of each 3-hour slot until tomorrow 24:00 (晴れ, くもり, 雨,
+雨または雪, 雪) for the forecast area (一次細分区域, class10) of the home, with the probability of
+precipitation of its 6-hour window. The Energy chart draws it in dashed outline over the hours to come
+(a clear night is a moon, from the computed sunrise and sunset); the observed weather replaces it as the
+hours pass. After midnight the whole coming day is forecast.
+
+- **Privacy, as for the observations:** a refresh downloads the forecast of every area of Japan
+  (`/bosai/jmatile/data/wdist/VPFD/<class10>.json`, 142 files) and of every office
+  (`/bosai/forecast/data/forecast/<office>.json`, 58 files, for the probabilities), the same files for
+  everyone, and picks the home's area on the Pi. About 200 small files, at most once per slot (02:35,
+  05:35 ... 23:35 JST): about 1,600 requests and a few MB a day. Every other run re-emits the cached
+  forecast of the home area (no request).
+- **Area of the home:** from the municipality of the home set in Settings (`city_code` in home.json) through
+  the JMA area table (`/bosai/common/const/area.json`, refreshed daily, kept in
+  `/var/lib/homepi/weather/jma-area.json`): a ward of a designated city uses the city (横浜市戸塚区 -> 横浜市);
+  18 municipalities are split between two areas (仙台市 東部 / 西部): Settings offers the choice
+  (`PUT /api/admin/location/forecast-area`). Without a home set in Settings (only the SOPS default), there is
+  no forecast. A home saved with v1.7.0 has no municipality: pick it again.
+- **Data:** measurement `weather_forecast` (tag `source=jma`) in iot-hot, one point per slot stamped at its
+  start: `code` (WMO: 0 clear, 3 cloudy, 61 rain, 68 rain or snow, 71 snow), `pop` (%), `issued` (Unix s). A
+  newer forecast overwrites the same points. Not archived (a past forecast is of no use here). Cache files:
+  `forecast.json`, `forecast-state.json` in `/var/lib/homepi/weather`.
+- **Failure:** a refresh that gets less than half of the areas keeps the previous forecast and logs
+  `homepi-forecast: ... previous forecast kept` in the Telegraf journal.
 
 ## Local archive of the national files
 
@@ -93,7 +121,7 @@ the candidates: the coordinates come from the index, never from the client), `DE
 
 The list is downloaded once by the provisioning_api role from a pinned commit with its checksum
 (`api_geo_csv_url`, `api_geo_csv_sha256`; the same file for everyone) to `/var/lib/homepi/geo/`, and indexed
-into `towns.sqlite` (read-only for the API). Best effort: if the download fails the release goes on, the
+into `towns-v2.sqlite` (with the municipality code since v1.8.0; read-only for the API). Best effort: if the download fails the release goes on, the
 search answers 503 and the operator default stays. Re-downloadable, so not in the nightly backup. To move to
 a newer list: change the URL commit and the checksum together. Matching: prefecture optional, district (郡)
 optional, 大字/字 optional, 丁目 in kanji or digits, `1-9-1` read as 一丁目; a partial city (名古屋市) offers its

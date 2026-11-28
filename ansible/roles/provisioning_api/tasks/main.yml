@@ -541,20 +541,25 @@
 
 - name: Address index present?
   ansible.builtin.stat:
-    path: "{{ api_geo_dir }}/towns.sqlite"
+    path: "{{ api_geo_dir }}/towns-v2.sqlite"
   register: api_geo_index
 
 - name: Address index built from the list (read-only for the API)
   ansible.builtin.command:
-    argv: [/usr/bin/python3, /opt/homepi/api/geo.py, --build, "{{ api_geo_dir }}/japanese-addresses.csv", "{{ api_geo_dir }}/towns.sqlite"]
+    argv: [/usr/bin/python3, /opt/homepi/api/geo.py, --build, "{{ api_geo_dir }}/japanese-addresses.csv", "{{ api_geo_dir }}/towns-v2.sqlite"]
     chdir: /
   when:
     - not (api_geo_csv.failed | default(false))
     - api_geo_csv is changed or not api_geo_index.stat.exists
 
-- name: Address index readable by the API
+- name: Address index of v1.7.0 removed (v2 adds the municipality code)
   ansible.builtin.file:
     path: "{{ api_geo_dir }}/towns.sqlite"
+    state: absent
+
+- name: Address index readable by the API
+  ansible.builtin.file:
+    path: "{{ api_geo_dir }}/towns-v2.sqlite"
     owner: root
     group: root
     mode: "0644"

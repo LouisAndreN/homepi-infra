@@ -36,6 +36,10 @@ export function HomeLocation() {
     setErr(null); setBusy(true)
     try { setView(await call('PUT', '', { id: c.id })); setCands(null); setAddress('') } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
+  async function chooseArea(code) {
+    setErr(null); setBusy(true)
+    try { setView(await call('PUT', '/forecast-area', { code })) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
   async function reset() {
     setErr(null); setBusy(true)
     try { setView(await call('DELETE', '')) } catch (e) { setErr(e.message) } finally { setBusy(false) }
@@ -52,6 +56,18 @@ export function HomeLocation() {
             {home.lat.toFixed(2)}, {home.lon.toFixed(2)} · {home.level === 'city' ? 'city centre' : 'neighbourhood'} · set {new Date(home.set_at).toLocaleDateString()}
           </div>
           {stationsText(view.stations) && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)', marginTop: 4 }}>Nearest AMeDAS stations: {stationsText(view.stations)}</div>}
+          {!home.city_code && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)', marginTop: 4 }}>⚠ Saved before v1.8.0: pick it again below to get the forecast (it needs the municipality).</div>}
+          {home.city_code && (view.forecast_areas?.length > 1
+            ? <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)', marginTop: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                Forecast area (this municipality is split by JMA):
+                <select value={view.forecast_area?.code || ''} disabled={busy} onChange={e => chooseArea(e.target.value)}
+                  style={{ padding: '2px 6px', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text)' }}>
+                  {view.forecast_areas.map(o => <option key={o.code} value={o.code}>{o.name}{o.name_en ? ` (${o.name_en})` : ''}</option>)}
+                </select>
+              </div>
+            : <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)', marginTop: 4 }}>
+                Forecast area: {view.forecast_area ? `${view.forecast_area.name}${view.forecast_area.name_en ? ` (${view.forecast_area.name_en})` : ''}` : 'known after the first forecast download (within 15 min)'}
+              </div>)}
           <button style={{ ...btn(false, busy), marginTop: 'var(--sp-2)', fontSize: 'var(--fs-xs)' }} disabled={busy} onClick={reset}>Use the operator default instead</button>
         </> : <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text2)' }}>{view ? 'Operator default (set at install, not shown here)' : 'Loading…'}</div>}
       </div>

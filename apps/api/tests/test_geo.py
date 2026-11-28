@@ -12,12 +12,12 @@ import geo  # noqa: E402
 
 HEAD = '"都道府県コード","都道府県名","都道府県名カナ","都道府県名ローマ字","市区町村コード","市区町村名","市区町村名カナ","市区町村名ローマ字","大字町丁目名","大字町丁目名カナ","大字町丁目名ローマ字","小字・通称名","緯度","経度"'
 ROWS = [
-    ("東京都", "千代田区", "丸の内一丁目", "", 35.68156, 139.767201), ("東京都", "千代田区", "丸の内二丁目", "", 35.680022, 139.763447),
-    ("東京都", "千代田区", "丸の内三丁目", "", 35.676952, 139.763476), ("東京都", "府中市", "宮西町一丁目", "", 35.6696, 139.4774),
-    ("広島県", "府中市", "府中町", "", 34.5683, 133.2366), ("北海道", "石狩郡当別町", "字上当別", "", 43.240378, 141.473262),
-    ("北海道", "札幌市中央区", "旭ケ丘一丁目", "", 43.04223, 141.319722), ("愛知県", "名古屋市中区", "栄三丁目", "", 35.1645, 136.9056),
-    ("愛知県", "名古屋市北区", "清水一丁目", "", 35.1958, 136.9113),
-    ("北海道", "旭川市", "東鷹栖一線", "十一号", 43.817276, 142.416526), ("北海道", "旭川市", "東鷹栖一線", "十五号", 43.833203, 142.431978),
+    ("東京都", "千代田区", "丸の内一丁目", "", 35.68156, 139.767201, "13101"), ("東京都", "千代田区", "丸の内二丁目", "", 35.680022, 139.763447, "13101"),
+    ("東京都", "千代田区", "丸の内三丁目", "", 35.676952, 139.763476, "13101"), ("東京都", "府中市", "宮西町一丁目", "", 35.6696, 139.4774, "13206"),
+    ("広島県", "府中市", "府中町", "", 34.5683, 133.2366, "34208"), ("北海道", "石狩郡当別町", "字上当別", "", 43.240378, 141.473262, "01303"),
+    ("北海道", "札幌市中央区", "旭ケ丘一丁目", "", 43.04223, 141.319722, "01101"), ("愛知県", "名古屋市中区", "栄三丁目", "", 35.1645, 136.9056, "23106"),
+    ("愛知県", "名古屋市北区", "清水一丁目", "", 35.1958, 136.9113, "23103"),
+    ("北海道", "旭川市", "東鷹栖一線", "十一号", 43.817276, 142.416526, "01204"), ("北海道", "旭川市", "東鷹栖一線", "十五号", 43.833203, 142.431978, "01204"),
 ]
 
 
@@ -25,7 +25,7 @@ ROWS = [
 def index(tmp_path_factory):
     d = tmp_path_factory.mktemp("geo")
     csv_path = d / "latest.csv"
-    csv_path.write_text(HEAD + "\n" + "\n".join(f'"x","{p}","","","x","{c}","","","{t}","","","{a}",{la},{lo}' for p, c, t, a, la, lo in ROWS) + "\n", encoding="utf-8")
+    csv_path.write_text(HEAD + "\n" + "\n".join(f'"x","{p}","","","{code}","{c}","","","{t}","","","{a}",{la},{lo}' for p, c, t, a, la, lo, code in ROWS) + "\n", encoding="utf-8")
     assert geo.build(csv_path, d / "towns.sqlite") == 10   # the two 小字 rows of 東鷹栖一線 are one neighbourhood
     return d / "towns.sqlite"
 
@@ -70,10 +70,42 @@ def test_no_index(tmp_path):
         geo.resolve("東京都", tmp_path / "missing.sqlite")
 
 
+AREA = {"class10s": {"130010": {"name": "東京地方", "enName": "Tokyo Region"}, "016010": {"name": "石狩地方"},
+                    "040010": {"name": "東部"}, "040020": {"name": "西部"}, "140010": {"name": "東部"}},
+        "class15s": {"130011": {"parent": "130010"}, "016012": {"parent": "016010"}, "040011": {"parent": "040010"},
+                     "040021": {"parent": "040020"}, "140011": {"parent": "140010"}},
+        "class20s": {"1310100": {"parent": "130011"}, "0110000": {"parent": "016012"}, "0410001": {"parent": "040011"},
+                     "0410002": {"parent": "040021"}, "1410000": {"parent": "140011"}}}
+
+
+def test_city_code_and_forecast_area(index, tmp_path):
+    c = geo.resolve("東京都千代田区丸の内1", index)[0]
+    assert c["city_code"] == "13101" and geo.candidate(c["id"], index)["city_code"] == "13101"
+    assert geo.resolve("府中市", index)[0]["city_code"] in ("13206", "34208")
+    p = tmp_path / "area.json"; p.write_text(json.dumps(AREA, ensure_ascii=False), encoding="utf-8")
+    assert geo.forecast_areas("13101", p) == [{"code": "130010", "name": "東京地方", "name_en": "Tokyo Region"}]
+    assert [o["code"] for o in geo.forecast_areas("01101", p)] == ["016010"]       # ward of a designated city
+    assert [o["code"] for o in geo.forecast_areas("14110", p)] == ["140010"]       # ward number >= 10 (横浜市戸塚区)
+    assert [o["code"] for o in geo.forecast_areas("04101", p)] == ["040010", "040020"]   # split city: a choice
+    assert geo.forecast_areas("99999", p) == [] and geo.forecast_areas(None, p) == [] and geo.forecast_areas("13101", tmp_path / "x") == []
+    assert geo.forecast_area({"city_code": "04101", "forecast_area": "040020"}, p)["code"] == "040020"
+    assert geo.forecast_area({"city_code": "04101", "forecast_area": "999999"}, p)["code"] == "040010"
+
+
+def test_set_forecast_area(tmp_path, monkeypatch):
+    p = tmp_path / "area.json"; p.write_text(json.dumps(AREA, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(geo, "JMA_AREA", p)
+    h = tmp_path / "home.json"
+    geo.save_home({"label": "宮城県仙台市青葉区", "level": "city", "lat": 38.27, "lon": 140.87, "city_code": "04101"}, h)
+    assert geo.set_forecast_area("040020", h)["forecast_area"] == "040020" and geo.load_home(h)["forecast_area"] == "040020"
+    assert geo.set_forecast_area("130010", h) is None                      # not an area of this city
+
+
 def test_home_state(tmp_path):
     p = tmp_path / "home.json"
-    saved = geo.save_home({"label": "東京都千代田区丸の内一丁目", "level": "town", "lat": 35.68, "lon": 139.77}, p)
-    assert geo.load_home(p) == saved and set(saved) == {"schema", "label", "level", "lat", "lon", "source", "set_at"}
+    saved = geo.save_home({"label": "東京都千代田区丸の内一丁目", "level": "town", "lat": 35.68, "lon": 139.77,
+                           "pref": "東京都", "city": "千代田区", "city_code": "13101"}, p)
+    assert geo.load_home(p) == saved and set(saved) == {"schema", "label", "level", "lat", "lon", "pref", "city", "city_code", "source", "set_at"}
     assert oct(p.stat().st_mode & 0o777) == "0o640"
     geo.clear_home(p); assert geo.load_home(p) is None
 
@@ -96,6 +128,7 @@ def test_routes(monkeypatch, tmp_path, index):
     monkeypatch.setattr(geo, "INDEX", index)
     monkeypatch.setattr(geo, "HOME_FILE", tmp_path / "home.json")
     monkeypatch.setattr(geo, "WEATHER_STATE", tmp_path / "none.json")
+    monkeypatch.setattr(geo, "JMA_AREA", tmp_path / "none.json")
     audits = []
     monkeypatch.setattr(provisioning_api, "audit", lambda *a: audits.append(a))
     c = TestClient(provisioning_api.app)
