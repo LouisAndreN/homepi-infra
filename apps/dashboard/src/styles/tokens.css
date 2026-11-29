@@ -151,10 +151,5 @@
 .hp-pager { position:absolute; z-index:3; display:flex; gap:5px; pointer-events:none; opacity:.75; }
 .hp-pager i { display:block; width:6px; height:6px; border-radius:3px; background:var(--text3); opacity:.45; transition:all .28s var(--ease); }
 .hp-pager i.on { background:var(--text); opacity:1; }
-.hp-pager.v { right:4px; top:50%; transform:translateY(-50%); flex-direction:column; }
-.hp-pager.v i.on { height:16px; }
-.hp-pager.main { gap:3px; opacity:.9; }
-.hp-pager.main b { display:flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:8px; font-size:9px; font-weight:400; opacity:.55; border:1px solid transparent; transition:all .28s var(--ease); }
-.hp-pager.main b.on { width:20px; height:20px; border-radius:10px; font-size:12px; opacity:1; }
 /* sub-tabs of one subject: neutral dots, the current one carries its name */
 .hp-pager i.lbl { width:auto; height:14px; padding:0 6px; border-radius:7px; font-size:9px; font-style:normal; line-height:14px; font-weight:700; color:var(--bg); white-space:nowrap; }

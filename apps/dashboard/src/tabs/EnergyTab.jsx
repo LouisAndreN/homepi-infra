@@ -21,8 +21,9 @@ import { WEEKDAYS } from '../energy/week.js'
 
 // Sub-tabs of Energy, in swipe order (App.jsx swipes through them before moving to the next tab)
 export const ENERGY_SUB_TABS = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'calendar', label: 'Calendar' },
+  { key: 'day', label: 'Day' },
+  { key: 'month', label: 'Month' },
+  { key: 'year', label: 'Year' },
   { key: 'devices', label: 'Per-device' },
 ]
 
@@ -670,49 +671,25 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   )
 }
 
-function CalendarPanel({ legs, contract, routines }) {
-  const energy = useDailyEnergy(legs)
-  // the month chart compares days on rain, sunshine and temperature: all fields, a year back (archives)
-  const weather = useWeather(372, { interval: 30 * 60000 })
-  return (
-    <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
-      {(energy.error || weather.error) && (
-        <div role="alert" style={{ margin: 'var(--sp-2) var(--sp-4) 0', fontSize: 'var(--fs-xs)', color: 'var(--danger)', fontFamily: 'var(--mono)' }}>
-          ⚠ {[energy.error && `energy: ${energy.error}`, weather.error && `weather: ${weather.error}`].filter(Boolean).join(' · ')}
-        </div>
-      )}
-      {/* the month fills the first screen; the year grid and the data source come after a scroll */}
-      <div style={{ flex: '0 0 auto', height: '100%', minHeight: 320, display: 'flex', flexDirection: 'column', padding: 'var(--sp-3) var(--sp-4)', borderBottom: '0.5px solid var(--border)', boxSizing: 'border-box' }}>
-        <MonthChart energy={energy} weather={weather} routines={routines} contract={contract} minCoverage={ENERGY.minCoverage} />
-      </div>
-      <Section title="Year · daily energy">
-        <EnergyCalendar energy={energy} weatherKinds={weather.kinds} />
-      </Section>
-      <Section title="Data source" last>
-        <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', lineHeight: 1.7 }}>
-          Energy: NILM daily totals (live readings for 30 days, then the daily archive). Weather: observed by JMA AMeDAS (出典: 気象庁),
-          nearest stations picked on the Pi (the location is never sent), hourly, archived one year{weather.hours.length ? ` · ${weather.kinds.size} day${weather.kinds.size === 1 ? '' : 's'} with weather` : ' · no weather data yet'}.
-          Limit of a day: the lowest of its {ENERGY.similarDays} most similar days among the {ENERGY.similarPoolDays} before it (weekday, routines, rain, sunshine, temperature);
-          a day to come is matched on weekday and routines only. Projection: each day to come at its similar days' median.
-        </div>
-      </Section>
-    </div>
-  )
-}
-
 // sub / onSub: the sub-tab index lives in App.jsx, which swipes through the sub-tabs before changing tab
-export function EnergyTab({ sub = 0, onSub = () => {} }) {
+// layout: 'tabs' (landscape: one sub-tab per chart, swiped sideways) or 'stack' (portrait: the day, the month
+// and the year one under the other on a page that scrolls, no sub-tabs)
+export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs' }) {
+  const stacked = layout === 'stack'
   const { activeContract, addContract, updateContract } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
-  // The calendar reads a year of data: mounted the first time it is shown, then kept
+  // The month and the year read a year of data: queried from the first time one of them is shown, then kept
   const [calendarSeen, setCalendarSeen] = useState(false)
-  useEffect(() => { if (subTab === 'calendar') setCalendarSeen(true) }, [subTab])
+  useEffect(() => { if (stacked || subTab === 'month' || subTab === 'year') setCalendarSeen(true) }, [subTab, stacked])
   const [showCtGuide, setShowCtGuide] = useState(false)
   const [showCalib, setShowCalib] = useState(false)
   const [editRoutines, setEditRoutines] = useState(false)
   const { legs, calibration, setCalibration, error: calibError } = useNilmLegs()
   const [routines, setRoutines] = useRoutines()
+  const daily = useDailyEnergy(legs, calendarSeen)
+  // the month compares days on rain, sunshine and temperature: every weather field, a year back (archives)
+  const yearWeather = useWeather(372, { interval: 30 * 60000, enabled: calendarSeen })
 
   // Clock: drives "now" markers and the midnight rollover of the queries
   const [now, setNow] = useState(() => Date.now())
@@ -821,6 +798,127 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
 
   const excluded = legs.filter(l => !l.inTotal).map(l => l.label)
 
+  const actionButtons = (<>
+        <button onClick={() => setEditRoutines(true)} className="hp-focus-visible"
+      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
+      Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}</button>
+    <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
+      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>⚙ Contract</button>
+  </>)
+
+  // ── The views, laid out as sub-tabs (landscape) or stacked (portrait)
+  // the day chart takes the whole space it is given (FillChart): no scrolling in landscape, so a vertical
+  // swipe changes tab at once
+  const dayView = (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+
+          <Section fill last title="Cumulative energy today" right={
+            <Legend items={[
+              { label: 'Today', stroke: 'var(--accent)' },
+              { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
+              { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
+              { label: 'Range of similar days', band: true },
+              { label: 'Forecast (JMA)', swatch: <span style={{ width: 16, height: 8, border: '1px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
+              { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
+              { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
+              // JMA terms: the source is named wherever its data is shown
+              { label: weather.error ? `⚠ weather: ${weather.error}` : '出典: 気象庁 (JMA)', swatch: <span /> },
+            ]} />}>
+            <FillChart render={H => <CumulativeChart H={H} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
+              dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
+          </Section>
+
+        </div>
+  )
+  const monthView = (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 'var(--sp-3) var(--sp-4)' }}>
+      {(daily.error || yearWeather.error) && (
+        <div role="alert" style={{ marginBottom: 'var(--sp-1)', fontSize: 'var(--fs-xs)', color: 'var(--danger)', fontFamily: 'var(--mono)' }}>
+          ⚠ {[daily.error && `energy: ${daily.error}`, yearWeather.error && `weather: ${yearWeather.error}`].filter(Boolean).join(' · ')}
+        </div>
+      )}
+      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} minCoverage={ENERGY.minCoverage} />
+    </div>
+  )
+  const yearView = (<>
+    <Section title="Year · daily energy">
+      <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} />
+    </Section>
+      <Section title="Data source (month and year)">
+        <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', lineHeight: 1.7 }}>
+          Energy: NILM daily totals (live readings for 30 days, then the daily archive). Weather: observed by JMA AMeDAS (出典: 気象庁),
+          nearest stations picked on the Pi (the location is never sent), hourly, archived one year{yearWeather.hours.length ? ` · ${yearWeather.kinds.size} day${yearWeather.kinds.size === 1 ? '' : 's'} with weather` : ' · no weather data yet'}.
+          Limit of a day: the lowest of its {ENERGY.similarDays} most similar days among the {ENERGY.similarPoolDays} before it (weekday, routines, rain, sunshine, temperature);
+          a day to come is matched on weekday and routines only. Projection: each day to come at its similar days' median.
+        </div>
+      </Section>
+  </>)
+  const devicesView = (<>
+          <Section title="Per circuit (measured)">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'var(--sp-2)' }}>
+        {legs.map(l => (
+          <div key={l.field} className="hp-card" style={{ padding: 'var(--sp-3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>
+              <span>Circuit {l.label}</span>
+              <span style={{ color: l.validated ? 'var(--text3)' : 'var(--warn)' }}>{l.calibrated ? '✓ calibrated on the Pi' : l.validated ? '✓ firmware v2 scale' : '⚠ not calibrated'}{l.inTotal ? '' : ' · not in total'}</span>
+            </div>
+            <div style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{fmtW(liveLegs[l.field])}</div>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>today {fmtKwh(todayDay?.legKwh?.[l.field])}</div>
+            <div style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-1)', color: polarity[l.field]?.state === 'reversed' ? 'var(--danger)' : 'var(--text3)' }}>
+              Polarity: {{ ok: '✓ OK', reversed: '⚠ reversed', unknown: '— load too low to tell' }[polarity[l.field]?.state || 'unknown']}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+    <Section title="Calibration (on the Pi)" right={
+      <button onClick={() => setShowCalib(true)} className="hp-focus-visible"
+        style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: 'none', background: 'var(--accent-vivid)', color: '#fff', cursor: 'pointer' }}>Calibrate NILM</button>}>
+      {calibError && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>⚠ Calibration state unavailable ({calibError}): config.js defaults in use.</div>}
+      {calibration && (
+        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.8 }}>
+          <div>version {calibration.version || 0}{calibration.updated_at ? ` · ${calibration.updated_at}` : ' · never calibrated'}</div>
+          <div>V_scale {calibration.V_scale ? calibration.V_scale.toFixed(3) : '—'}{calibration.voltage ? ` (${calibration.voltage.method}, ${calibration.voltage.reference_V} V)` : ''}</div>
+          {legs.map(l => (
+            <div key={l.field}>CT {ctKeyOf(l.field)} ({l.label}): {l.calibrated
+              ? `I_scale ${l.I_scale.toFixed(3)} · φ ${l.phi_deg.toFixed(2)}°${Math.abs(l.phi_deg) > 90 ? ' (mounted reversed, corrected in software)' : ''} · ${l.reference?.method || ''}`
+              : 'not calibrated'}</div>
+          ))}
+        </div>
+      )}
+    </Section>
+    <Section title="CT orientation" right={
+      <button onClick={() => setShowCtGuide(true)} className="hp-focus-visible"
+        style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>Open guide</button>}>
+      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>
+        Checked continuously: sustained negative power on a leg (no generation configured) means the CT is mounted the wrong way round.
+      </div>
+    </Section>
+    <div style={{ padding: 'var(--sp-4)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 220, gap: 'var(--sp-2)', textAlign: 'center' }}>
+      <div style={{ fontSize: 32 }}>🔌</div>
+      <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text2)' }}>Per-appliance breakdown</div>
+      <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)', maxWidth: 380 }}>
+        Waiting for NILM Layer 1 (event detection + classification). The whole-home signal above is live;
+        appliances will appear here once the classifier publishes its labels.
+      </div>
+    </div>
+    {/* Data provenance: what the numbers are made of */}
+    <Section title="Data source" last>
+      <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.7 }}>
+        <div>{ENERGY.bucket}/{ENERGY.measurement} · total = {legs.filter(l => l.inTotal).map(l => l.field).join(' + ') || '—'} · {isNum(rateHz) ? `${rateHz.toFixed(2)} Hz` : '—'} · history {histDays.size} day{histDays.size === 1 ? '' : 's'} loaded</div>
+        <div>Energy = window mean × window length (1 min today, 5 min history); windows without data count as 0 and lower the coverage.</div>
+        <div>{weather.hours.length
+          ? `Weather: observed (JMA AMeDAS, 出典: 気象庁, stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km), else the JMA forecast${forecast.slots.length ? '' : ' (set your home in Settings)'}; 🌙 night sky not observed, ❔ no data.`
+          : 'No weather data yet.'}</div>
+        {similar.length > 0 && <div>Similar days today: {similar.map(x => {
+          const d = new Date(x.day.midnight)
+          return `${WEEKDAYS[(d.getDay() + 6) % 7]} ${x.day.key.slice(5).replace('-', '/')} ${fmtKwh(x.day.total, 1)}`
+        }).join(' · ')} (closest first; weather counts only on days that have it).</div>}
+        {excluded.length > 0 && <div style={{ color: 'var(--warn)' }}>⚠ Whole-home figures exclude {excluded.join(', ')}: CT polarity and calibration not validated yet (see Per-device).</div>}
+      </div>
+    </Section>
+  </>)
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
 
@@ -833,10 +931,11 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
             ? (ageS == null ? 'No NILM data in the last 2 min' : `Stale · last sample ${Math.round(ageS)} s ago`)
             : `Live · ${Math.round(ageS)} s ago`}
         </div>
+        {stacked && <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>}
       </div>
 
-      {/* Sub-tab bar */}
-      <div style={{ padding: '0 var(--sp-4)', borderBottom: '0.5px solid var(--border)', display: 'flex', gap: 'var(--sp-1)', alignItems: 'center', flexShrink: 0, background: 'var(--bg)', overflowX: 'auto' }}>
+      {/* Sub-tab bar (landscape) */}
+      {!stacked && <div style={{ padding: '0 var(--sp-4)', borderBottom: '0.5px solid var(--border)', display: 'flex', gap: 'var(--sp-1)', alignItems: 'center', flexShrink: 0, background: 'var(--bg)', overflowX: 'auto' }}>
         {ENERGY_SUB_TABS.map((t, i) => (
           <button key={t.key} onClick={() => onSub(i)} className="hp-focus-visible"
             style={{ padding: 'var(--sp-2) var(--sp-3)', fontSize: 'var(--fs-sm)', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
@@ -845,12 +944,8 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
             {t.label}
           </button>
         ))}
-        <button onClick={() => setEditRoutines(true)} className="hp-focus-visible"
-          style={{ marginLeft: 'auto', flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
-          Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}</button>
-        <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
-          style={{ marginLeft: 'var(--sp-2)', flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>⚙ Contract</button>
-      </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--sp-2)', flexShrink: 0 }}>{actionButtons}</div>
+      </div>}
 
       {errors.length > 0 && (
         <div role="alert" style={{ margin: 'var(--sp-2) var(--sp-4) 0', padding: 'var(--sp-2) var(--sp-3)', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--danger)', color: 'var(--danger)', fontSize: 'var(--fs-xs)', fontFamily: 'var(--mono)' }}>
@@ -871,113 +966,40 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
         </div>
       )}
 
-      {/* Sub-tabs side by side, slid like the main tabs (swipe handled in App.jsx) */}
-      <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-      <div data-subtrack style={{ display: 'flex', width: `${ENERGY_SUB_TABS.length * 100}%`, height: '100%',
-        transform: `translateX(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
-      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'overview'}>
-        {/* the chart takes the whole page: no scrolling, so a vertical swipe changes tab at once */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-
-          <Section fill last title="Cumulative energy today" right={
-            <Legend items={[
-              { label: 'Today', stroke: 'var(--accent)' },
-              { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
-              { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
-              { label: 'Range of similar days', band: true },
-              { label: 'Forecast (JMA)', swatch: <span style={{ width: 16, height: 8, border: '1px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
-              { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
-              { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
-              // JMA terms: the source is named wherever its data is shown
-              { label: weather.error ? `⚠ weather: ${weather.error}` : '出典: 気象庁 (JMA)', swatch: <span /> },
-            ]} />}>
-            <FillChart render={H => <CumulativeChart H={H} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
-              dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
-          </Section>
-
-        </div>
-      </div>
-
-      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'calendar'}>
-        {calendarSeen && <CalendarPanel legs={legs} contract={activeContract} routines={routines} />}
-      </div>
-
-      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'devices'}>
+      {stacked ? (
+        // Portrait: one page that scrolls, the day, the month and the year one under the other
         <div style={{ flex: 1, overflow: 'auto' }}>
-          <Section title="Per circuit (measured)">
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'var(--sp-2)' }}>
-              {legs.map(l => (
-                <div key={l.field} className="hp-card" style={{ padding: 'var(--sp-3)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>
-                    <span>Circuit {l.label}</span>
-                    <span style={{ color: l.validated ? 'var(--text3)' : 'var(--warn)' }}>{l.calibrated ? '✓ calibrated on the Pi' : l.validated ? '✓ firmware v2 scale' : '⚠ not calibrated'}{l.inTotal ? '' : ' · not in total'}</span>
-                  </div>
-                  <div style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{fmtW(liveLegs[l.field])}</div>
-                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>today {fmtKwh(todayDay?.legKwh?.[l.field])}</div>
-                  <div style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-1)', color: polarity[l.field]?.state === 'reversed' ? 'var(--danger)' : 'var(--text3)' }}>
-                    Polarity: {{ ok: '✓ OK', reversed: '⚠ reversed', unknown: '— load too low to tell' }[polarity[l.field]?.state || 'unknown']}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Section>
-          <Section title="Calibration (on the Pi)" right={
-            <button onClick={() => setShowCalib(true)} className="hp-focus-visible"
-              style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: 'none', background: 'var(--accent-vivid)', color: '#fff', cursor: 'pointer' }}>Calibrate NILM</button>}>
-            {calibError && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>⚠ Calibration state unavailable ({calibError}): config.js defaults in use.</div>}
-            {calibration && (
-              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.8 }}>
-                <div>version {calibration.version || 0}{calibration.updated_at ? ` · ${calibration.updated_at}` : ' · never calibrated'}</div>
-                <div>V_scale {calibration.V_scale ? calibration.V_scale.toFixed(3) : '—'}{calibration.voltage ? ` (${calibration.voltage.method}, ${calibration.voltage.reference_V} V)` : ''}</div>
-                {legs.map(l => (
-                  <div key={l.field}>CT {ctKeyOf(l.field)} ({l.label}): {l.calibrated
-                    ? `I_scale ${l.I_scale.toFixed(3)} · φ ${l.phi_deg.toFixed(2)}°${Math.abs(l.phi_deg) > 90 ? ' (mounted reversed, corrected in software)' : ''} · ${l.reference?.method || ''}`
-                    : 'not calibrated'}</div>
-                ))}
-              </div>
-            )}
-          </Section>
-          <Section title="CT orientation" right={
-            <button onClick={() => setShowCtGuide(true)} className="hp-focus-visible"
-              style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>Open guide</button>}>
-            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>
-              Checked continuously: sustained negative power on a leg (no generation configured) means the CT is mounted the wrong way round.
-            </div>
-          </Section>
-          <div style={{ padding: 'var(--sp-4)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 220, gap: 'var(--sp-2)', textAlign: 'center' }}>
-            <div style={{ fontSize: 32 }}>🔌</div>
-            <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text2)' }}>Per-appliance breakdown</div>
-            <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)', maxWidth: 380 }}>
-              Waiting for NILM Layer 1 (event detection + classification). The whole-home signal above is live;
-              appliances will appear here once the classifier publishes its labels.
-            </div>
+          <div style={{ height: '72vh', minHeight: 380, display: 'flex', flexDirection: 'column', borderBottom: '0.5px solid var(--border)' }}>{dayView}</div>
+          <div style={{ height: '64vh', minHeight: 360, display: 'flex', flexDirection: 'column', borderBottom: '0.5px solid var(--border)' }}>{monthView}</div>
+          {yearView}
+          {devicesView}
+        </div>
+      ) : (<>
+        {/* Landscape: one sub-tab per chart, side by side, slid like the main tabs (swipe handled in App.jsx) */}
+        <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+          <div data-subtrack style={{ display: 'flex', width: `${ENERGY_SUB_TABS.length * 100}%`, height: '100%',
+            transform: `translateX(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
+      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'day'}>
+        {dayView}
+      </div>
+      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'month'}>
+        {monthView}
+      </div>
+      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'year'}>
+        <div style={{ flex: 1, overflow: 'auto' }}>{yearView}</div>
+      </div>
+      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'devices'}>
+        <div style={{ flex: 1, overflow: 'auto' }}>{devicesView}</div>
+      </div>
           </div>
-          {/* Data provenance: what the numbers are made of */}
-          <Section title="Data source" last>
-            <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.7 }}>
-              <div>{ENERGY.bucket}/{ENERGY.measurement} · total = {legs.filter(l => l.inTotal).map(l => l.field).join(' + ') || '—'} · {isNum(rateHz) ? `${rateHz.toFixed(2)} Hz` : '—'} · history {histDays.size} day{histDays.size === 1 ? '' : 's'} loaded</div>
-              <div>Energy = window mean × window length (1 min today, 5 min history); windows without data count as 0 and lower the coverage.</div>
-              <div>{weather.hours.length
-                ? `Weather: observed (JMA AMeDAS, 出典: 気象庁, stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km), else the JMA forecast${forecast.slots.length ? '' : ' (set your home in Settings)'}; 🌙 night sky not observed, ❔ no data.`
-                : 'No weather data yet.'}</div>
-              {similar.length > 0 && <div>Similar days today: {similar.map(x => {
-                const d = new Date(x.day.midnight)
-                return `${WEEKDAYS[(d.getDay() + 6) % 7]} ${x.day.key.slice(5).replace('-', '/')} ${fmtKwh(x.day.total, 1)}`
-              }).join(' · ')} (closest first; weather counts only on days that have it).</div>}
-              {excluded.length > 0 && <div style={{ color: 'var(--warn)' }}>⚠ Whole-home figures exclude {excluded.join(', ')}: CT polarity and calibration not validated yet (see Per-device).</div>}
-            </div>
-          </Section>
         </div>
-      </div>
-      </div>
-      </div>
-
-      {/* page dots in their own strip: the sub-tabs sit side by side, a horizontal swipe moves between them */}
-      <div aria-hidden="true" style={{ flexShrink: 0, height: 18, position: 'relative' }}>
-        <div className="hp-pager" style={{ left: '50%', top: 2, transform: 'translateX(-50%)' }}>
-          {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className="on lbl">{t.label}</i> : <i key={t.key} />)}
+        {/* page dots in their own strip: the sub-tabs of one subject, a horizontal swipe moves between them */}
+        <div aria-hidden="true" style={{ flexShrink: 0, height: 18, position: 'relative' }}>
+          <div className="hp-pager" style={{ left: '50%', top: 2, transform: 'translateX(-50%)' }}>
+            {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className="on lbl">{t.label}</i> : <i key={t.key} />)}
+          </div>
         </div>
-      </div>
+      </>)}
 
       {showCtGuide && (
         <Modal onClose={() => setShowCtGuide(false)}>

@@ -29,23 +29,23 @@ const CSS = `
 
   /* Breakpoints: 3 navigation modes, no ambiguous zone */
   .hp-shell{ display:flex; height:100dvh; background:var(--bg); color:var(--text); }
-  .hp-nav-desktop{ display:none; }
-  .hp-nav-compact{ display:none; }
-  .hp-nav-mobile{ display:none; }
-  .hp-topbar{ display:none; }
 
-  /* Navigation by the screen's orientation (v1.12.0), set by App as data-nav on the shell:
-     bottom  = portrait, any size: the tabs in a row at the bottom (thumb zone)
-     compact = landscape under 1024 px: icon sidebar
-     full    = landscape from 1024 px: sidebar with labels
-     The screen orientation is used, not the window's: an on-screen keyboard shrinks the window of a phone in
-     portrait into "landscape" and would flip the layout while typing. */
-  .hp-shell[data-nav="bottom"] .hp-nav-mobile{ display:flex; }
-  .hp-shell[data-nav="bottom"] .hp-topbar{ display:flex; }
-  .hp-shell[data-nav="bottom"] .hp-main{ padding-bottom: var(--bottomnav-h); }
-  .hp-shell[data-nav="compact"] .hp-nav-compact{ display:flex; }
-  .hp-shell[data-nav="compact"] .hp-topbar{ display:flex; }
-  .hp-shell[data-nav="full"] .hp-nav-desktop{ display:flex; }
+  /* v1.13.0: no sidebar nor bottom bar. The top bar shows the tab you are on; the main-tab pager
+     (MainPager) sits along the axis that changes it: data-nav = bottom (portrait) or compact/full (landscape) */
+  .hp-topbar{ display:flex; }
+  .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:4px; flex-shrink:0; }
+  .hp-mainpager.v{ flex-direction:column; width:26px; border-left:0.5px solid var(--border); }
+  .hp-mainpager.h{ height:30px; border-top:0.5px solid var(--border); padding-bottom:env(safe-area-inset-bottom); }
+  .hp-mainpager button{ display:flex; align-items:center; justify-content:center; width:18px; height:18px; padding:0; border-radius:9px;
+    border:1px solid transparent; background:none; cursor:pointer; color:var(--text3); font-size:12px; transition:all .28s var(--ease); }
+  .hp-mainpager button i{ display:block; width:6px; height:6px; border-radius:3px; background:var(--text3); opacity:.5; }
+  .hp-mainpager button:hover i{ opacity:1; }
+  .hp-mainpager button.on{ width:22px; height:22px; border-radius:11px; font-size:13px; }
+  .hp-tabtoast{ position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); z-index:30; pointer-events:none;
+    display:flex; align-items:center; gap:10px; padding:10px 18px; border-radius:14px; border:1px solid; font-weight:700;
+    font-size:var(--fs-md); background:color-mix(in srgb, var(--bg2) 92%, transparent); box-shadow:var(--shadow-3);
+    animation:hp-toast .9s var(--ease) both; }
+  @keyframes hp-toast{ 0%{opacity:0; transform:translate(-50%,-40%) scale(.96)} 15%,70%{opacity:1; transform:translate(-50%,-50%) scale(1)} 100%{opacity:0} }
 `
 
 // Navigation mode from the screen's orientation (not the window's: see the CSS above)
@@ -67,103 +67,38 @@ const TABS_META=[
   {id:'settings', icon:'⚙',color:'#8b90a8'},
 ]
 
-// ─── Full sidebar (desktop ≥1024px), collapsible ────────────────────────
-function SidebarDesktop({ tabs, active, onSelect, collapsed, onToggleCollapse }) {
+// ─── Main-tab pager (v1.13.0): replaces the sidebars and the bottom bar ───────────────────
+// Along the axis that changes the main tab: a column on the right in landscape (vertical swipe), a row at
+// the bottom in portrait (horizontal swipe). Every tab is a dot; the one shown is its icon in its colour,
+// so it reads as "the subject you are on", unlike the neutral named dots of a tab's own pages (Energy).
+// The dots are buttons: with a mouse, where there is no swipe, a click goes to the tab.
+function MainPager({ tabs, active, onSelect, vertical }) {
   return (
-    <nav className="hp-nav-desktop" style={{
-      width: collapsed ? 'var(--sidebar-w-compact)' : 'var(--sidebar-w)', flexShrink:0, flexDirection:'column',
-      borderRight:'0.5px solid var(--border)', background:'var(--bg2)',
-      transition:'width var(--dur-base) var(--ease)', overflow:'hidden',
-    }}>
-      <div style={{ display:'flex', alignItems:'center', gap:10, padding: collapsed ? '0 12px' : '0 var(--sp-4)', height:'var(--header-h)', borderBottom:'0.5px solid var(--border)' }}>
-        <Logo/>
-        {!collapsed && <span style={{ fontSize:'var(--fs-md)', fontWeight:700, letterSpacing:'-.02em', whiteSpace:'nowrap' }}>HomePi</span>}
-      </div>
-      <div style={{ flex:1, overflow:'auto', padding:'var(--sp-3) var(--sp-2)', display:'flex', flexDirection:'column', gap:2 }}>
-        {tabs.map((t,i) => {
-          const isActive = active === i
-          return (
-            <button key={t.id} onClick={() => onSelect(i)} title={collapsed ? t.label : undefined} className="hp-focus-visible" style={{
-              display:'flex', alignItems:'center', gap:12, padding: collapsed ? '10px' : '10px 12px', justifyContent: collapsed ? 'center' : 'flex-start',
-              borderRadius:'var(--r-sm)', border:'none', cursor:'pointer', textAlign:'left',
-              background: isActive ? 'var(--accent-soft)' : 'transparent',
-              color: isActive ? t.color : 'var(--text2)',
-              transition:'background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease)',
-            }}>
-              <span style={{ fontSize:16, width:18, textAlign:'center', flexShrink:0 }}>{t.icon}</span>
-              {!collapsed && <span style={{ fontSize:'var(--fs-base)', fontWeight: isActive?600:500, whiteSpace:'nowrap' }}>{t.label}</span>}
-              {!collapsed && isActive && <span style={{ marginLeft:'auto', width:5, height:5, borderRadius:'50%', background:t.color, flexShrink:0 }}/>}
-            </button>
-          )
-        })}
-      </div>
-      <div style={{ display:'flex', justifyContent:'center', padding:'var(--sp-2)', borderTop:'0.5px solid var(--border)' }}>
-        <RefreshButton label={collapsed ? '' : 'Reload'}/>
-      </div>
-      <button onClick={onToggleCollapse} className="hp-focus-visible" title={collapsed ? 'Expand' : 'Collapse'} style={{
-        display:'flex', alignItems:'center', justifyContent:'center', gap:8,
-        border:'none', borderTop:'0.5px solid var(--border)', background:'transparent',
-        color:'var(--text3)', cursor:'pointer', padding:'var(--sp-2)', fontSize:14,
-      }}>
-        {collapsed ? '»' : '« Collapse'}
-      </button>
-      {!collapsed && (
-        <div style={{ padding:'var(--sp-2) var(--sp-4)', borderTop:'0.5px solid var(--border)', fontSize:'var(--fs-2xs)', color:'var(--text3)' }}>
-          <div>homepi.internal · Zero-Trust IoT</div>
-          <div style={{ fontFamily:'var(--mono)', marginTop:2 }} title="Dashboard release · loaded bundle">{versionLabel()}</div>
-        </div>
-      )}
+    <nav aria-label="Main tabs" className={`hp-mainpager ${vertical ? 'v' : 'h'}`}>
+      {tabs.map((t, i) => (
+        <button key={t.id} onClick={() => onSelect(i)} aria-label={t.label} aria-current={i === active ? 'page' : undefined} title={t.label}
+          className={`hp-focus-visible${i === active ? ' on' : ''}`}
+          style={i === active ? { color: t.color, borderColor: t.color, background: `color-mix(in srgb, ${t.color} 20%, transparent)` } : undefined}>
+          {i === active ? t.icon : <i />}
+        </button>
+      ))}
     </nav>
   )
 }
 
-// ─── Compact icon sidebar (tablet 768–1023px) ─────────────────────────
-function SidebarCompact({ tabs, active, onSelect }) {
+// The tab reached, shown for a moment in the middle of the page after each change
+function TabToast({ tab }) {
+  const [shown, setShown] = useState(null)
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) { first.current = false; return }
+    setShown(tab); const id = setTimeout(() => setShown(null), 900); return () => clearTimeout(id)
+  }, [tab.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!shown) return null
   return (
-    <nav className="hp-nav-compact" style={{
-      width:'var(--sidebar-w-compact)', flexShrink:0, flexDirection:'column', alignItems:'center',
-      borderRight:'0.5px solid var(--border)', background:'var(--bg2)', paddingTop:'var(--sp-2)', gap:2,
-    }}>
-      {tabs.map((t,i) => {
-        const isActive = active === i
-        return (
-          <button key={t.id} onClick={() => onSelect(i)} title={t.label} className="hp-focus-visible" style={{
-            width:44, height:44, display:'flex', alignItems:'center', justifyContent:'center',
-            borderRadius:'var(--r-sm)', border:'none', cursor:'pointer',
-            background: isActive ? 'var(--accent-soft)' : 'transparent',
-            color: isActive ? t.color : 'var(--text2)', fontSize:18,
-          }}>
-            {t.icon}
-          </button>
-        )
-      })}
-    </nav>
-  )
-}
-
-// ─── Bottom tabs (mobile < 768px) ──────────────────────────────────────────
-function NavMobile({ tabs, active, onSelect }) {
-  return (
-    <nav className="hp-nav-mobile" style={{
-      position:'fixed', left:0, right:0, bottom:0, height:'var(--bottomnav-h)',
-      borderTop:'0.5px solid var(--border)', background:'var(--bg2)', zIndex:30,
-      paddingBottom:'env(safe-area-inset-bottom)',
-    }}>
-      {tabs.map((t,i) => {
-        const isActive = active === i
-        return (
-          <button key={t.id} onClick={() => onSelect(i)} className="hp-focus-visible" style={{
-            flex:1, border:'none', background:'transparent', cursor:'pointer',
-            display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:3,
-            color: isActive ? t.color : 'var(--text3)', position:'relative',
-          }}>
-            <span style={{ fontSize:17, lineHeight:1 }}>{t.icon}</span>
-            <span style={{ fontSize:'var(--fs-2xs)', fontWeight:500, letterSpacing:'.02em' }}>{t.label}</span>
-            {isActive && <div style={{ position:'absolute', top:0, left:'28%', right:'28%', height:2, borderRadius:2, background:t.color }}/>}
-          </button>
-        )
-      })}
-    </nav>
+    <div aria-hidden="true" key={shown.id} className="hp-tabtoast" style={{ color: shown.color, borderColor: shown.color }}>
+      <span style={{ fontSize: 22 }}>{shown.icon}</span><span style={{ color: 'var(--text)' }}>{shown.label}</span>
+    </div>
   )
 }
 
@@ -235,7 +170,7 @@ function RefreshButton({ label }){
 function NewVersionBanner(){
   if (!useNewVersion()) return null
   return (
-    <div role="status" style={{ position:'fixed', left:'50%', bottom:'calc(var(--bottomnav-h, 0px) + 12px)', transform:'translateX(-50%)', zIndex:900,
+    <div role="status" style={{ position:'fixed', left:'50%', bottom:42, transform:'translateX(-50%)', zIndex:900,
       display:'flex', alignItems:'center', gap:'var(--sp-3)', padding:'var(--sp-2) var(--sp-3)', borderRadius:'var(--r-md, 10px)',
       background:'var(--bg2)', border:'0.5px solid var(--accent-vivid)', boxShadow:'var(--shadow-3)', fontSize:'var(--fs-sm)' }}>
       <span>A new dashboard version is deployed (running {APP_VERSION}).</span>
@@ -244,7 +179,7 @@ function NewVersionBanner(){
   )
 }
 
-// ─── Top bar: mobile and tablet only ──────────────────────────────────
+// ─── Top bar: the tab you are on, the release, reload ─────────────────────
 function Topbar({ current }){
   return (
     <div className="hp-topbar" style={{
@@ -255,8 +190,9 @@ function Topbar({ current }){
       <Logo/>
       <span style={{ fontSize:'var(--fs-md)', fontWeight:700, letterSpacing:'-.02em' }}>HomePi</span>
       <div style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
-      <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)' }}>{current.label}</span>
-      <span style={{ marginLeft:'auto', fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)' }} title="Dashboard release · loaded bundle">{APP_VERSION}</span>
+      <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6 }}>
+        <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}</span>
+      <span style={{ marginLeft:'auto', fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)' }} title="Dashboard release · loaded bundle">{versionLabel()}</span>
       <RefreshButton/>
     </div>
   )
@@ -272,9 +208,6 @@ function AppInner(){
   // for the page to show under the finger during a swipe (its queries do not run before)
   const[seen,setSeen]=useState(()=>new Set([0,1]))
   useEffect(()=>{ setSeen(s=>[tab-1,tab,tab+1].every(i=>i<0||i>=TABS_META.length||s.has(i))?s:new Set([...s,tab-1,tab,tab+1].filter(i=>i>=0&&i<TABS_META.length))) },[tab])
-  const[sidebarCollapsed,setSidebarCollapsed]=useState(()=>{
-    try{ return localStorage.getItem('homepi_sidebar_collapsed')==='1' }catch{ return false }
-  })
   const touch=useRef(null)
   const mainTrack=useRef(null)
   // Main navigation (v1.12.0): in portrait the tabs are a row at the bottom, in landscape a sidebar lists them
@@ -297,7 +230,6 @@ function AppInner(){
   const current=TABS[tab]
 
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
-  useEffect(() => { try{ localStorage.setItem('homepi_sidebar_collapsed', sidebarCollapsed?'1':'0') }catch{} }, [sidebarCollapsed])
 
   // First visit on a layout: the pages nudge once along their axis, then the Energy sub-tabs sideways,
   // to show that they can be swiped (remembered per layout on this device)
@@ -351,7 +283,7 @@ function AppInner(){
     const isEnergy=TABS[tab].id==='energy'
     if(axis==='x'){
       const sub=isEnergy?mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'):null
-      if(sub&&energySub+dir>=0&&energySub+dir<ENERGY_SUB_TABS.length)return { el:sub, axis, free:true }
+      if(sub&&navVertical&&energySub+dir>=0&&energySub+dir<ENERGY_SUB_TABS.length)return { el:sub, axis, free:true }
       if(!navVertical)return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
       return sub?{ el:sub, axis, free:false }:null
     }
@@ -383,7 +315,7 @@ function AppInner(){
     const dx=e.changedTouches[0].clientX-t0.x, dy=e.changedTouches[0].clientY-t0.y
     const isEnergy=TABS[tab].id==='energy'
     const r=applySwipe(swipeIntent({ dx, dy, navVertical, atTop:t0.atTop, atBottom:t0.atBottom }),
-      { tab, sub:isEnergy?energySub:0, nTabs:TABS.length, nSubs:isEnergy?ENERGY_SUB_TABS.length:1, navVertical })
+      { tab, sub:isEnergy&&navVertical?energySub:0, nTabs:TABS.length, nSubs:isEnergy&&navVertical?ENERGY_SUB_TABS.length:1, navVertical })
     if(r.tab===tab){ if(isEnergy&&r.sub!==energySub)setEnergySub(r.sub); return }
     // Entering Energy forwards lands on its first sub-tab, backwards on its last
     // (beside a sidebar the tabs move vertically: Energy keeps the sub-tab it was left on)
@@ -396,45 +328,41 @@ function AppInner(){
       <style>{CSS}</style>
       <div data-theme={theme} data-nav={navMode} className="hp-shell">
 
-        <SidebarDesktop tabs={TABS} active={tab} onSelect={setTab} collapsed={sidebarCollapsed} onToggleCollapse={()=>setSidebarCollapsed(c=>!c)}/>
-        <SidebarCompact tabs={TABS} active={tab} onSelect={setTab}/>
-
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current}/>
 
+          {/* the page and, along the axis that changes the main tab, its pager: a column on the right in
+              landscape, a row at the bottom in portrait */}
           <div className="hp-main" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={()=>{ endDrag(touch.current); touch.current=null }}
-            style={{flex:1,overflow:'hidden',position:'relative'}}>
-            {/* the tabs slide along the axis of the navigation: up/down beside a sidebar, left/right above the bottom bar */}
-            {/* page rail beside a sidebar: the tabs are stacked vertically, a vertical swipe moves between them */}
-            {/* rail of the main tabs beside a sidebar: their icons and colours, so it reads as "another subject",
-                unlike the plain dots of the sub-tabs of one subject (Energy) */}
-            {navVertical&&<div className="hp-pager v main" aria-hidden="true">{TABS.map((t2,i)=>(
-              <b key={t2.id} className={i===tab?'on':''} style={{color:i===tab?t2.color:'var(--text3)',...(i===tab?{background:`color-mix(in srgb, ${t2.color} 22%, transparent)`,borderColor:t2.color}:{})}}>{t2.icon}</b>
-            ))}</div>}
-            <div ref={mainTrack} style={navVertical
-              ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
-              :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
-              {TABS.map((t2,i)=>(
-                <div key={t2.id} aria-hidden={i!==tab} style={navVertical
-                  ?{width:'100%',height:`${100/TABS.length}%`,overflow:'hidden',flexShrink:0}
-                  :{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
-                  {seen.has(i)&&<>
-                  {/* {t2.id==='system'    &&<SystemTab/>} */}
-                  {t2.id==='security'  &&<SecurityTab/>}
-                  {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub}/>}
-                  {t2.id==='sensors'   &&<SensorsTab/>}
-                  {t2.id==='floorPlan' &&<FloorPlanTab/>}
-                  {t2.id==='led'       &&<LedTab/>}
-                  {t2.id==='devices'   &&<FleetTab/>}
-                  {t2.id==='settings'  &&<SettingsTab/>}
-                  </>}
-                </div>
-              ))}
+            style={{flex:1,overflow:'hidden',display:'flex',flexDirection:navVertical?'row':'column',minHeight:0}}>
+            <div style={{flex:1,overflow:'hidden',position:'relative',minWidth:0,minHeight:0}}>
+              {/* the tabs slide along the same axis: up/down in landscape, left/right in portrait */}
+              <div ref={mainTrack} style={navVertical
+                ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
+                :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
+                {TABS.map((t2,i)=>(
+                  <div key={t2.id} aria-hidden={i!==tab} style={navVertical
+                    ?{width:'100%',height:`${100/TABS.length}%`,overflow:'hidden',flexShrink:0}
+                    :{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
+                    {seen.has(i)&&<>
+                    {/* {t2.id==='system'    &&<SystemTab/>} */}
+                    {t2.id==='security'  &&<SecurityTab/>}
+                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={navVertical?'tabs':'stack'}/>}
+                    {t2.id==='sensors'   &&<SensorsTab/>}
+                    {t2.id==='floorPlan' &&<FloorPlanTab/>}
+                    {t2.id==='led'       &&<LedTab/>}
+                    {t2.id==='devices'   &&<FleetTab/>}
+                    {t2.id==='settings'  &&<SettingsTab/>}
+                    </>}
+                  </div>
+                ))}
+              </div>
+              <TabToast tab={current}/>
             </div>
+            <MainPager tabs={TABS} active={tab} onSelect={setTab} vertical={navVertical}/>
           </div>
         </div>
 
-        <NavMobile tabs={TABS} active={tab} onSelect={setTab}/>
         <NewVersionBanner/>
       </div>
     </>
