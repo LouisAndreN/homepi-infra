@@ -367,22 +367,21 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.05" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.05" />}
-        {/* Sunrise and sunset (v1.37.0): a pin on the day's curve at that time (today's line once passed, the
+        {/* Sunrise and sunset (v1.37.0): marked on the day's curve at that time (today's line once passed, the
             prediction before), in the colour of the moment, with its icon and time; no line through the plot */}
         {[[rise, '🌅', sun?.sunrise, 'Sunrise', '#F5A623'], [set, '🌇', sun?.sunset, 'Sunset', '#E8590C']].map(([m, icon, t, label, col]) => {
           if (m == null || m < 0 || m > DAY_MIN) return null
           const v = m <= nowMin ? (todayDay ? cumAt(todayDay, m) : null) : (pred ? interpPred(pred.curve, m) : null)
           if (!isNum(v)) return null
-          // pointing down when close to today's point, whose figures stand above it
-          const x = mx(m), y = vy(v), r = 6 * k, down = Math.abs(x - mx(nowMin)) < 80 * k, top = down ? y + 16 * k : y - 16 * k
+          // a ring on the curve like the prediction's end point (v1.39.0), in the moment's colour, the icon above it
+          // and the time under it (the other way round near today's point, whose figures stand above it)
+          const x = mx(m), y = vy(v), near = Math.abs(x - mx(nowMin)) < 80 * k
           return (
             <g key={label} pointerEvents="none">
               <title>{`${label} ${fmtClock(t)}`}</title>
-              <line x1={x} y1={y} x2={x} y2={down ? top - r : top + r} stroke={col} strokeWidth={1.4} />
-              <circle cx={x} cy={y} r={1.8} fill={col} />
-              <circle cx={x} cy={top} r={r} fill={col} stroke="var(--bg)" strokeWidth="1" />
-              <text x={x} y={top + 2.6 * k} textAnchor="middle" fontSize={7 * k}>{icon}</text>
-              <text x={x + r + 2} y={top + 2 * k} fontSize={5 * k} fill={col} fontFamily="monospace" fontWeight="700"
+              <circle cx={x} cy={y} r="4" fill="var(--bg)" stroke={col} strokeWidth="2" />
+              <text x={x} y={near ? y + 15 * k : y - 7} textAnchor="middle" fontSize={8 * k}>{icon}</text>
+              <text x={x} y={near ? y + 21 * k : y + 7 + 5 * k} textAnchor="middle" fontSize={5 * k} fill={col} fontFamily="monospace" fontWeight="700"
                 stroke="var(--bg)" strokeWidth="2.5" paintOrder="stroke">{fmtClock(t)}</text>
             </g>
           )

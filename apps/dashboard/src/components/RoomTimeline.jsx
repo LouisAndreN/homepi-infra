@@ -34,11 +34,11 @@ const RANGES = [
 const METRICS = [
   { field: 'temperature', label: 'Temperature', icon: '🌡️', unit: '°C', digits: 1 },
   { field: 'humidity', label: 'Humidity', icon: '💧', unit: '%RH', digits: 0 },
-  { field: 'co2', label: 'CO₂', icon: '🫧', unit: 'ppm', digits: 0 },
+  { field: 'co2', label: 'CO₂', icon: '💨', unit: 'ppm', digits: 0 },   // smoke (v1.39.0)
 ]
 const EVENT_COLOR = { teensy_update: 'var(--warn)', ota: 'var(--accent)', capture: 'var(--ok)', appliance: 'var(--ok)', light: '#d28e05', routine: '#9887ef' }
 const W = 640, PAD = { l: 56, r: 12, t: 8, b: 6 }, PW = W - PAD.l - PAD.r   // text larger (v1.38.0)
-const LEGEND_W = 190   // v1.38.0: back to the room for both values (under the cursor and now) beside the names
+const LEGEND_W = 215   // v1.38.0: back to the room for both values (under the cursor and now) beside the names
 const pad2 = n => String(n).padStart(2, '0')
 const fmtT = (ms, long) => { const d = new Date(ms); return long ? `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
@@ -83,14 +83,14 @@ function EventMarks({ events, x, H }) {
 
 // v1.38.0: the panels share the height left (fill): each chart's viewBox takes the shape of its box, so the
 // charts fill the space with no scrolling and the text keeps its size
-function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H: H0 = 96, selKey = null }) {
+function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H: H0 = 96, selKey = null, chart = true }) {
   const boxRef = useRef(null)
   const [H, setH] = useState(H0)
   useEffect(() => {
     const el = boxRef.current; if (!el || !window.ResizeObserver) return
     const ro = new ResizeObserver(([e]) => { const { width, height } = e.contentRect; if (width > 0 && height > 0) setH(Math.max(40, Math.round(W * height / width))) })
     ro.observe(el); return () => ro.disconnect()
-  }, [])
+  }, [chart])
   // a zone picked on the floor plan (v1.34.0): its line stands out, the others fade
   const dim = s => selKey != null && s.key !== selKey
   const all = series.flatMap(s => s.pts.map(p => p.v))
@@ -112,10 +112,12 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
   const hatch = `hatch-${id}`
   const ct = cursor.t
   return (
-    <div style={{ flex: '1 1 0', minHeight: 60, display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, gridTemplateRows: '100%', borderBottom: '0.5px solid var(--border)' }}>
-      <div style={{ padding: 'var(--sp-2) var(--sp-3)', fontSize: 'var(--fs-xs)', minWidth: 0, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: 'var(--fs-sm)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
+    // chart=false (history hidden, v1.39.0): the legend alone, larger, as a card
+    <div style={chart ? { flex: '1 1 0', minHeight: 60, display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, gridTemplateRows: '100%', borderBottom: '0.5px solid var(--border)' }
+      : { border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', background: 'var(--bg2)' }}>
+      <div style={{ padding: chart ? 'var(--sp-2) var(--sp-3)' : 'var(--sp-3) var(--sp-4)', fontSize: chart ? 'var(--fs-sm)' : 'var(--fs-base)', minWidth: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, marginBottom: chart ? 0 : 'var(--sp-1)' }}>
+          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: chart ? 'var(--fs-base)' : 'var(--fs-md)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
           <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap' }}>{ct != null ? (cursor.pinned ? 'pinned · now' : 'cursor · now') : 'now'}</span>
         </div>
         {series.map(s => {
@@ -133,7 +135,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
         })}
         {note && <div style={{ color: 'var(--text3)', marginTop: 4, lineHeight: 1.4, fontSize: 'var(--fs-2xs)' }}>{note}</div>}
       </div>
-      <div ref={boxRef} style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+      {chart && <div ref={boxRef} style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
       <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" style={{ position: 'absolute', inset: 0, display: 'block', touchAction: 'pan-y', cursor: 'crosshair', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label={`${title} by room`}
         {...gestures}>
         <defs>
@@ -162,7 +164,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
           {series.map(s => { const v = nearest(s.pts, ct, step); return v != null ? <circle key={s.label} cx={x(ct)} cy={y(v)} r="3.5" fill={s.color} stroke="var(--bg)" strokeWidth="1.5" opacity={dim(s) ? 0.15 : 1} /> : null })}
         </>}
       </svg>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -219,6 +221,10 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
 // once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
 export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   const [rangeKey, setRangeKey] = useState('h24')
+  // History (v1.39.0): the charts and the event strip, shown on demand; otherwise each metric's latest value per
+  // zone only. Kept per device.
+  const [history, setHistory] = useState(() => { try { return localStorage.getItem('homepi_sensors_history') === '1' } catch { return false } })
+  useEffect(() => { try { localStorage.setItem('homepi_sensors_history', history ? '1' : '0') } catch { /* memory only */ } }, [history])
   const R = RANGES.find(r => r.key === rangeKey)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t) }, [])
@@ -307,7 +313,10 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
       {/* Range selector: floats over the charts */}
       <div style={{ ...overlay, top: 0, padding: 'var(--sp-2) var(--sp-4)', display: 'flex', gap: 'var(--sp-1)', alignItems: 'center', borderBottom: '0.5px solid var(--border)', flexWrap: 'wrap' }}>
-        {RANGES.map(r => (
+        <button onClick={() => setHistory(h => !h)} aria-pressed={history} className="hp-focus-visible"
+          style={{ marginRight: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, cursor: 'pointer',
+            border: history ? 'none' : '0.5px solid var(--border)', background: history ? 'var(--accent-soft)' : 'var(--bg2)', color: history ? 'var(--accent-vivid)' : 'var(--text2)' }}>📈 History</button>
+        {history && RANGES.map(r => (
           <button key={r.key} onClick={() => setRangeKey(r.key)} className="hp-focus-visible"
             style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, cursor: 'pointer',
               border: '0.5px solid var(--border)', background: r.key === rangeKey ? 'var(--bg3)' : 'var(--bg2)', color: r.key === rangeKey ? 'var(--text)' : 'var(--text3)' }}>{r.label}</button>
@@ -324,17 +333,18 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
         )}
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '0 var(--sp-2)' }}>
+      <div style={history ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '0 var(--sp-2)' }
+        : { flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', alignContent: 'start', gap: 'var(--sp-3)', padding: 'var(--sp-3)' }}>
         {/* no text under the power chart (v1.35.0) */}
-        <Panel id="power" title="Power" icon="⚡" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor {...panelProps} />
+        <Panel id="power" title="Power" icon="⚡" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor chart={history} {...panelProps} />
         {envPanels.map(({ m, series }) => (
           <Panel key={m.field} id={m.field} title={m.label} icon={m.icon} unit={m.unit} digits={m.digits} series={series} gaps={gaps} events={allEvents}
-            zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} selKey={selKey} {...panelProps} />
+            zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} selKey={selKey} chart={history} {...panelProps} />
         ))}
       </div>
 
       {/* Event strip: floats at the bottom, its marks are drawn through every chart above */}
-      <div style={{ ...overlay, bottom: 0, padding: 'var(--sp-1) var(--sp-2) 0', borderTop: '0.5px solid var(--border)' }}>
+      {history && <div style={{ ...overlay, bottom: 0, padding: 'var(--sp-1) var(--sp-2) 0', borderTop: '0.5px solid var(--border)' }}>
         <EventStrip lanes={lanes} long={long} {...panelProps} />
         <div style={{ display: 'flex', gap: 'var(--sp-3)', flexWrap: 'wrap', padding: '2px var(--sp-3) var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
           {/* short (v1.36.0): the details are in each mark's tooltip */}
@@ -342,7 +352,7 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
           <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="var(--warn)" opacity="0.5" /></svg> Teensy update</span>
           <span><svg width="14" height="8" aria-hidden="true"><rect x="1" y="1" width="12" height="6" fill="none" stroke="#9887ef" strokeWidth="1.5" /></svg> routine</span>
         </div>
-      </div>
+      </div>}
 
       {editRoutines && (
         <Modal onClose={() => setEditRoutines(false)}>

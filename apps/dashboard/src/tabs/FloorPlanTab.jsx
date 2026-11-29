@@ -58,11 +58,13 @@ export function FloorPlanTab({ split = false }) {
       <div style={{ flex: showSensors ? `0 0 ${ratio * 100}%` : 1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
         <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey} onDb={setPlan} zoneSel={zoneSel} onZoneSel={setZoneSel}/>
       </div>
-      {showSensors && <div data-no-swipe role="separator" aria-orientation="vertical" aria-label="Resize the plan and Sensors" aria-valuenow={Math.round(ratio * 100)}
-        onPointerDown={onDividerDown} onPointerMove={onDividerMove} onPointerUp={onDividerUp} onPointerCancel={onDividerUp}
-        style={{ flex:'0 0 12px', cursor:'col-resize', touchAction:'none', display:'flex', alignItems:'center', justifyContent:'center', background:'var(--bg)',
-          borderLeft:'1px solid var(--border-strong)', borderRight:'1px solid var(--border)' }}>
+      {showSensors && <div style={{ flex:'0 0 12px', position:'relative', display:'flex', alignItems:'center', justifyContent:'center', background:'var(--bg)',
+          borderLeft:'1px solid var(--border-strong)', borderRight:'1px solid var(--border)', zIndex:5 }}>
         <span aria-hidden="true" style={{ width:3, height:36, borderRadius:2, background:'var(--text3)', opacity:0.6 }} />
+        {/* the grip is wider than drawn (v1.39.0): 16 px more on each side */}
+        <div data-no-swipe role="separator" aria-orientation="vertical" aria-label="Resize the plan and Sensors" aria-valuenow={Math.round(ratio * 100)}
+          onPointerDown={onDividerDown} onPointerMove={onDividerMove} onPointerUp={onDividerUp} onPointerCancel={onDividerUp}
+          style={{ position:'absolute', top:0, bottom:0, left:-16, right:-16, cursor:'col-resize', touchAction:'none' }} />
       </div>}
       {showSensors && <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
         <SensorsTab plan={plan} selKey={zoneSel}/>
