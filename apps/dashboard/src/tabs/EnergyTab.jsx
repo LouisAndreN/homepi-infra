@@ -232,6 +232,8 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
         <text key={v} x={pad.left - 4} y={pad.top + (1 - v / yMax) * ph + 2.5 * k} textAnchor="end" fontSize={fs} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
       ))}
       {/* no unit label (v1.28.0): the figures on the points say kWh */}
+      {/* a small white tick under the plot at each time shown (v1.42.0): the weather periods' limits */}
+      {marks.map(m => <line key={`t${m}`} x1={mx(m)} x2={mx(m)} y1={pad.top + ph} y2={pad.top + ph + 3 * k} stroke="var(--text)" strokeWidth="0.8" opacity="0.8" />)}
       {marks.map(m => (
         <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === m1 ? 'end' : m === m0 ? 'start' : 'middle'} fontSize={fx} fill="var(--text3)" fontFamily="monospace">{m >= DAY_MIN ? '24:00' : fmtHM(m)}</text>
       ))}
@@ -361,18 +363,17 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           if (lastObs) { sm.temp = lastObs.temp; if (isNum(lastObs.rh)) sm.rh = lastObs.rh }
           const pops = r.cells.map(x => x.slot?.pop).filter(isNum)
           // temperature, then the drop for the humidity (v1.20.0: no umbrella, the forecast's rain chance is in the tooltip)
-          const vals = [isNum(sm.temp) && `${Math.round(sm.temp)}°`, isNum(sm.rh) && `💧${Math.round(sm.rh)}%`].filter(Boolean).join(' ')
-          const icons = sm.badges.map(b => NOTABLE[b.key].icon)
           // beside the weather icon, smaller (v1.18.0): the notable icons first (they matter most), then the values
-          // when there is room; a narrow period keeps the weather icon and as many notable icons as fit
-          const ICON = 9.5 * k, SMALL = ICON * 0.55   // smaller strip (v1.31.0)
-          const fits = (nIcons, text) => ICON + (nIcons || text ? 3 : 0) + nIcons * SMALL * 1.15 + (text ? text.length * SMALL * 0.6 + (nIcons ? 3 : 0) : 0) <= w - 4
+          // when there is room; a narrow period keeps the weather icon and as many notable icons as fit.
+          // v1.42.0: the temperature with a thermometer, the humidity with a drop, both icons smaller than the figures
+          const ICON = 9.5 * k, SMALL = ICON * 0.55, TINY = SMALL * 0.75   // smaller strip (v1.31.0)
+          const icons = sm.badges.map(b => ({ t: NOTABLE[b.key].icon, e: true, sz: SMALL }))
+          const temp = isNum(sm.temp) ? [{ t: '🌡️', e: true, sz: TINY }, { t: `${Math.round(sm.temp)}°`, sz: SMALL }] : []
+          const hum = isNum(sm.rh) ? [{ t: '💧', e: true, sz: TINY }, { t: `${Math.round(sm.rh)}%`, sz: SMALL }] : []
+          const widthOf = ps => ps.reduce((a, p) => a + (p.e ? p.sz * 1.15 : p.t.length * p.sz * 0.6) + 1.5, 0)
+          const fits = ps => ICON + 3 + widthOf(ps) <= w - 4
           // narrow period (v1.22.0): the temperature alone before giving up the values
-          const tOnly = isNum(sm.temp) ? `${Math.round(sm.temp)}°` : ''
-          const side = fits(icons.length, vals) ? [icons.join(''), vals].filter(Boolean).join(' ')
-            : tOnly && fits(icons.length, tOnly) ? [icons.join(''), tOnly].filter(Boolean).join(' ')
-            : fits(icons.length, '') ? icons.join('')
-            : icons.length && fits(1, '') ? icons[0] : ''
+          const side = [[...icons, ...temp, ...hum], [...icons, ...temp], icons, icons.slice(0, 1)].find(ps => ps.length && fits(ps)) || []
           const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
             isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`, lastObs && `(observed ${fmtClock(lastObs.t)}, last available)`,
             pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
@@ -385,7 +386,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
               <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
               {w >= ICON && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle">
                 <tspan fontSize={ICON} opacity={r.src === 'unknown' ? 0.55 : 1}>{cellIcon(c)}</tspan>
-                {side && <tspan fontSize={SMALL} dx={2} dy={-3 * k} fill="var(--text2)" fontFamily="var(--mono)">{side}</tspan>}
+                {side.map((p, j) => <tspan key={j} fontSize={p.sz} dx={j ? 1.5 : 2} dy={j ? 0 : -3 * k} fill="var(--text2)" fontFamily={p.e ? undefined : 'var(--mono)'}>{p.t}</tspan>)}
               </text>}
             </g>
           )
@@ -430,8 +431,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           return (
             <g key={label} pointerEvents="none">
               <title>{`${label} ${fmtClock(t)}`}</title>
-              {/* outer diameter = today's point's (r 4 + half its 2-unit outline) */}
-              <circle cx={x} cy={y} r="4.4" fill="var(--bg)" stroke={col} strokeWidth="1.2" />
+              {/* the ring's outer edge = today's point's blue disc (r 4), v1.42.0 */}
+              <circle cx={x} cy={y} r="3.4" fill="var(--bg)" stroke={col} strokeWidth="1.2" />
               <text x={x} y={yTime} textAnchor="middle" fontSize={ft} fill={col} fontFamily="monospace" fontWeight="700"
                 stroke="var(--bg)" strokeWidth="2.5" paintOrder="stroke">{fmtClock(t)}</text>
               <text x={x} y={yIcon} textAnchor="middle" fontSize={fi}>{icon}</text>
