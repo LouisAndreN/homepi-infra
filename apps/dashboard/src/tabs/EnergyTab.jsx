@@ -364,10 +364,12 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           { text: isNum(liveW) ? `⚡ ${fmtW(liveW)} now` : '⚡ no live sample', fill: 'var(--text2)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
+        {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
         {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} lines={[
-          { text: `${fmtKwh(pred.total)} · ${fmtYen(costPred)}`, bold: true },
+          { text: `${pred.total.toFixed(2)}kWh ・ ${fmtYen(costPred)}`, bold: true },
           ...(best?.total > 0 ? [(() => { const d = pred.total / best.total - 1
-            return { text: `${d > 0 ? '+' : ''}${Math.round(d * 100)}% vs limit ${fmtKwh(best.total, 1)}`, fill: d > 0.05 ? 'var(--warn)' : 'var(--ok)' } })()] : []),
+            return { parts: [{ text: `vs best ${best.total.toFixed(1)}kWh ` },
+              { text: `(${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true }] } })()] : []),
         ]} />}
       {hm != null && <ChartTooltip x={mx(hm)} title={fmtHM(hm)} rows={rows} />}
     </div>
@@ -376,6 +378,10 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
 
 // Figures attached to a point of a chart, as HTML over the SVG so their size does not shrink with the chart
 // on a phone. place: 'above-left', 'below-left' (text ends left of the point), 'above-right' or 'below-right'. Haloed for lines and bands.
+// Colour of the gap between the day's prediction and its best similar day (v1.19.0): below it = a new best
+// (green), up to 10 % above yellow, up to 15 % orange, more red
+const gapColor = d => d < 0 ? 'var(--ok)' : d <= 0.10 ? '#E3C341' : d <= 0.15 ? 'var(--warn)' : 'var(--danger)'
+
 function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
   return (
     <div aria-hidden="true" style={{ position: 'absolute', left: `${x / W * 100}%`, top: `${y / H * 100}%`, pointerEvents: 'none',
@@ -384,7 +390,8 @@ function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
       fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
       {lines.map((l, i) => (
-        <div key={i} style={{ fontSize: i === 0 ? 'calc(var(--fs-sm) * var(--chart-k, 1))' : 'calc(var(--fs-xs) * var(--chart-k, 1))', fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>{l.text}</div>
+        <div key={i} style={{ fontSize: i === 0 ? 'calc(var(--fs-sm) * var(--chart-k, 1))' : 'calc(var(--fs-xs) * var(--chart-k, 1))', fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>
+          {l.parts ? l.parts.map((p, j) => <span key={j} style={{ color: p.fill || 'inherit', fontWeight: p.bold ? 700 : undefined }}>{p.text}</span>) : l.text}</div>
       ))}
     </div>
   )

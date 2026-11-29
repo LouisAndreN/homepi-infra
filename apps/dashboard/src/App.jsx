@@ -28,7 +28,11 @@ const CSS = `
   html, body { overscroll-behavior: none; }
 
   /* Breakpoints: 3 navigation modes, no ambiguous zone */
-  .hp-shell{ display:flex; height:100dvh; background:var(--bg); color:var(--text); }
+  /* viewport-fit=cover (index.html): the app draws under the system bars of a phone or tablet (Android's
+     three-button bar, the status bar, a notch). The whole shell keeps out of them, in every orientation, so
+     nothing (the main-tab pager at the bottom in landscape) ends up under a bar (v1.19.0) */
+  .hp-shell{ display:flex; height:100dvh; background:var(--bg); color:var(--text); box-sizing:border-box;
+    padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px); }
 
   /* v1.13.0: no sidebar nor bottom bar. The top bar shows the tab you are on; the main-tab pager
      (MainPager) sits along the axis that changes it: data-nav = bottom (portrait) or compact/full (landscape) */
@@ -39,7 +43,7 @@ const CSS = `
   @media (max-width: 480px){ .hp-status-text{ display:none; } }
   .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; }
   .hp-mainpager.v{ flex-direction:column; width:44px; }
-  .hp-mainpager.h{ height:48px; padding-bottom:env(safe-area-inset-bottom); }
+  .hp-mainpager.h{ height:48px; }
   .hp-mainpager button{ display:flex; align-items:center; justify-content:center; width:26px; height:26px; padding:0; border-radius:13px;
     border:1.5px solid transparent; background:none; cursor:pointer; color:var(--text3); font-size:16px; transition:all .28s var(--ease); }
   .hp-mainpager button i{ display:block; width:10px; height:10px; border-radius:5px; background:var(--text3); opacity:.55; }
@@ -178,7 +182,7 @@ function RefreshButton({ label }){
 function NewVersionBanner(){
   if (!useNewVersion()) return null
   return (
-    <div role="status" style={{ position:'fixed', left:'50%', bottom:58, transform:'translateX(-50%)', zIndex:900,
+    <div role="status" style={{ position:'fixed', left:'50%', bottom:'calc(58px + env(safe-area-inset-bottom, 0px))', transform:'translateX(-50%)', zIndex:900,
       display:'flex', alignItems:'center', gap:'var(--sp-3)', padding:'var(--sp-2) var(--sp-3)', borderRadius:'var(--r-md, 10px)',
       background:'var(--bg2)', border:'0.5px solid var(--accent-vivid)', boxShadow:'var(--shadow-3)', fontSize:'var(--fs-sm)' }}>
       <span>A new dashboard version is deployed (running {APP_VERSION}).</span>
