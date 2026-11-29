@@ -217,7 +217,7 @@ function CursorLine({ x, y0, y1 }) {
 function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) {
   const pw = CW - pad.left - pad.right, ph = H - pad.top - pad.bottom
   const mx = m => pad.left + (m / DAY_MIN) * pw
-  const fs = 7 * k, fx = 5.5 * k                    // y bounds; the times smaller (v1.24.0)
+  const fs = 7 * k, fx = 4.5 * k                    // y bounds; the times smaller (v1.26.0)
   const minGap = fx * 0.6 * 5 + 4                   // width of "18:00" in monospace, and a little air
   const marks = [0, DAY_MIN]
   for (const m of [...new Set(xMarks)].filter(m => m > 0 && m < DAY_MIN).sort((a, b) => a - b))
@@ -240,6 +240,8 @@ function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = 
 // (shaded, between sunset and sunrise) and the declared routines (lane under the time axis, outlined: declared,
 // not measured). Context never changes the curves: it only explains them.
 const ROUTINE = '#9887ef'
+// [first hour, last hour + 1] of each stretch of forecast cells in a run
+const fcSegs = cells => { const out = []; for (const c of cells) { if (c.src !== 'fc') continue; const l = out.at(-1); if (l && l[1] === c.i) l[1] = c.i + 1; else out.push([c.i, c.i + 1]) } return out }
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
@@ -268,7 +270,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // one. The plot starts lower when a point is too close to the top, never the label under its point.
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
-  P.top += Math.round(Math.max(headroom((20 * k * 1.25 + 8) / px, fracOf(todayPts.at(-1)?.v), ph0),
+  P.top += Math.round(Math.max(headroom(labelPx(1, k) / px, fracOf(todayPts.at(-1)?.v), ph0),
     pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   const gestures = bind(...minuteBinding(P))
@@ -306,15 +308,16 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       <svg width="100%" viewBox={`0 0 ${CW} ${H}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} {...gestures}
         role="img" aria-label={`Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
         {/* Night: before sunrise and after sunset */}
-        {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.08" />}
-        {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.08" />}
+        {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.05" />}
+        {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.05" />}
         <TimeAxes H={H} yMax={yMax} unit="kWh" fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} />
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
-            {/* at the top of the plot, small (v1.24.0): the icon, its time beside it */}
-            <rect x={mx(m) - 17 * k} y={P.top + 1} width={34 * k} height={10 * k} rx="3" fill="var(--bg)" opacity="0.85" />
-            <text x={mx(m)} y={P.top + 1 + 7.8 * k} textAnchor="middle"><tspan fontSize={8 * k}>{icon}</tspan><tspan dx={1.5} fontSize={5.5 * k} fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</tspan><title>{`${label} ${fmtClock(t)}`}</title></text>
+            {/* at the top of the plot, small: the icon, its time under it (v1.26.0) */}
+            <rect x={mx(m) - 11 * k} y={P.top + 1} width={22 * k} height={15 * k} rx="3" fill="var(--bg)" opacity="0.85" />
+            <text x={mx(m)} y={P.top + 1 + 8 * k} textAnchor="middle" fontSize={8 * k}>{icon}<title>{`${label} ${fmtClock(t)}`}</title></text>
+            <text x={mx(m)} y={P.top + 1 + 13.5 * k} textAnchor="middle" fontSize={4.5 * k} fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</text>
           </g>
         ))}
         {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
@@ -346,13 +349,14 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             : icons.length && fits(1, '') ? icons[0] : ''
           const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
             isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`, lastObs && `(observed ${fmtClock(lastObs.t)}, last available)`,
-            r.src === 'fc' && pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
+            pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
           const y1 = 3 + 14 * k
           return (
             <g key={i}>
               <title>{label}</title>
               {i > 0 && <line x1={x0} y1={2} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
-              {r.src === 'fc' && <rect x={x0 + 1} y={1} width={Math.max(0, w - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />}
+              {/* dashed outline over the forecast hours of the period only (v1.26.0: one period may hold observed then forecast hours) */}
+              {fcSegs(r.cells).map(([a, b]) => <rect key={a} x={mx(a * 60) + 1} y={1} width={Math.max(0, mx(b * 60) - mx(a * 60) - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />)}
               <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
               {w >= ICON && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle">
                 <tspan fontSize={ICON} opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>{cellIcon(c)}</tspan>
@@ -375,7 +379,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             <g key={r.id}>
               <rect x={x0} y={laneY} width={Math.max(2, x1 - x0)} height={laneH} rx="2" fill={ROUTINE} fillOpacity="0.15" stroke={ROUTINE} strokeWidth="1.2">
                 <title>{`${r.detail} ${fmtClock(r.start)}–${fmtClock(r.end)} (declared)`}</title></rect>
-              {x1 - x0 > 46 * k && <text x={x0 + 4} y={laneY + laneH - 2} fontSize={laneH - 2} fill="var(--text2)">{r.detail.slice(0, Math.floor((x1 - x0 - 8) / ((laneH - 2) * 0.55)))}</text>}
+              {x1 - x0 > 46 * k && <text x={(x0 + x1) / 2} y={laneY + laneH - 2} textAnchor="middle" fontSize={laneH - 2} fill="var(--text2)">{r.detail.slice(0, Math.floor((x1 - x0 - 8) / ((laneH - 2) * 0.55)))}</text>}
             </g>
           )
         })}
@@ -390,11 +394,11 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       </svg>
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
-        {/* the time now, larger than the figures (v1.23.0) */}
-        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true, size: 'var(--fs-lg)' }]} />}
+        {/* the time now, bold, the size of the energy figure (v1.26.0) */}
+        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
         {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below-right" lines={[
           { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true },
-          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)} now` : '⚡ no live sample', fill: 'var(--text2)' },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
@@ -773,6 +777,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const { activeContract, addContract, updateContract } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
+  // the page's name shows in the pager for a moment after a change, then folds into its dot (v1.26.0)
+  const [subNamed, setSubNamed] = useState(true)
+  useEffect(() => { setSubNamed(true); const t = setTimeout(() => setSubNamed(false), 1600); return () => clearTimeout(t) }, [subTab])
   // The month and the year read a year of data: queried from the first time one of them is shown, then kept
   const [calendarSeen, setCalendarSeen] = useState(false)
   useEffect(() => { if (stacked || subTab === 'month' || subTab === 'year') setCalendarSeen(true) }, [subTab, stacked])
@@ -1081,7 +1088,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
       ) : (<>
         {/* Landscape (v1.17.0): one page per chart, stacked: a vertical swipe moves between them (App.jsx), a
             horizontal one changes the main tab. Their dots stand in a column on the right, the current page named. */}
-        <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
           <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative' }}>
             <div data-subtrack style={{ display: 'flex', flexDirection: 'column', width: '100%', height: `${ENERGY_SUB_TABS.length * 100}%`,
               transform: `translateY(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
@@ -1096,10 +1103,11 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           </div>
             </div>
           </div>
-          <div aria-hidden="true" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', padding: '0 6px' }}>
-            {/* in the flow (not over the chart): the column is as wide as the current page's name, written across */}
+          {/* over the pages (v1.26.0), not beside them, so the charts stay in the middle of the screen; the page's
+              name opens on a change, then folds back into its dot */}
+          <div aria-hidden="true" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', zIndex: 3 }}>
             <div className="hp-pager big v" style={{ position: 'static' }}>
-              {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className="on lbl">{t.label}</i> : <i key={t.key} />)}
+              {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className={subNamed ? 'on lbl' : 'on'}>{subNamed ? t.label : null}</i> : <i key={t.key} />)}
             </div>
           </div>
         </div>

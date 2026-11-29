@@ -178,11 +178,17 @@ export function smoothCells(cells) {
 }
 
 // Consecutive cells with the same source, kind and day/night -> runs, in minutes from midnight
+// v1.26.0: cells showing the same icon make one period whatever their source (observed then forecast, the
+// same weather is one period). src of the run: 'obs' when any hour of it is observed, else its first cell's;
+// the forecast hours inside it are in cells (src 'fc'), for their dashed outline.
 export function cellRuns(cells) {
   const runs = []
   for (const c of cells) {
     const last = runs.at(-1)
-    if (last && last.src === c.src && last.kind === c.kind && last.isDay === c.isDay) { last.m1 = (c.i + 1) * 60; last.cells.push(c) }
+    if (last && cellIcon(last.cells[0]) === cellIcon(c)) {
+      last.m1 = (c.i + 1) * 60; last.cells.push(c)
+      if (c.src === 'obs') last.src = 'obs'
+    }
     else runs.push({ src: c.src, kind: c.kind, isDay: c.isDay, m0: c.i * 60, m1: (c.i + 1) * 60, cells: [c] })
   }
   return runs
