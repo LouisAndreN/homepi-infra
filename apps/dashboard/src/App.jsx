@@ -34,11 +34,15 @@ const CSS = `
   /* height: the window's inner height measured in JS (useAppHeight, v1.22.0). 100dvh alone is wrong on Android
      after the app comes back from the background or is reloaded: it then includes the navigation bar */
   .hp-shell{ display:flex; height:min(var(--app-h, 100dvh), 100dvh); background:var(--bg); color:var(--text); box-sizing:border-box;
-    padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px); }
+    padding:env(safe-area-inset-top,0px) max(env(safe-area-inset-right,0px), env(safe-area-inset-left,0px)) env(safe-area-inset-bottom,0px) max(env(safe-area-inset-right,0px), env(safe-area-inset-left,0px)); }
+  /* the same inset on both sides (v1.31.0): a system bar or a camera on one side no longer pushes the pages off the middle of the screen */
 
   /* v1.13.0: no sidebar nor bottom bar. The top bar shows the tab you are on; the main-tab pager
      (MainPager) sits along the axis that changes it: data-nav = bottom (portrait) or compact/full (landscape) */
   .hp-topbar{ display:flex; }
+  .hp-topbar-title{ position:absolute; left:50%; transform:translateX(-50%); pointer-events:none; white-space:nowrap;
+    font-size:var(--fs-lg); font-weight:700; color:var(--text); }
+  @media (max-width: 1000px){ .hp-topbar-title{ position:static; transform:none; flex:1; text-align:center; font-size:var(--fs-md); overflow:hidden; text-overflow:ellipsis; min-width:0; } }
   /* narrow screens: the brand and the release go, the tab's buttons keep their icon only, the live status
      its coloured dot (its text stays in the tooltip) */
   @media (max-width: 640px){ .hp-topbar-brand, .hp-topbar-version{ display:none; } .hp-act-label{ display:none; } }
@@ -177,8 +181,8 @@ function RefreshButton({ label }){
   return (
     <button onClick={() => { setBusy(true); hardRefresh() }} className="hp-focus-visible" title="Reload the dashboard (latest version and data)"
       aria-label="Reload the dashboard" style={{ display:'flex', alignItems:'center', gap:6, border:'0.5px solid var(--border)', background:'var(--bg2)',
-        color:'var(--text2)', cursor:'pointer', borderRadius:'var(--r-sm)', padding:'4px 10px', fontSize:'var(--fs-xs)', fontWeight:600 }}>
-      <span aria-hidden="true" style={{ display:'inline-block', animation: busy ? 'spin 0.8s linear infinite' : 'none' }}>⟳</span>{label}
+        color:'var(--text2)', cursor:'pointer', borderRadius:'var(--r-sm)', padding:'6px 14px', fontSize:'var(--fs-sm)', fontWeight:600 }}>
+      <span aria-hidden="true" style={{ display:'inline-block', fontSize:'var(--fs-xl)', lineHeight:1, animation: busy ? 'spin 0.8s linear infinite' : 'none' }}>⟳</span>{label}
     </button>
   )
 }
@@ -204,13 +208,14 @@ function Topbar({ current }){
       background:'var(--bg)', position:'sticky', top:0, zIndex:20,
     }}>
       <Logo/>
-      <span className="hp-topbar-brand" style={{ fontSize:'var(--fs-md)', fontWeight:700, letterSpacing:'-.02em' }}>HomePi</span>
       <div className="hp-topbar-brand" style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
       <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6 }}>
         <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}</span>
       {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
           and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}
       <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>
+      {/* the page's title (v1.31.0), in the middle of the screen; on a narrow screen between the status and the actions */}
+      <div id="hp-topbar-title" className="hp-topbar-title"/>
       <div id="hp-topbar-actions" style={{ marginLeft:'auto', display:'flex', alignItems:'center', flexShrink:0 }}/>
       <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title={`Dashboard release · loaded bundle ${versionLabel()}`}>{APP_VERSION}</span>
       <RefreshButton/>

@@ -247,8 +247,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
-  const laneH = Math.round(6 + 3 * k), STRIP = Math.round(20 * k)
-  const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 8 + 8 * k), left: Math.round(8 + 10 * k) }
+  const laneH = Math.round(6 + 3 * k), STRIP = Math.round(14 * k)   // weather strip, smaller (v1.31.0)
+  const P = { top: STRIP + 8, right: Math.round(8 + 10 * k), bottom: Math.round(laneH + 8 + 8 * k), left: Math.round(8 + 10 * k) }   // same margin both sides: the plot in the middle (v1.31.0)
 
   const todayPts = useMemo(() => {
     if (!todayDay) return []
@@ -338,7 +338,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           const icons = sm.badges.map(b => NOTABLE[b.key].icon)
           // beside the weather icon, smaller (v1.18.0): the notable icons first (they matter most), then the values
           // when there is room; a narrow period keeps the weather icon and as many notable icons as fit
-          const ICON = 13 * k, SMALL = ICON / 2   // half the weather icon (v1.20.0)
+          const ICON = 9.5 * k, SMALL = ICON * 0.55   // smaller strip (v1.31.0)
           const fits = (nIcons, text) => ICON + (nIcons || text ? 3 : 0) + nIcons * SMALL * 1.15 + (text ? text.length * SMALL * 0.6 + (nIcons ? 3 : 0) : 0) <= w - 4
           // narrow period (v1.22.0): the temperature alone before giving up the values
           const tOnly = isNum(sm.temp) ? `${Math.round(sm.temp)}°` : ''
@@ -349,7 +349,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
             isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`, lastObs && `(observed ${fmtClock(lastObs.t)}, last available)`,
             pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
-          const y1 = 3 + 14 * k
+          const y1 = 3 + 10 * k
           return (
             <g key={i}>
               <title>{label}</title>
@@ -585,10 +585,10 @@ function Section({ title, right, children, last, fill, center }) {
   return (
     <div style={{ padding: 'var(--sp-3) var(--sp-4)', borderBottom: last ? 'none' : '0.5px solid var(--border)',
       ...(fill ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : {}) }}>
-      <div style={{ display: 'flex', justifyContent: center ? 'center' : 'space-between', alignItems: 'center', marginBottom: 'var(--sp-2)', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
+      {(title || right) && <div style={{ display: 'flex', justifyContent: center ? 'center' : 'space-between', alignItems: 'center', marginBottom: 'var(--sp-2)', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
         <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontWeight: 600 }}>{title}</div>
         {right}
-      </div>
+      </div>}
       {children}
     </div>
   )
@@ -774,7 +774,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const stacked = layout === 'stack'
   // the app's top bar keeps two places for the tab shown (App.jsx Topbar): its status and its actions
   const [slots, setSlots] = useState({})
-  useEffect(() => { setSlots({ status: document.getElementById('hp-topbar-status'), actions: document.getElementById('hp-topbar-actions') }) }, [])
+  useEffect(() => { setSlots({ status: document.getElementById('hp-topbar-status'), actions: document.getElementById('hp-topbar-actions'), title: document.getElementById('hp-topbar-title') }) }, [])
   const { activeContract, addContract, updateContract } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
@@ -950,7 +950,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const dayView = (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-          <Section fill last center title="Cumulative energy today">
+          <Section fill last center title={stacked ? 'Cumulative energy today' : null}>
             <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
@@ -982,7 +982,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     </div>
   )
   const yearView = (
-    <Section last title="Year · daily energy">
+    <Section last title={stacked ? 'Year · daily energy' : null}>
       <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} />
     </Section>
   )
@@ -1072,6 +1072,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             ? (ageS == null ? 'No NILM data' : `Stale · ${Math.round(ageS)} s`)
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
+      {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: 'Cumulative energy today', month: 'Cumulative energy this month', year: 'Daily energy this year' }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 
