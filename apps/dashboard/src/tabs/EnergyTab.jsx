@@ -131,7 +131,7 @@ function getCurrentPeriod(){
 // ─── Charts ────────────────────────────────────────────────────────────────────
 // Plain SVG on the shared tokens. Series identity: Today = accent solid,
 // Yesterday = neutral dashed, Prediction = accent dashed + range band.
-// Status colours (ok/danger) are kept for the prediction verdict badge only.
+// Status colours (ok/warn) are kept for the gap between the prediction and the best similar day only.
 const CW = 600, CPAD = { top: 12, right: 14, bottom: 24, left: 50 }
 
 // Axis scale: step from {1, 2, 2.5, 5} x 10^k giving about 4 intervals,
@@ -225,7 +225,7 @@ const KPAD = { top: 30, right: 14, bottom: 42, left: 50 }
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, H = 236 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, liveW, costToday, costPred, coverage, H = 236 }) {
   const P = KPAD
   const { value: hm, pinned, bind, active } = useChartCursor()
   const gestures = bind(...minuteBinding(P))
@@ -301,21 +301,18 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             </g>
           )
         })}
-        {/* Routines: instants as a dashed line through the plot, intervals as an outlined bar in the lane */}
+        {/* Routines: in the lane under the plot only (an instant = a diamond, an interval = an outlined bar) */}
         {(routines || []).map(r => {
           const m0 = toM(r.start), m1 = toM(r.end)
           if (m1 < 0 || m0 > DAY_MIN) return null
           if (r.instant) return (
             <g key={r.id}>
-              <line x1={mx(m0)} y1={P.top} x2={mx(m0)} y2={laneY + 8} stroke={ROUTINE} strokeWidth="1" strokeDasharray="3 3" opacity="0.7" />
               <path d={`M${mx(m0)},${laneY} l4,4 l-4,4 l-4,-4 z`} fill={ROUTINE}><title>{`${r.detail} ${fmtClock(r.start)} (declared)`}</title></path>
             </g>
           )
           const x0 = mx(m0), x1 = mx(m1)
           return (
             <g key={r.id}>
-              {m0 >= 0 && <line x1={x0} y1={P.top} x2={x0} y2={laneY} stroke={ROUTINE} strokeWidth="1" strokeDasharray="3 3" opacity="0.55" />}
-              {m1 <= DAY_MIN && <line x1={x1} y1={P.top} x2={x1} y2={laneY} stroke={ROUTINE} strokeWidth="1" strokeDasharray="3 3" opacity="0.55" />}
               <rect x={x0} y={laneY} width={Math.max(2, x1 - x0)} height={8} rx="2" fill={ROUTINE} fillOpacity="0.15" stroke={ROUTINE} strokeWidth="1.2">
                 <title>{`${r.detail} ${fmtClock(r.start)}–${fmtClock(r.end)} (declared)`}</title></rect>
               {x1 - x0 > 46 && <text x={x0 + 4} y={laneY + 6.5} fontSize="7" fill="var(--text2)">{r.detail.slice(0, Math.floor((x1 - x0 - 8) / 4))}</text>}
@@ -331,7 +328,35 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {hm != null && (pinned ? <CursorLine x={mx(hm)} y0={P.top} y1={P.top + ph} />
           : <line x1={mx(hm)} y1={P.top} x2={mx(hm)} y2={P.top + ph} stroke="var(--text2)" strokeWidth="0.8" strokeDasharray="3 2" pointerEvents="none" />)}
       </svg>
+        {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
+            predicted total and its gap to the best similar day (the day's limit) on the last point */}
+        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below-right" lines={[
+          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)} now` : '⚡ no live sample', fill: 'var(--text2)' },
+          ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
+        ]} />}
+        {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} lines={[
+          { text: `${fmtKwh(pred.total)} · ${fmtYen(costPred)}`, bold: true },
+          ...(best?.total > 0 ? [(() => { const d = pred.total / best.total - 1
+            return { text: `${d > 0 ? '+' : ''}${Math.round(d * 100)}% vs limit ${fmtKwh(best.total, 1)}`, fill: d > 0.05 ? 'var(--warn)' : 'var(--ok)' } })()] : []),
+        ]} />}
       {hm != null && <ChartTooltip x={mx(hm)} title={fmtHM(hm)} rows={rows} />}
+    </div>
+  )
+}
+
+// Figures attached to a point of a chart, as HTML over the SVG so their size does not shrink with the chart
+// on a phone. place: 'above-left', 'below-left' (text ends left of the point) or 'below-right'. Haloed for lines and bands.
+function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', left: `${x / W * 100}%`, top: `${y / H * 100}%`, pointerEvents: 'none',
+      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)' }[place],
+      textAlign: place.endsWith('left') ? 'right' : 'left',
+      fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
+      textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
+      {lines.map((l, i) => (
+        <div key={i} style={{ fontSize: i === 0 ? 'var(--fs-sm)' : 'var(--fs-xs)', fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>{l.text}</div>
+      ))}
     </div>
   )
 }
@@ -530,88 +555,6 @@ function ContractModal({contract,onSave,onCancel}){
 
 
 // ─── UI atoms ──────────────────────────────────────────────────────────────────
-// Pace KPIs (v1.10.0): read left to right as pace -> energy used -> the day's limit.
-// The limit is the prediction from the similar days; the pace is compared with what those days drew
-// at this hour, so a heater at 7 am is not compared with a quiet 3 am.
-const PACE_TOL = 0.2 // within ±20 % of the similar days' pace counts as on pace
-
-function Meter({ frac, mark, color, label }) {
-  const f = Math.max(0, Math.min(1, frac ?? 0))
-  return (
-    <div role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((frac ?? 0) * 100)} aria-label={label}
-      style={{ position: 'relative', height: 8, borderRadius: 4, background: 'var(--bg3)', marginTop: 'var(--sp-2)' }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${f * 100}%`, borderRadius: 4, background: color, transition: 'width .4s var(--ease)' }} />
-      {mark != null && mark >= 0 && mark <= 1 && (
-        <div title="where the similar days were at this hour" style={{ position: 'absolute', left: `calc(${mark * 100}% - 1px)`, top: -3, bottom: -3, width: 2, borderRadius: 1, background: 'var(--text)' }} />
-      )}
-    </div>
-  )
-}
-
-function PaceCard({ liveW, expectedW, stale, legSub }) {
-  const ratio = isNum(liveW) && isNum(expectedW) && expectedW > 0 ? liveW / expectedW : null
-  const state = ratio == null ? null : ratio > 1 + PACE_TOL ? 'above' : ratio < 1 - PACE_TOL ? 'below' : 'on'
-  const color = { above: 'var(--warn)', on: 'var(--accent)', below: 'var(--ok)' }[state] || 'var(--text3)'
-  const word = { above: 'faster than similar days', on: 'on pace', below: 'slower than similar days' }[state]
-  return (
-    <div className="hp-card" style={{ padding: 'var(--sp-3)' }}>
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>⚡ Current pace</div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{fmtW(liveW)}</span>
-        {state && <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color }}>{state === 'above' ? '▲' : state === 'below' ? '▼' : '●'} {word}</span>}
-      </div>
-      {/* meter: full scale = 2 × the similar days' pace, the tick = their pace */}
-      <Meter frac={ratio != null ? ratio / 2 : null} mark={ratio != null ? 0.5 : null} color={color} label="Current load against the similar days' pace" />
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 'var(--sp-1)' }}>
-        {stale ? 'no recent sample' : isNum(expectedW) ? `similar days at this hour: ${fmtW(expectedW)} · ${legSub}` : `30 s mean · ${legSub}`}
-      </div>
-    </div>
-  )
-}
-
-function SoFarCard({ todayKwh, pred, expectedSoFar, costToday, coverage }) {
-  const frac = pred && pred.total > 0 && isNum(todayKwh) ? todayKwh / pred.total : null
-  const mark = pred && pred.total > 0 && isNum(expectedSoFar) ? expectedSoFar / pred.total : null
-  const ahead = frac != null && mark != null && frac > mark * (1 + PACE_TOL / 2)
-  return (
-    <div className="hp-card" style={{ padding: 'var(--sp-3)' }}>
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>📊 Used today</div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{fmtKwh(todayKwh)}</span>
-        {frac != null && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)' }}>{Math.round(frac * 100)}% of the day's limit</span>}
-      </div>
-      <Meter frac={frac} mark={mark} color={ahead ? 'var(--warn)' : 'var(--accent)'} label="Energy used today against the predicted limit" />
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 'var(--sp-1)' }}>
-        {mark != null ? `similar days had used ${Math.round(mark * 100)}% by now · ` : ''}{fmtYen(costToday)} · coverage {fmtPct(coverage)}
-      </div>
-    </div>
-  )
-}
-
-function LimitCard({ pred, todayKwh, nowMin, costPred, verdict, loading }) {
-  const leftKwh = pred && isNum(todayKwh) ? pred.total - todayKwh : null
-  const leftH = Math.max(0.25, (DAY_MIN - nowMin) / 60)
-  return (
-    <div className="hp-card" style={{ padding: 'var(--sp-3)', borderColor: verdict?.kind === 'above' ? 'var(--warn)' : undefined }}>
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>🎯 Day limit (prediction)</div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{pred ? `≤ ${fmtKwh(pred.total)}` : '—'}</span>
-        {pred && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)' }}>{fmtYen(costPred)}</span>}
-      </div>
-      {pred ? <>
-        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)', marginTop: 'var(--sp-2)' }}>
-          {leftKwh > 0 ? <>Left for today <b style={{ fontFamily: 'var(--mono)', color: 'var(--text)' }}>{fmtKwh(leftKwh, 1)}</b> · about {fmtW(leftKwh / leftH * 1000)} on average until midnight</>
-            : <b style={{ color: 'var(--warn)' }}>Limit already reached</b>}
-        </div>
-        {verdict && <div style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-1)', color: verdict.color, fontWeight: 600 }}>{verdict.icon} {verdict.text}</div>}
-        <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 'var(--sp-1)' }}>
-          range {fmtKwh(pred.lo, 1)}–{fmtKwh(pred.hi, 1)} · {pred.n} similar day{pred.n > 1 ? 's' : ''} (weather, routines, weekday, energy so far)
-        </div>
-      </> : <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>{loading ? 'loading history…' : 'not enough history yet'}</div>}
-    </div>
-  )
-}
-
 function Legend({ items }) {
   return (
     <div style={{ display: 'flex', gap: 'var(--sp-3)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)', flexWrap: 'wrap' }}>
@@ -784,18 +727,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract)
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
 
-  // Pace of the similar days: median power over [now, now+30 min], and median energy by now
-  const median = a => { const v = a.filter(isNum).sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null }
-  const expectedW = similar.length ? median(similar.map(x => (cumAt(x.day, Math.min(DAY_MIN, nowMin + 30)) - cumAt(x.day, nowMin)) / (Math.max(1, Math.min(DAY_MIN, nowMin + 30) - nowMin) / 60) * 1000)) : null
-  const expectedSoFar = similar.length ? median(similar.map(x => cumAt(x.day, nowMin))) : null
-
-  // Verdict against the best similar day: how far today is from what was achieved in similar conditions
-  const bestDay = pred?.best || null
-  const bestDate = bestDay ? bestDay.key.slice(5).replace('-', '/') : ''
-  const verdict = !pred || !bestDay || !(bestDay.total > 0) ? null
-    : pred.total <= bestDay.total * 1.05 ? { kind: 'below', icon: '✓', color: 'var(--ok)', text: `On par with your best similar day (${bestDate}, ${fmtKwh(bestDay.total, 1)})` }
-    : { kind: 'above', icon: '⚠', color: 'var(--warn)', text: `Heading ${((pred.total / bestDay.total - 1) * 100).toFixed(0)}% above your best similar day (${bestDate}, ${fmtKwh(bestDay.total, 1)})` }
-
   // Week: this week (Monday first) against last week, from the 5-min history and today's 1-min windows
   const week = useMemo(() => buildWeek(now,
     key => key === todayKey ? (todayDay ? { kwh: todayDay.total, coverage: todayCoverage ?? 0 } : null)
@@ -814,7 +745,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
     setEditingContract(null)
   }
 
-  const legSub = legs.filter(l => l.inTotal).map(l => `${l.label} ${fmtW(liveLegs[l.field])}`).join(' + ')
   const excluded = legs.filter(l => !l.inTotal).map(l => l.label)
 
   return (
@@ -866,31 +796,26 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
 
       {/* Sub-tabs side by side, slid like the main tabs (swipe handled in App.jsx) */}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-      <div style={{ display: 'flex', width: `${ENERGY_SUB_TABS.length * 100}%`, height: '100%',
+      {/* page dots: the sub-tabs sit side by side, a horizontal swipe moves between them */}
+      <div className="hp-pager" aria-hidden="true" style={{ left: '50%', bottom: 6, transform: 'translateX(-50%)', padding: '4px 7px', borderRadius: 8, background: 'color-mix(in srgb, var(--bg) 70%, transparent)' }}>
+        {ENERGY_SUB_TABS.map(t => <i key={t.key} className={t.key === subTab ? 'on' : ''} style={t.key === subTab ? { width: 16 } : undefined} />)}
+      </div>
+      <div data-subtrack style={{ display: 'flex', width: `${ENERGY_SUB_TABS.length * 100}%`, height: '100%',
         transform: `translateX(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
       <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'overview'}>
         <div style={{ flex: 1, overflow: 'auto' }}>
 
-          {/* KPI row */}
-          <div style={{ padding: 'var(--sp-3) var(--sp-4)', borderBottom: '0.5px solid var(--border)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 'var(--sp-2)' }}>
-              <PaceCard liveW={liveW} expectedW={expectedW} stale={stale} legSub={legSub} />
-              <SoFarCard todayKwh={todayKwh} pred={pred} expectedSoFar={expectedSoFar} costToday={costToday} coverage={todayCoverage} />
-              <LimitCard pred={pred} todayKwh={todayKwh} nowMin={nowMin} costPred={costPred} verdict={verdict} loading={hist.loading} />
-            </div>
-          </div>
-
           <Section title="Cumulative energy today" right={
             <Legend items={[
               { label: 'Today', stroke: 'var(--accent)' },
-              { label: 'Best similar day', stroke: 'var(--text3)', dash: '5 4' },
+              { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               { label: 'Range of similar days', band: true },
               { label: 'Forecast (JMA)', swatch: <span style={{ width: 16, height: 8, border: '1px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
             ]} />}>
-            <CumulativeChart todayDay={todayDay} nowMin={nowMin} pred={pred}
+            <CumulativeChart todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />
             <div style={{ display: 'flex', gap: 'var(--sp-3)', alignItems: 'center', flexWrap: 'wrap', marginTop: 'var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
               <span>{weather.error ? `⚠ weather unavailable (${weather.error})` : weather.hours.length
@@ -911,14 +836,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
             )}
           </Section>
 
-          {/* Data provenance: what the numbers are made of */}
-          <Section title="Data source" last>
-            <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.7 }}>
-              <div>{ENERGY.bucket}/{ENERGY.measurement} · total = {legs.filter(l => l.inTotal).map(l => l.field).join(' + ') || '—'} · {isNum(rateHz) ? `${rateHz.toFixed(2)} Hz` : '—'} · history {histDays.size} day{histDays.size === 1 ? '' : 's'} loaded</div>
-              <div>Energy = window mean × window length (1 min today, 5 min history); windows without data count as 0 and lower the coverage.</div>
-              {excluded.length > 0 && <div style={{ color: 'var(--warn)' }}>⚠ Whole-home figures exclude {excluded.join(', ')}: CT polarity and calibration not validated yet (see Per-device).</div>}
-            </div>
-          </Section>
         </div>
       </div>
 
@@ -998,6 +915,14 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
               appliances will appear here once the classifier publishes its labels.
             </div>
           </div>
+          {/* Data provenance: what the numbers are made of */}
+          <Section title="Data source" last>
+            <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.7 }}>
+              <div>{ENERGY.bucket}/{ENERGY.measurement} · total = {legs.filter(l => l.inTotal).map(l => l.field).join(' + ') || '—'} · {isNum(rateHz) ? `${rateHz.toFixed(2)} Hz` : '—'} · history {histDays.size} day{histDays.size === 1 ? '' : 's'} loaded</div>
+              <div>Energy = window mean × window length (1 min today, 5 min history); windows without data count as 0 and lower the coverage.</div>
+              {excluded.length > 0 && <div style={{ color: 'var(--warn)' }}>⚠ Whole-home figures exclude {excluded.join(', ')}: CT polarity and calibration not validated yet (see Per-device).</div>}
+            </div>
+          </Section>
         </div>
       </div>
       </div>

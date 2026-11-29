@@ -146,3 +146,10 @@
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
+
+/* Page indicators (v1.11.0): dots along the axis a swipe moves on (App.jsx main tabs, Energy sub-tabs) */
+.hp-pager { position:absolute; z-index:3; display:flex; gap:5px; pointer-events:none; opacity:.75; }
+.hp-pager i { display:block; width:6px; height:6px; border-radius:3px; background:var(--text3); opacity:.45; transition:all .28s var(--ease); }
+.hp-pager i.on { background:var(--text); opacity:1; }
+.hp-pager.v { right:4px; top:50%; transform:translateY(-50%); flex-direction:column; }
+.hp-pager.v i.on { height:16px; }

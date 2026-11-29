@@ -25,6 +25,8 @@ const CSS = `
   ::-webkit-scrollbar-track{background:transparent;}
   ::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
 
+  html, body { overscroll-behavior: none; }
+
   /* Breakpoints: 3 navigation modes, no ambiguous zone */
   .hp-shell{ display:flex; height:100dvh; background:var(--bg); color:var(--text); }
   .hp-nav-desktop{ display:none; }
@@ -265,13 +267,15 @@ function AppInner(){
   const[tab,setTab]=useState(0)
   // Energy sub-tab (Overview, Week, Calendar, Per-device): here so that a swipe goes through them first
   const[energySub,setEnergySub]=useState(0)
-  // A tab is mounted the first time it is shown, then kept (its queries do not run before)
-  const[seen,setSeen]=useState(()=>new Set([0]))
-  useEffect(()=>{ setSeen(s=>s.has(tab)?s:new Set([...s,tab])) },[tab])
+  // A tab is mounted the first time it or a neighbour is shown, then kept: the neighbours must be there
+  // for the page to show under the finger during a swipe (its queries do not run before)
+  const[seen,setSeen]=useState(()=>new Set([0,1]))
+  useEffect(()=>{ setSeen(s=>[tab-1,tab,tab+1].every(i=>i<0||i>=TABS_META.length||s.has(i))?s:new Set([...s,tab-1,tab,tab+1].filter(i=>i>=0&&i<TABS_META.length))) },[tab])
   const[sidebarCollapsed,setSidebarCollapsed]=useState(()=>{
     try{ return localStorage.getItem('homepi_sidebar_collapsed')==='1' }catch{ return false }
   })
   const touch=useRef(null)
+  const mainTrack=useRef(null)
   // Main navigation orientation: a sidebar (≥768 px: tablet, phone in landscape, desktop) lists the tabs
   // vertically, the bottom bar (<768 px) horizontally. Swipes follow it (v1.10.0):
   //   vertical nav   -> vertical swipe = main tab, horizontal swipe = sub-tab (Energy)
@@ -292,6 +296,34 @@ function AppInner(){
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
   useEffect(() => { try{ localStorage.setItem('homepi_sidebar_collapsed', sidebarCollapsed?'1':'0') }catch{} }, [sidebarCollapsed])
 
+  // First visit on a layout: the pages nudge once along their axis, then the Energy sub-tabs sideways,
+  // to show that they can be swiped (remembered per layout on this device)
+  useEffect(()=>{
+    const key='homepi_swipe_hint', want=navVertical?'v':'h'
+    let seenHint=''; try{ seenHint=localStorage.getItem(key)||'' }catch{}
+    if(seenHint.includes(want))return
+    const id=setTimeout(()=>{
+      const el=mainTrack.current; if(!el?.animate)return
+      const b=el.style.transform, ax=navVertical?'Y':'X'
+      el.animate([{transform:b},{transform:`${b} translate${ax}(-40px)`},{transform:b}],{duration:900,easing:'ease-in-out'})
+      try{ localStorage.setItem(key, seenHint+want) }catch{}
+    },1500)
+    return()=>clearTimeout(id)
+  },[navVertical])
+
+  useEffect(()=>{
+    if(TABS[tab]?.id!=='energy')return
+    let h=''; try{ h=localStorage.getItem('homepi_swipe_hint')||'' }catch{}
+    if(h.includes('s'))return
+    const id=setTimeout(()=>{
+      const el=mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'); if(!el?.animate)return
+      const b=el.style.transform
+      el.animate([{transform:b},{transform:`${b} translateX(-40px)`},{transform:b}],{duration:900,easing:'ease-in-out'})
+      try{ localStorage.setItem('homepi_swipe_hint', h+'s') }catch{}
+    },700)
+    return()=>clearTimeout(id)
+  },[tab]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // The nearest scrolling box under the finger: a vertical swipe changes tab only from its top or bottom edge,
   // so scrolling a long page never jumps to another tab
   function scrollBoxOf(el){
@@ -308,11 +340,43 @@ function AppInner(){
     if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'&&e.target.closest?.('canvas, svg')){ touch.current=null; return }
     const box=scrollBoxOf(e.target)
     touch.current={ x:e.touches[0].clientX, y:e.touches[0].clientY,
-      atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1 }
+      atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1, drag:null, locked:false }
+  }
+  // The page follows the finger while it moves (v1.11.0): that is what tells a swipe is possible. Past the
+  // first or last page it resists (rubber band). The transform is set on the element directly, then put back.
+  function dragTarget(t0, axis, dir){
+    const isEnergy=TABS[tab].id==='energy'
+    if(axis==='x'){
+      const sub=isEnergy?mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'):null
+      if(sub&&energySub+dir>=0&&energySub+dir<ENERGY_SUB_TABS.length)return { el:sub, axis, free:true }
+      if(!navVertical)return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
+      return sub?{ el:sub, axis, free:false }:null
+    }
+    if(!navVertical||!(dir>0?t0.atBottom:t0.atTop))return null
+    return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
+  }
+  function onTouchMove(e){
+    const t0=touch.current; if(!t0)return
+    const dx=e.touches[0].clientX-t0.x, dy=e.touches[0].clientY-t0.y
+    if(!t0.locked){
+      if(Math.max(Math.abs(dx),Math.abs(dy))<12)return
+      t0.locked=true
+      const axis=Math.abs(dx)>Math.abs(dy)?'x':'y'
+      const d=dragTarget(t0, axis, (axis==='x'?dx:dy)<0?1:-1)
+      if(d&&d.el){ d.base=d.el.style.transform; d.trans=d.el.style.transition; d.el.style.transition='none'; t0.drag=d }
+    }
+    const d=t0.drag; if(!d)return
+    const v=(d.axis==='x'?dx:dy)*(d.free?1:0.25)
+    d.el.style.transform=`${d.base} translate${d.axis==='x'?'X':'Y'}(${v}px)`
+  }
+  function endDrag(t0){
+    const d=t0?.drag; if(!d)return
+    d.el.style.transition=d.trans; d.el.style.transform=d.base
   }
   function onTouchEnd(e){
     const t0=touch.current; touch.current=null
     if(!t0)return
+    endDrag(t0)
     const dx=e.changedTouches[0].clientX-t0.x, dy=e.changedTouches[0].clientY-t0.y
     const isEnergy=TABS[tab].id==='energy'
     const r=applySwipe(swipeIntent({ dx, dy, navVertical, atTop:t0.atTop, atBottom:t0.atBottom }),
@@ -335,10 +399,12 @@ function AppInner(){
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current}/>
 
-          <div className="hp-main" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
+          <div className="hp-main" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={()=>{ endDrag(touch.current); touch.current=null }}
             style={{flex:1,overflow:'hidden',position:'relative'}}>
             {/* the tabs slide along the axis of the navigation: up/down beside a sidebar, left/right above the bottom bar */}
-            <div style={navVertical
+            {/* page rail beside a sidebar: the tabs are stacked vertically, a vertical swipe moves between them */}
+            {navVertical&&<div className="hp-pager v" aria-hidden="true">{TABS.map((t2,i)=><i key={t2.id} className={i===tab?'on':''}/>)}</div>}
+            <div ref={mainTrack} style={navVertical
               ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
               :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
               {TABS.map((t2,i)=>(
