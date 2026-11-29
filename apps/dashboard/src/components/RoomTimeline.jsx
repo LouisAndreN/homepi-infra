@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react'
+import { useChartCursor } from '../hooks/useChartCursor.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { sumLegs } from '../energy/legs.js'
 import { roomsFromPlan, ROOM_COLORS } from '../energy/rooms.js'
@@ -18,7 +19,8 @@ import { API_BASE } from '../config.js'
 //  - Hover moves a cursor; a click pins it (values stay in the legends), Esc or a click on the pin clears it.
 //  - Each legend always shows the latest value, and the value under the cursor when there is one.
 //  - Routines (declared recurring events) are drawn like events, but outlined: declared, not measured.
-//  - Charts are marked data-no-swipe: sliding a finger reads values instead of changing tab (App.jsx).
+//  - One cursor for every panel (hooks/useChartCursor.js): double tap or double click puts or removes it, press and
+//    hold on it to move it. Only while it is there are the charts marked data-no-swipe (App.jsx swipes otherwise).
 //    On touch, lifting the finger pins the cursor where it was.
 
 const RANGES = [
@@ -78,8 +80,7 @@ function EventMarks({ events, x, H }) {
   })
 }
 
-function Panel({ id, title, unit, digits, series, from, to, cursor, onHover, onPin, onPinAt, gaps, events, note, zeroFloor, H = 96 }) {
-  const toT = useTimeFromPointer(from, to)
+function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H = 96 }) {
   const all = series.flatMap(s => s.pts.map(p => p.v))
   const lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1
   const sc = niceScale(zeroFloor ? 0 : lo, hi)
@@ -119,10 +120,8 @@ function Panel({ id, title, unit, digits, series, from, to, cursor, onHover, onP
         })}
         {note && <div style={{ color: 'var(--text3)', marginTop: 4, lineHeight: 1.4, fontSize: 'var(--fs-2xs)' }}>{note}</div>}
       </div>
-      <svg data-no-swipe viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y', cursor: 'crosshair' }} role="img" aria-label={`${title} by room`}
-        onPointerMove={e => onHover(toT(e))} onPointerLeave={() => onHover(null)}
-        onPointerUp={e => { if (e.pointerType === 'touch') { onPinAt(toT(e)); onHover(null) } }}
-        onClick={e => { if (e.nativeEvent.pointerType !== 'touch') onPin(toT(e)) }}>
+      <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y', cursor: 'crosshair', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label={`${title} by room`}
+        {...gestures}>
         <defs>
           <pattern id={hatch} patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="6" stroke="var(--text3)" strokeWidth="2" opacity="0.55" />
@@ -153,9 +152,8 @@ function Panel({ id, title, unit, digits, series, from, to, cursor, onHover, onP
   )
 }
 
-function EventStrip({ lanes, from, to, cursor, onHover, onPin, onPinAt, long }) {
+function EventStrip({ lanes, from, to, cursor, gestures, long }) {
   const [tip, setTip] = useState(null)
-  const toT = useTimeFromPointer(from, to)
   const LH = 20, H = lanes.length * LH + 18
   const x = t => PAD.l + ((Math.min(Math.max(t, from), to) - from) / (to - from)) * PW
   const ticks = Array.from({ length: 7 }, (_, i) => from + (i / 6) * (to - from))
@@ -165,10 +163,8 @@ function EventStrip({ lanes, from, to, cursor, onHover, onPin, onPinAt, long }) 
         {lanes.map(l => <div key={l.kind} style={{ height: LH, display: 'flex', alignItems: 'center', padding: '0 var(--sp-3)' }}>{l.label}</div>)}
       </div>
       <div style={{ position: 'relative' }}>
-        <svg data-no-swipe viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y' }} role="img" aria-label="Event timeline"
-          onPointerMove={e => onHover(toT(e))} onPointerLeave={() => { onHover(null); setTip(null) }}
-          onPointerUp={e => { if (e.pointerType === 'touch') { onPinAt(toT(e)); onHover(null) } }}
-          onClick={e => { if (e.nativeEvent.pointerType !== 'touch') onPin(toT(e)) }}>
+        <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label="Event timeline"
+          {...gestures} onPointerLeave={e => { gestures.onPointerLeave(e); setTip(null) }}>
           <defs>
             <pattern id="hatch-strip" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="var(--text3)" strokeWidth="2" opacity="0.7" />
@@ -211,14 +207,15 @@ export function RoomTimeline({ legs }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t) }, [])
   const to = now, from = now - R.ms
 
-  // Cursor: hover follows the pointer; a click pins it; Esc or a click near the pin clears it
-  const [hoverT, setHoverT] = useState(null)
-  const [pinT, setPinT] = useState(null)
-  const onPinAt = t => setPinT(t)
-  const onPin = t => setPinT(p => (t == null || (p != null && Math.abs(p - t) < (to - from) / 150)) ? null : t)
+  // Cursor shared by every panel: double tap / double click puts or removes it, press and hold on it moves it,
+  // the mouse hover reads values without placing it; Esc or the 📌 button removes it
+  const { cursor: pinT, setCursor: setPinT, bind, value: cursorT, pinned } = useChartCursor()
+  const toT = useTimeFromPointer(from, to)
+  const toX = useCallback((t, r) => r.left + (PAD.l + ((t - from) / (to - from)) * PW) / W * r.width, [from, to])
+  const gestures = bind(toT, toX)
   useEffect(() => { const k = e => { if (e.key === 'Escape') setPinT(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
   useEffect(() => { setPinT(null) }, [rangeKey])
-  const cursor = hoverT != null ? { t: hoverT, pinned: false } : { t: pinT, pinned: pinT != null }
+  const cursor = { t: cursorT, pinned }
 
   const [routines, setRoutines] = useState([])
   const [editRoutines, setEditRoutines] = useState(false)
@@ -281,7 +278,7 @@ export function RoomTimeline({ legs }) {
   const lanes = kinds.map(k => ({ kind: k, label: KIND_LABEL[k], items: k === 'gap' ? gaps.filter(g => !g.cause) : stripEvents.filter(e => e.kind === k) }))
     .filter(l => l.kind === 'gap' || l.kind === 'teensy_update' || l.kind === 'routine' || l.items.length)
   const long = R.ms > 24 * 3600e3
-  const panelProps = { from, to, cursor, onHover: setHoverT, onPin, onPinAt }
+  const panelProps = { from, to, cursor, gestures }
 
   const overlay = { position: 'sticky', zIndex: 2, background: 'color-mix(in srgb, var(--bg) 88%, transparent)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }
   return (
@@ -304,7 +301,7 @@ export function RoomTimeline({ legs }) {
           </button>
         )}
         <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
-          {plan ? `${rooms.length} zone${rooms.length === 1 ? '' : 's'} from the floor plan` : 'floor plan unavailable: sensors shown individually'} · click or lift your finger to pin the cursor
+          {plan ? `${rooms.length} zone${rooms.length === 1 ? '' : 's'} from the floor plan` : 'floor plan unavailable: sensors shown individually'} · double tap to place or remove the cursor, hold it to move it
         </span>
       </div>
 

@@ -91,7 +91,8 @@ export function MonthCalendar({ energy, weatherKinds, contract, minCoverage = 0.
         </div>
       )}
 
-      <div data-no-swipe style={{ position: 'relative' }} onPointerLeave={() => setTip(null)}>
+      {/* taps show a day; a swipe over the month still changes sub-tab (no data-no-swipe since v1.10.0) */}
+      <div style={{ position: 'relative' }} onPointerLeave={() => setTip(null)}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0,1fr))', gap: 4 }}>
           {WEEKDAYS.map(d => <div key={d} style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', textAlign: 'center', paddingBottom: 2 }}>{d}</div>)}
           {cells.map((d, i) => {

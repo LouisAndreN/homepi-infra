@@ -9,6 +9,7 @@ import { FleetTab }     from './tabs/FleetTab.jsx'
 import { LedTab }       from './tabs/LedTab.jsx'
 import { SettingsTab }  from './tabs/SettingsTab.jsx'
 import { currentEditorMode } from './editorMode.js'
+import { swipeIntent, applySwipe } from './swipe.js'
 import { APP_VERSION } from './version.js'
 import './styles/tokens.css'
 import { createPortal } from 'react-dom'
@@ -262,7 +263,7 @@ function AppInner(){
   const{state}=useStore()
   const t=useT()
   const[tab,setTab]=useState(0)
-  // Energy sub-tab (Overview, Calendar, Per-device): here so that a swipe goes through them first
+  // Energy sub-tab (Overview, Week, Calendar, Per-device): here so that a swipe goes through them first
   const[energySub,setEnergySub]=useState(0)
   // A tab is mounted the first time it is shown, then kept (its queries do not run before)
   const[seen,setSeen]=useState(()=>new Set([0]))
@@ -270,7 +271,16 @@ function AppInner(){
   const[sidebarCollapsed,setSidebarCollapsed]=useState(()=>{
     try{ return localStorage.getItem('homepi_sidebar_collapsed')==='1' }catch{ return false }
   })
-  const touchStartX=useRef(null)
+  const touch=useRef(null)
+  // Main navigation orientation: a sidebar (≥768 px: tablet, phone in landscape, desktop) lists the tabs
+  // vertically, the bottom bar (<768 px) horizontally. Swipes follow it (v1.10.0):
+  //   vertical nav   -> vertical swipe = main tab, horizontal swipe = sub-tab (Energy)
+  //   horizontal nav -> horizontal swipe = sub-tab, then main tab past the first/last sub-tab
+  const[navVertical,setNavVertical]=useState(()=>window.matchMedia?.('(min-width: 768px)').matches??true)
+  useEffect(()=>{
+    const mq=window.matchMedia?.('(min-width: 768px)'); if(!mq)return
+    const on=e=>setNavVertical(e.matches); mq.addEventListener('change',on); return()=>mq.removeEventListener('change',on)
+  },[])
 
   const theme=state.settings.theme==='auto'
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
@@ -282,26 +292,36 @@ function AppInner(){
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
   useEffect(() => { try{ localStorage.setItem('homepi_sidebar_collapsed', sidebarCollapsed?'1':'0') }catch{} }, [sidebarCollapsed])
 
+  // The nearest scrolling box under the finger: a vertical swipe changes tab only from its top or bottom edge,
+  // so scrolling a long page never jumps to another tab
+  function scrollBoxOf(el){
+    for(let n=el;n&&!n.classList?.contains('hp-main');n=n.parentElement){
+      const oy=getComputedStyle(n).overflowY
+      if((oy==='auto'||oy==='scroll')&&n.scrollHeight>n.clientHeight+1)return n
+    }
+    return null
+  }
   function onTouchStart(e){
-    // Charts read values under the finger (data-no-swipe): sliding over them must not change tab
-    if(e.target.closest?.('[data-no-swipe], input[type="range"], input[type="color"]')){ touchStartX.current=null; return }
-    touchStartX.current=e.touches[0].clientX
+    // A chart with a cursor (data-no-swipe) reads values under the finger; sliders keep their own gesture
+    if(e.touches.length>1||e.target.closest?.('[data-no-swipe], input[type="range"], input[type="color"]')){ touch.current=null; return }
+    // Floor plan in edit mode: dragging on the plan moves items; a swipe elsewhere on the tab (toolbar, panels) still navigates
+    if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'&&e.target.closest?.('canvas, svg')){ touch.current=null; return }
+    const box=scrollBoxOf(e.target)
+    touch.current={ x:e.touches[0].clientX, y:e.touches[0].clientY,
+      atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1 }
   }
   function onTouchEnd(e){
-    if(touchStartX.current===null)return
-    if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'){ touchStartX.current=null; return }
-    const dx=e.changedTouches[0].clientX-touchStartX.current
-    touchStartX.current=null
-    if(Math.abs(dx)<=65)return
-    // Inside Energy, a swipe moves between its sub-tabs; past the last (or before the first) it changes tab.
-    // Entering Energy from the right lands on its last sub-tab, from the left on its first.
-    const lastSub=ENERGY_SUB_TABS.length-1
-    const go=nt=>{ if(nt===tab)return; if(TABS[nt].id==='energy')setEnergySub(nt>tab?0:lastSub); setTab(nt) }
-    if(TABS[tab].id==='energy'){
-      if(dx<0&&energySub<lastSub){ setEnergySub(energySub+1); return }
-      if(dx>0&&energySub>0){ setEnergySub(energySub-1); return }
-    }
-    go(dx<0?Math.min(tab+1,TABS.length-1):Math.max(tab-1,0))
+    const t0=touch.current; touch.current=null
+    if(!t0)return
+    const dx=e.changedTouches[0].clientX-t0.x, dy=e.changedTouches[0].clientY-t0.y
+    const isEnergy=TABS[tab].id==='energy'
+    const r=applySwipe(swipeIntent({ dx, dy, navVertical, atTop:t0.atTop, atBottom:t0.atBottom }),
+      { tab, sub:isEnergy?energySub:0, nTabs:TABS.length, nSubs:isEnergy?ENERGY_SUB_TABS.length:1, navVertical })
+    if(r.tab===tab){ if(isEnergy&&r.sub!==energySub)setEnergySub(r.sub); return }
+    // Entering Energy forwards lands on its first sub-tab, backwards on its last
+    // (beside a sidebar the tabs move vertically: Energy keeps the sub-tab it was left on)
+    if(TABS[r.tab].id==='energy'&&!navVertical)setEnergySub(r.tab>tab?0:ENERGY_SUB_TABS.length-1)
+    setTab(r.tab)
   }
 
   return(
@@ -317,9 +337,14 @@ function AppInner(){
 
           <div className="hp-main" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
             style={{flex:1,overflow:'hidden',position:'relative'}}>
-            <div style={{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
+            {/* the tabs slide along the axis of the navigation: up/down beside a sidebar, left/right above the bottom bar */}
+            <div style={navVertical
+              ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
+              :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
               {TABS.map((t2,i)=>(
-                <div key={t2.id} style={{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
+                <div key={t2.id} aria-hidden={i!==tab} style={navVertical
+                  ?{width:'100%',height:`${100/TABS.length}%`,overflow:'hidden',flexShrink:0}
+                  :{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
                   {seen.has(i)&&<>
                   {/* {t2.id==='system'    &&<SystemTab/>} */}
                   {t2.id==='security'  &&<SecurityTab/>}
