@@ -5,7 +5,8 @@ import { sumLegs } from '../energy/legs.js'
 import { roomsFromPlan } from '../energy/rooms.js'
 import { eventIntervals, findGaps, classifyGaps, luxStepEvents, KIND_LABEL } from '../energy/timelineEvents.js'
 import { expandRoutines } from '../energy/routines.js'
-import { RoutinesEditor } from './RoutinesEditor.jsx'
+import { useRoutines } from '../hooks/useRoutines.js'
+import { useSensorsHistory } from '../sensorsView.js'
 import { Modal } from './Modal.jsx'
 import { API_BASE } from '../config.js'
 
@@ -38,7 +39,7 @@ const METRICS = [
 ]
 const EVENT_COLOR = { teensy_update: 'var(--warn)', ota: 'var(--accent)', capture: 'var(--ok)', appliance: 'var(--ok)', light: '#d28e05', routine: '#9887ef' }
 const W = 640, PAD = { l: 56, r: 12, t: 8, b: 6 }, PW = W - PAD.l - PAD.r   // text larger (v1.38.0)
-const LEGEND_W = 215   // v1.38.0: back to the room for both values (under the cursor and now) beside the names
+const LEGEND_W = 270   // v1.47.0: the card's width without history; with it, the chart is added beside
 const pad2 = n => String(n).padStart(2, '0')
 const fmtT = (ms, long) => { const d = new Date(ms); return long ? `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
@@ -93,6 +94,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
   }, [chart])
   // a zone picked on the floor plan (v1.34.0): its line stands out, the others fade
   const dim = s => selKey != null && s.key !== selKey
+  const titleOn = selKey != null && id !== 'power' && series.some(x => x.key === selKey), titleOff = selKey != null && id !== 'power' && !titleOn
   const all = series.flatMap(s => s.pts.map(p => p.v))
   const lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1
   const sc = niceScale(zeroFloor ? 0 : lo, hi)
@@ -112,12 +114,14 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
   const hatch = `hatch-${id}`
   const ct = cursor.t
   return (
-    // chart=false (history hidden, v1.39.0): the legend alone, larger, as a card
-    <div style={chart ? { flex: '1 1 0', minHeight: 60, display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, gridTemplateRows: '100%', borderBottom: '0.5px solid var(--border)' }
-      : { border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', background: 'var(--bg2)' }}>
-      <div style={{ padding: chart ? 'var(--sp-2) var(--sp-3)' : 'var(--sp-3) var(--sp-4)', fontSize: chart ? 'var(--fs-sm)' : 'var(--fs-base)', minWidth: 0, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, marginBottom: chart ? 0 : 'var(--sp-1)' }}>
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: selKey != null && id !== 'power' && !series.some(x => x.key === selKey) ? 0.3 : 1 }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: chart ? 'var(--fs-base)' : 'var(--fs-md)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
+    // A card per metric (v1.47.0): the same card with or without history; with it, the chart is added on the card's
+    // right and the cards share the height. A zone picked on the plan: its rows grow, the others shrink; the metric's
+    // title grows when the zone has a value there, else it shrinks and fades.
+    <div style={{ border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', background: 'var(--bg2)', overflow: 'hidden',
+      ...(chart ? { flex: '1 1 0', minHeight: 60, display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, gridTemplateRows: '100%' } : {}) }}>
+      <div style={{ padding: 'var(--sp-3) var(--sp-4)', fontSize: 'var(--fs-base)', minWidth: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, marginBottom: 'var(--sp-1)' }}>
+          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: titleOff ? 0.3 : 1 }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: titleOn ? 'var(--fs-lg)' : titleOff ? 'var(--fs-sm)' : 'var(--fs-md)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
           <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap' }}>{ct != null ? (cursor.pinned ? 'pinned · now' : 'cursor · now') : 'now'}</span>
         </div>
         {series.map(s => {
@@ -127,7 +131,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
             // the zone, then its value under the cursor (when there is one) and its latest value
             <div key={s.label} title={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: selKey != null && !dim(s) ? 'var(--text)' : 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1,
               // the picked zone (v1.43.0): bold and one step larger, in the chart's legend and in the card
-              fontWeight: selKey != null && !dim(s) ? 700 : undefined, fontSize: s.key === selKey ? (chart ? 'var(--fs-base)' : 'var(--fs-md)') : undefined }}>
+              fontWeight: selKey != null && !dim(s) ? 700 : undefined, fontSize: selKey == null || id === 'power' ? undefined : s.key === selKey ? 'var(--fs-lg)' : 'var(--fs-xs)' }}>
               <span style={{ width: 10, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{s.label}</span>
               {ct != null && <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)', minWidth: 38, textAlign: 'right' }}>{atC != null ? atC.toFixed(digits) : '—'}</span>}
@@ -221,15 +225,11 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
 
 // plan: the floor plan when the caller has it (the floor plan tab, v1.34.0: zone colours edited there show at
 // once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
-export function RoomTimeline({ legs, plan: planProp = null, selKey = null, onHistory }) {
+export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   const [rangeKey, setRangeKey] = useState('h24')
-  // History (v1.39.0): the charts and the event strip, shown on demand; otherwise each metric's latest value per
-  // zone only. Kept per device.
-  const [history, setHistory] = useState(() => { try { return localStorage.getItem('homepi_sensors_history') === '1' } catch { return false } })
-  useEffect(() => { try { localStorage.setItem('homepi_sensors_history', history ? '1' : '0') } catch { /* memory only */ } }, [history])
-  // the floor plan tab moves its split with it (v1.43.0)
-  const firstHistory = useRef(true)
-  useEffect(() => { if (firstHistory.current) { firstHistory.current = false; return } onHistory?.(history) }, [history]) // eslint-disable-line react-hooks/exhaustive-deps
+  // History (v1.39.0; v1.47.0: switched from the top bar, a tap on Sensors or on Floor Plan): the charts and the
+  // event strip, or each metric's latest value per zone only
+  const [history] = useSensorsHistory()
   const R = RANGES.find(r => r.key === rangeKey)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t) }, [])
@@ -245,9 +245,7 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null, onHis
   useEffect(() => { setPinT(null) }, [rangeKey])
   const cursor = { t: cursorT, pinned }
 
-  const [routines, setRoutines] = useState([])
-  const [editRoutines, setEditRoutines] = useState(false)
-  useEffect(() => { fetch(`${API_BASE}/api/admin/routines`).then(r => r.ok ? r.json() : null).then(d => setRoutines(d?.routines || [])).catch(() => {}) }, [])
+  const [routines] = useRoutines()   // edited from the top bar (v1.47.0)
   const [planFetched, setPlan] = useState(null)
   useEffect(() => {
     if (planProp) return
@@ -316,29 +314,22 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null, onHis
   return (
     // v1.38.0: the page fills its height, no scrolling: range bar, the charts sharing what is left, the event strip
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
-      {/* Range selector: floats over the charts */}
-      <div style={{ ...overlay, top: 0, padding: 'var(--sp-2) var(--sp-4)', display: 'flex', gap: 'var(--sp-1)', alignItems: 'center', borderBottom: '0.5px solid var(--border)', flexWrap: 'wrap' }}>
-        <button onClick={() => setHistory(h => !h)} aria-pressed={history} className="hp-focus-visible"
-          style={{ marginRight: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, cursor: 'pointer',
-            border: history ? 'none' : '0.5px solid var(--border)', background: history ? 'var(--accent-soft)' : 'var(--bg2)', color: history ? 'var(--accent-vivid)' : 'var(--text2)' }}>📈 History</button>
+      {/* Range selector: floats over the charts (with the history only, v1.47.0) */}
+      {history && <div style={{ ...overlay, top: 0, padding: 'var(--sp-2) var(--sp-4)', display: 'flex', gap: 'var(--sp-1)', alignItems: 'center', borderBottom: '0.5px solid var(--border)', flexWrap: 'wrap' }}>
         {history && RANGES.map(r => (
           <button key={r.key} onClick={() => setRangeKey(r.key)} className="hp-focus-visible"
             style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, cursor: 'pointer',
               border: '0.5px solid var(--border)', background: r.key === rangeKey ? 'var(--bg3)' : 'var(--bg2)', color: r.key === rangeKey ? 'var(--text)' : 'var(--text3)' }}>{r.label}</button>
         ))}
-        <button onClick={() => setEditRoutines(true)} className="hp-focus-visible"
-          style={{ marginLeft: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
-          Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}
-        </button>
         {pinT != null && (
           <button onClick={() => setPinT(null)} className="hp-focus-visible" title="Esc"
             style={{ marginLeft: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
             📌 {fmtT(pinT, true)} ✕
           </button>
         )}
-      </div>
+      </div>}
 
-      <div style={history ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '0 var(--sp-2)' }
+      <div style={history ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', padding: 'var(--sp-2) var(--sp-3)' }
         : { flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', alignContent: 'start', gap: 'var(--sp-3)', padding: 'var(--sp-3)' }}>
         {/* no text under the power chart (v1.35.0) */}
         <Panel id="power" title="Power" icon="⚡" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor chart={history} {...panelProps} />
@@ -349,7 +340,7 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null, onHis
       </div>
 
       {/* Event strip: floats at the bottom, its marks are drawn through every chart above */}
-      {history && <div style={{ ...overlay, bottom: 0, padding: 'var(--sp-1) var(--sp-2) 0', borderTop: '0.5px solid var(--border)' }}>
+      {history && <div style={{ ...overlay, bottom: 0, padding: 'var(--sp-1) var(--sp-3) 0', borderTop: '0.5px solid var(--border)' }}>
         <EventStrip lanes={lanes} long={long} {...panelProps} />
         <div style={{ display: 'flex', gap: 'var(--sp-3)', flexWrap: 'wrap', padding: '2px var(--sp-3) var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
           {/* short (v1.36.0): the details are in each mark's tooltip */}
@@ -359,11 +350,6 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null, onHis
         </div>
       </div>}
 
-      {editRoutines && (
-        <Modal onClose={() => setEditRoutines(false)}>
-          <RoutinesEditor routines={routines} onSaved={d => setRoutines(d.routines || [])} onClose={() => setEditRoutines(false)} />
-        </Modal>
-      )}
     </div>
   )
 }

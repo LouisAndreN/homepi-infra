@@ -39,7 +39,7 @@ export function RoutinesEditor({ routines, onSaved, onClose }) {
   }
 
   return (
-    <div className="hp-card hp-card--elevated" style={{ boxShadow: 'var(--shadow-3)', padding: 'var(--sp-5)', width: 'min(640px,100%)', maxHeight: '88vh', overflow: 'auto' }}>
+    <div className="hp-card hp-card--elevated" style={{ boxShadow: 'var(--shadow-3)', padding: 'var(--sp-5)', width: 'min(640px, 92vw)', maxHeight: '88vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-2)' }}>
         <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>Routines</div>
         <button onClick={onClose} aria-label="Close" className="hp-focus-visible" style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 'var(--fs-md)' }}>✕</button>

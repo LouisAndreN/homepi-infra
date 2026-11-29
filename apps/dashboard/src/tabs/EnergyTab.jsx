@@ -5,7 +5,6 @@ import { Modal } from '../components/Modal.jsx'
 import { CtPolarityGuide } from '../components/CtPolarityGuide.jsx'
 import { NilmCalibrationWizard } from '../components/NilmCalibrationWizard.jsx'
 import { EnergyCalendar } from '../components/EnergyCalendar.jsx'
-import { RoutinesEditor } from '../components/RoutinesEditor.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useNilmLegs } from '../hooks/useNilmLegs.js'
 import { useChartCursor } from '../hooks/useChartCursor.js'
@@ -228,9 +227,7 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
   return (
     <g>
       <line x1={pad.left} y1={pad.top + ph} x2={pad.left + pw} y2={pad.top + ph} stroke="var(--border)" strokeWidth=".5" />
-      {[0, yMax].map(v => (
-        <text key={v} x={pad.left - 4} y={pad.top + (1 - v / yMax) * ph + 2.5 * k} textAnchor="end" fontSize={fs} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
-      ))}
+      {/* no values on the y axis (v1.47.0): the figures sit on the points */}
       {/* no unit label (v1.28.0): the figures on the points say kWh */}
       {/* a small white tick inside the plot, on its bottom edge, at each time shown (v1.43.0): the weather periods' limits */}
       {marks.map(m => <line key={`t${m}`} x1={mx(m)} x2={mx(m)} y1={pad.top + ph - 4 * k} y2={pad.top + ph} stroke="var(--text)" strokeWidth="0.8" opacity="0.8" />)}
@@ -866,7 +863,6 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const [showCtGuide, setShowCtGuide] = useState(false)
   const [showCalib, setShowCalib] = useState(false)
   const [showDevices, setShowDevices] = useState(false)   // circuits, NILM calibration, CT orientation, data sources
-  const [editRoutines, setEditRoutines] = useState(false)
   const { legs, calibration, setCalibration, error: calibError } = useNilmLegs()
   const [routines, setRoutines] = useRoutines()
   const daily = useDailyEnergy(legs, calendarSeen)
@@ -1015,9 +1011,6 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const excluded = legs.filter(l => !l.inTotal).map(l => l.label)
 
   const actionButtons = (<>
-        <button onClick={() => setEditRoutines(true)} className="hp-focus-visible" aria-label="Routines"
-      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
-      <span aria-hidden="true">⏱</span><span className="hp-act-label"> Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}</span></button>
     <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
       style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">⚙</span><span className="hp-act-label"> Contract</span></button>
     <button onClick={() => setShowDevices(true)} className="hp-focus-visible" aria-label="NILM" title="Circuits, NILM calibration, CT orientation, data sources"
@@ -1238,11 +1231,6 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         </Modal>
       )}
 
-      {editRoutines && (
-        <Modal onClose={() => setEditRoutines(false)}>
-          <RoutinesEditor routines={routines} onSaved={d => setRoutines(d.routines || [])} onClose={() => setEditRoutines(false)} />
-        </Modal>
-      )}
 
       {editingContract && (
         <ContractModal

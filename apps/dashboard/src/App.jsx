@@ -10,6 +10,10 @@ import { LedTab }       from './tabs/LedTab.jsx'
 import { SettingsTab }  from './tabs/SettingsTab.jsx'
 import { currentEditorMode, useEditorMode } from './editorMode.js'
 import { swipeIntent, applySwipe, mainAxisOf } from './swipe.js'
+import { useSensorsHistory } from './sensorsView.js'
+import { useRoutines } from './hooks/useRoutines.js'
+import { RoutinesEditor } from './components/RoutinesEditor.jsx'
+import { Modal } from './components/Modal.jsx'
 import { APP_VERSION } from './version.js'
 import './styles/tokens.css'
 import { createPortal } from 'react-dom'
@@ -200,7 +204,38 @@ function NewVersionBanner(){
 }
 
 // ─── Top bar: the tab you are on, the release, reload ─────────────────────
+// Routines (v1.47.0): in the top bar on every tab, beside the release; edited here, followed by every view
+function RoutinesButton(){
+  const [routines, setRoutines] = useRoutines()
+  const [open, setOpen] = useState(false)
+  const n = routines.filter(r => r.enabled !== false).length
+  return (<>
+    <button onClick={() => setOpen(true)} className="hp-focus-visible" aria-label="Routines" title="Declared routines"
+      style={{ flexShrink:0, padding:'var(--sp-1) var(--sp-3)', borderRadius:'var(--r-sm)', fontSize:'var(--fs-xs)', fontWeight:600, border:'0.5px solid var(--border)', background:'var(--bg2)', color:'var(--text2)', cursor:'pointer' }}>
+      <span aria-hidden="true">⏱</span><span className="hp-act-label"> Routines{n ? ` (${n})` : ''}</span></button>
+    {open && createPortal(<Modal onClose={() => setOpen(false)}>
+      <RoutinesEditor routines={routines} onSaved={d => setRoutines(d.routines || [])} onClose={() => setOpen(false)} />
+    </Modal>, document.body)}
+  </>)
+}
+
+// The tab's name; on the floor plan in landscape, "Floor Plan" and "Sensors" are also switches (v1.47.0): a tap on
+// Sensors shows its history charts, on Floor Plan the plan with the cards alone. On the Sensors tab (portrait) its
+// name toggles the history.
+function TabName({ tab, active, onClick, style }){
+  const Tag = onClick ? 'button' : 'span'
+  return (
+    <Tag onClick={onClick} className={onClick ? 'hp-focus-visible' : undefined} aria-pressed={onClick ? !!active : undefined}
+      style={{ fontSize:'var(--fs-base)', color: active ? 'var(--text)' : 'var(--text2)', fontWeight: active ? 700 : 400, display:'flex', alignItems:'center', gap:6,
+        background:'none', border:'none', padding:'2px 4px', borderRadius:'var(--r-sm)', cursor: onClick ? 'pointer' : 'default',
+        borderBottom: active ? '2px solid currentColor' : '2px solid transparent', ...style }}>
+      <span aria-hidden="true" style={{ color:tab.color }}>{tab.icon}</span>{tab.label}</Tag>
+  )
+}
+
 function Topbar({ current, also }){
+  const [history, setHistory] = useSensorsHistory()
+  const split = !!also
   return (
     <div className="hp-topbar" style={{
       height:'var(--header-h)', alignItems:'center', padding:'0 var(--sp-4)',
@@ -209,19 +244,19 @@ function Topbar({ current, also }){
     }}>
       <Logo/>
       <div className="hp-topbar-brand" style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
-      <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6 }}>
-        <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}
-</span>
+      {split ? <TabName tab={current} active={!history} onClick={() => setHistory(false)}/>
+        : current.id === 'sensors' ? <TabName tab={current} active={history} onClick={() => setHistory(!history)}/>
+        : <TabName tab={current}/>}
       {/* landscape floor plan in navigation (v1.34.0): Sensors shares the screen; its name stands over its half
           (v1.35.0), where its charts start */}
-      {also&&<span style={{ position:'absolute', left:'calc(var(--fp-split, 50%) + 12px + var(--sp-4))', fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6, pointerEvents:'none' }}>
-        <span aria-hidden="true" style={{ color:also.color }}>{also.icon}</span>{also.label}</span>}
+      {also&&<TabName tab={also} active={history} onClick={() => setHistory(true)} style={{ position:'absolute', left:'calc(var(--fp-split, 50%) + 1px + var(--sp-4))' }}/>}
       {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
-          and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}
+          and Reload; the tab fills them through a portal (EnergyTab: Live, Contract, NILM) */}
       <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>
       {/* the page's title (v1.31.0), in the middle of the screen; on a narrow screen between the status and the actions */}
       <div id="hp-topbar-title" className="hp-topbar-title"/>
       <div id="hp-topbar-actions" style={{ marginLeft:'auto', display:'flex', alignItems:'center', flexShrink:0 }}/>
+      <RoutinesButton/>
       <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title={`Dashboard release · loaded bundle ${versionLabel()}`}>{APP_VERSION}</span>
       <RefreshButton/>
     </div>
