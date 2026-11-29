@@ -393,11 +393,11 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       </svg>
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
-        {/* the time now, bold, the size of the energy figure (v1.26.0) */}
+        {/* the time now, bold; under the point, larger (v1.29.0): the energy so far and the current load */}
         {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
-        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below-right" lines={[
-          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true },
-          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)' },
+        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place={nowMin > DAY_MIN * 0.7 ? 'below-left' : 'below-right'} lines={[
+          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-lg)' },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-base)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
