@@ -8,7 +8,7 @@ import { FloorPlanTab } from './tabs/FloorPlanTab.jsx'
 import { FleetTab }     from './tabs/FleetTab.jsx'
 import { LedTab }       from './tabs/LedTab.jsx'
 import { SettingsTab }  from './tabs/SettingsTab.jsx'
-import { currentEditorMode } from './editorMode.js'
+import { currentEditorMode, useEditorMode } from './editorMode.js'
 import { swipeIntent, applySwipe, mainAxisOf } from './swipe.js'
 import { APP_VERSION } from './version.js'
 import './styles/tokens.css'
@@ -200,7 +200,7 @@ function NewVersionBanner(){
 }
 
 // ─── Top bar: the tab you are on, the release, reload ─────────────────────
-function Topbar({ current }){
+function Topbar({ current, also }){
   return (
     <div className="hp-topbar" style={{
       height:'var(--header-h)', alignItems:'center', padding:'0 var(--sp-4)',
@@ -210,7 +210,9 @@ function Topbar({ current }){
       <Logo/>
       <div className="hp-topbar-brand" style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
       <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6 }}>
-        <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}</span>
+        <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}
+        {/* landscape floor plan in navigation (v1.34.0): Sensors shares the screen, named beside it */}
+        {also&&<><span style={{ width:1, height:14, background:'var(--border)', margin:'0 4px' }}/><span aria-hidden="true" style={{ color:also.color }}>{also.icon}</span>{also.label}</>}</span>
       {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
           and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}
       <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>
@@ -244,7 +246,8 @@ function AppInner(){
   useAppHeight()
   const{state}=useStore()
   const t=useT()
-  const[tab,setTab]=useState(0)
+  // the tab shown survives a reload (the Reload button, v1.34.0): kept by id for this browser tab's session
+  const[tab,setTab]=useState(()=>{try{const id=sessionStorage.getItem('homepi_tab');const i=TABS_META.filter(m=>!(navModeNow()!=='bottom'&&m.id==='sensors')).findIndex(m=>m.id===id);return i>=0?i:0}catch{return 0}})
   // Energy sub-tab (Overview, Week, Calendar, Per-device): here so that a swipe goes through them first
   const[energySub,setEnergySub]=useState(0)
   // A tab is mounted the first time it or a neighbour is shown, then kept: the neighbours must be there
@@ -261,6 +264,7 @@ function AppInner(){
   // v1.17.0: in landscape a horizontal swipe changes the main tab and a vertical one the tab's own pages;
   // in portrait the other way round (swipe.js). The main tabs slide, and their pager sits, along mainAxis.
   const landscape=navMode!=='bottom', mainAxis=mainAxisOf(landscape), mainY=mainAxis==='y'
+  const editorMode=useEditorMode()
 
   const theme=state.settings.theme==='auto'
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
@@ -276,7 +280,7 @@ function AppInner(){
     const j=i>=0?i:TABS.findIndex(x=>x.id==='floorPlan')
     if(j>=0&&j!==tab)setTab(j)
   },[landscape]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{ if(TABS[tab])lastId.current=TABS[tab].id },[tab,landscape]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ if(TABS[tab]){ lastId.current=TABS[tab].id; try{sessionStorage.setItem('homepi_tab',TABS[tab].id)}catch{} } },[tab,landscape]) // eslint-disable-line react-hooks/exhaustive-deps
   // A tab is mounted the first time it or a neighbour is shown, then kept: the neighbours must be there
   // for the page to show under the finger during a swipe (its queries do not run before). Kept by id (v1.33.0).
   const[seen,setSeen]=useState(()=>new Set(['energy','floorPlan']))
@@ -381,7 +385,7 @@ function AppInner(){
       <div data-theme={theme} data-nav={navMode} className="hp-shell" style={{ '--chart-k': state.settings.chartText ?? 1.3 }}>
 
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
-          <Topbar current={current}/>
+          <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
 
           {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in
               landscape (horizontal swipe), a column on the right in portrait (vertical swipe) */}

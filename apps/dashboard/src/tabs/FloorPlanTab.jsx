@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useEditorMode } from '../editorMode.js'
 import { FloorPlanEditor } from '../editor/FloorPlanEditor.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useT } from '../store/index.jsx'
@@ -17,6 +18,11 @@ const RANGE_QUERY = {
 export function FloorPlanTab({ split = false }) {
   const t = useT()
   const [rangeKey, setRangeKey] = useState('h24')
+  // shared with Sensors beside the plan (v1.34.0): the plan (zone colours edited show at once) and the zone picked
+  const [plan, setPlan] = useState(null)
+  const [zoneSel, setZoneSel] = useState(null)
+  const mode = useEditorMode()
+  const showSensors = split && mode !== 'edit'   // editing: the plan takes the whole screen
   const { start, every } = RANGE_QUERY[rangeKey] || RANGE_QUERY.h24
 
   // Live sensor data: the same queries as SensorsTab, so that the
@@ -35,10 +41,10 @@ export function FloorPlanTab({ split = false }) {
   return (
     <div style={{ display:'flex', flexDirection: split ? 'row' : 'column', height:'100%', overflow:'hidden' }}>
       <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
-        <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey}/>
+        <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey} onDb={setPlan} zoneSel={zoneSel} onZoneSel={setZoneSel}/>
       </div>
-      {split && <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden', borderLeft:'0.5px solid var(--border)' }}>
-        <SensorsTab/>
+      {showSensors && <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden', borderLeft:'1px solid var(--border-strong)' }}>
+        <SensorsTab plan={plan} selKey={zoneSel}/>
       </div>}
     </div>
   )

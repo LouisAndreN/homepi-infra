@@ -11,9 +11,11 @@ function segBlocked(x1,y1,x2,y2,walls,raySegIntersect,d2){
   if (dist < 0.01) return false
   const dx=(x2-x1)/dist, dy=(y2-y1)/dist
   for (const w of walls) {
-    const buffer = (w.thickness||10)/2 + 1
     const t = raySegIntersect(x1,y1,dx,dy,w.x1,w.y1,w.x2,w.y2)
-    if (t !== null && t < dist - buffer) return true
+    // a wall crossing the step separates the cells (v1.34.0: was "t < dist - buffer", which let a step through a
+    // wall lying in its last few units, so rooms leaked into each other and into the outside depending on where
+    // the grid fell)
+    if (t !== null && t <= dist) return true
   }
   return false
 }
@@ -62,6 +64,8 @@ export function detectZones(floor, raySegIntersect, d2) {
       }
     }
     if (cells.length < 3) continue // noise: an isolated cell stuck between walls, not a real room
+    // the outside (v1.34.0): the region that reaches the edge of the grid around the walls is not a room
+    if (cells.some(c => c.i === 0 || c.j === 0 || c.i === cols - 1 || c.j === rows - 1)) continue
     const zoneId = zones.length
     for (const c of cells) zoneOf[idx(c.i,c.j)] = zoneId
     const cxs = cells.map(c=>c.x), cys = cells.map(c=>c.y)

@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useChartCursor } from '../hooks/useChartCursor.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { sumLegs } from '../energy/legs.js'
-import { roomsFromPlan, ROOM_COLORS } from '../energy/rooms.js'
+import { roomsFromPlan } from '../energy/rooms.js'
 import { eventIntervals, findGaps, classifyGaps, luxStepEvents, KIND_LABEL } from '../energy/timelineEvents.js'
 import { expandRoutines } from '../energy/routines.js'
 import { RoutinesEditor } from './RoutinesEditor.jsx'
@@ -80,7 +80,9 @@ function EventMarks({ events, x, H }) {
   })
 }
 
-function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H = 96 }) {
+function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H = 96, selKey = null }) {
+  // a zone picked on the floor plan (v1.34.0): its line stands out, the others fade
+  const dim = s => selKey != null && s.key !== selKey
   const all = series.flatMap(s => s.pts.map(p => p.v))
   const lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1
   const sc = niceScale(zeroFloor ? 0 : lo, hi)
@@ -110,7 +112,7 @@ function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, ga
           const last = s.pts.length ? s.pts[s.pts.length - 1].v : null
           const atC = nearest(s.pts, ct, step)
           return (
-            <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text2)', marginTop: 2 }}>
+            <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1, fontWeight: selKey != null && !dim(s) ? 700 : undefined }}>
               <span style={{ width: 10, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }} title={s.label}>{s.label}</span>
               {ct != null && <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)', minWidth: 38, textAlign: 'right' }}>{atC != null ? atC.toFixed(digits) : '—'}</span>}
@@ -141,11 +143,11 @@ function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, ga
             <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize="9" fill="var(--text3)" fontFamily="monospace">{+v.toFixed(2)}</text>
           </g>
         ))}
-        {series.map(s => segs(s.pts).map((pts, i) => <polyline key={s.label + i} points={pts} fill="none" stroke={s.color} strokeWidth="1.5" strokeLinejoin="round" />))}
+        {series.map(s => segs(s.pts).map((pts, i) => <polyline key={s.label + i} points={pts} fill="none" stroke={s.color} strokeWidth={selKey != null && !dim(s) ? 2.2 : 1.5} strokeLinejoin="round" opacity={dim(s) ? 0.15 : 1} />))}
         {!series.some(s => s.pts.length) && <text x={PAD.l + PW / 2} y={H / 2} textAnchor="middle" fontSize="10" fill="var(--text3)">no data in this range</text>}
         {ct != null && <>
           <line x1={x(ct)} x2={x(ct)} y1={0} y2={H} stroke="var(--text)" strokeWidth={cursor.pinned ? 1.2 : 0.8} strokeDasharray={cursor.pinned ? 'none' : '3 2'} opacity="0.8" />
-          {series.map(s => { const v = nearest(s.pts, ct, step); return v != null ? <circle key={s.label} cx={x(ct)} cy={y(v)} r="3.5" fill={s.color} stroke="var(--bg)" strokeWidth="1.5" /> : null })}
+          {series.map(s => { const v = nearest(s.pts, ct, step); return v != null ? <circle key={s.label} cx={x(ct)} cy={y(v)} r="3.5" fill={s.color} stroke="var(--bg)" strokeWidth="1.5" opacity={dim(s) ? 0.15 : 1} /> : null })}
         </>}
       </svg>
     </div>
@@ -200,7 +202,9 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
   )
 }
 
-export function RoomTimeline({ legs }) {
+// plan: the floor plan when the caller has it (the floor plan tab, v1.34.0: zone colours edited there show at
+// once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
+export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   const [rangeKey, setRangeKey] = useState('h24')
   const R = RANGES.find(r => r.key === rangeKey)
   const [now, setNow] = useState(() => Date.now())
@@ -220,8 +224,13 @@ export function RoomTimeline({ legs }) {
   const [routines, setRoutines] = useState([])
   const [editRoutines, setEditRoutines] = useState(false)
   useEffect(() => { fetch(`${API_BASE}/api/admin/routines`).then(r => r.ok ? r.json() : null).then(d => setRoutines(d?.routines || [])).catch(() => {}) }, [])
-  const [plan, setPlan] = useState(null)
-  useEffect(() => { fetch('/api/admin/floorplans').then(r => r.ok ? r.json() : null).then(setPlan).catch(() => setPlan(null)) }, [])
+  const [planFetched, setPlan] = useState(null)
+  useEffect(() => {
+    if (planProp) return
+    const get = () => fetch('/api/admin/floorplans').then(r => r.ok ? r.json() : null).then(setPlan).catch(() => {})
+    get(); const t = setInterval(get, 60000); return () => clearInterval(t)
+  }, [!!planProp]) // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = planProp || planFetched
   const rooms = useMemo(() => roomsFromPlan(plan), [plan])
   const roomOfDevice = useMemo(() => { const m = {}; rooms.forEach((r, i) => r.deviceIds.forEach(d => { m[d] = i })); return m }, [rooms])
 
@@ -237,7 +246,7 @@ export function RoomTimeline({ legs }) {
     return classifyGaps(findGaps(times, from, to, R.gapS), evs)
   }, [presence.data, evs]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const powerSeries = [{ label: 'Whole home', color: ROOM_COLORS[0], pts: sumLegs(power.data, legs).map(p => ({ t: p.t, v: p.w })) }]
+  const powerSeries = [{ key: 'power', label: 'Whole home', color: 'var(--accent)', pts: sumLegs(power.data, legs).map(p => ({ t: p.t, v: p.w })) }]
   const envPanels = env.map(({ m, q }) => {
     const byRoom = new Map()
     for (const r of q.data) {
@@ -250,7 +259,7 @@ export function RoomTimeline({ legs }) {
     }
     const series = [...byRoom.entries()].map(([key, m2]) => {
       const room = typeof key === 'number' ? rooms[key] : null
-      return { key: String(key), label: room ? room.label : `Unplaced · ${String(key).slice(-8)}`, color: room ? ROOM_COLORS[key % ROOM_COLORS.length] : 'var(--text3)',
+      return { key: room ? room.key : String(key), label: room ? room.label : `Unplaced · ${String(key).slice(-8)}`, color: room ? room.color : 'var(--text3)',
         pts: [...m2.entries()].sort((a, b) => a[0] - b[0]).map(([t, a]) => ({ t, v: a.reduce((s, x) => s + x, 0) / a.length })) }
     }).sort((a, b) => a.label.localeCompare(b.label))
     return { m, series }
@@ -310,7 +319,7 @@ export function RoomTimeline({ legs }) {
           note={`Per-room energy needs NILM Layer 1 (appliance labels).${appliancesByRoom.length ? ` On the plan: ${appliancesByRoom.join(' · ')}` : ''}`} />
         {envPanels.map(({ m, series }) => (
           <Panel key={m.field} id={m.field} title={m.label} unit={m.unit} digits={m.digits} series={series} gaps={gaps} events={allEvents}
-            zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} {...panelProps} />
+            zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} selKey={selKey} {...panelProps} />
         ))}
         <div style={{ height: 'var(--sp-2)' }} />
       </div>

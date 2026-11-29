@@ -3,6 +3,7 @@
 // zone containing them. A zone is named after the appliances and furniture it contains when the plan
 // has any ("Zone 2 · Fridge, Microwave"), otherwise "Zone N".
 import { detectZones, assignSensorsToZones } from '../editor/zoneDetection.js'
+import { ROOM_COLORS, zoneColor, zoneKey } from './zoneColors.js'
 import { raySegIntersect } from '../editor/FloorPlanEditor.jsx'
 
 const d2 = (ax, ay, bx, by) => Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2)
@@ -32,7 +33,8 @@ export function roomsFromPlan(db) {
       const deviceIds = Object.entries(sensorZone).filter(([, zid]) => zid === z.id).map(([id]) => id)
       const names = [...appliances.map(x => x.label), ...furniture].filter(Boolean).slice(0, 3)
       rooms.push({
-        key: `${f.id || f.name}:${i}`,
+        key: zoneKey(f, i),
+        color: zoneColor(f, i),
         label: names.length ? `Zone ${i + 1} · ${names.join(', ')}` : `Zone ${i + 1}`,
         floor: f.name || '',
         deviceIds, appliances,
@@ -42,6 +44,4 @@ export function roomsFromPlan(db) {
   return rooms.sort((x, y) => (y.deviceIds.length > 0) - (x.deviceIds.length > 0))
 }
 
-// Fixed categorical order (dark-surface steps of the validated palette): a room keeps its colour
-// whatever the metric or the range, colour follows the entity, never its rank.
-export const ROOM_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
+export { ROOM_COLORS }

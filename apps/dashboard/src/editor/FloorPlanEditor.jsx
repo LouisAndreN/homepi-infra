@@ -10,6 +10,8 @@ import {
 import { ComfortScoreCard } from '../components/ComfortScoreCard.jsx'
 import { ComfortMonthChart } from '../components/ComfortMonthChart.jsx'
 import { AnalysisPanel } from './AnalysisPanel.jsx'
+import { detectZones } from './zoneDetection.js'
+import { zoneColor, zoneKey } from '../energy/zoneColors.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const CM_PER_PX=2
@@ -449,7 +451,7 @@ function useHeatmap(sensors,deviceReadings,metric,walls,enabled,pan,zoom,contain
     const sw=rot?rect.height:rect.width, sh=rot?rect.width:rect.height
     const vw=Math.min(sw/zoom,HM_MAX_SPAN/3),vh=Math.min(sh/zoom,HM_MAX_SPAN/3)
     const rx=(-pan.x+rect.width/2)/zoom,ry=(-pan.y+rect.height/2)/zoom
-    const cx=rot?ry:rx,cy=rot?-rx:ry
+    const cx=rot?-ry:rx,cy=rot?rx:ry
     return{x0:cx-vw*1.5,y0:cy-vh*1.5,x1:cx+vw*1.5,y1:cy+vh*1.5}
   },[pan,zoom,containerRef,rot])
 
@@ -1478,7 +1480,9 @@ function TimelineScrubber({rangeKey,setRangeKey,scrubPct,setScrubPct,scrubTs,loa
 }
 
 // ─── Main FloorPlanEditor ──────────────────────────────────────────────────────
-export function FloorPlanEditor({deviceReadings={},onRangeChange}){
+// onModeChange(mode): 'navigate' or 'edit' (the floor plan tab folds Sensors away while editing). onDb(db): the plan,
+// for Sensors beside it. zoneSel / onZoneSel: the zone picked (zoneKey), shared with Sensors (v1.34.0).
+export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,onDb,zoneSel=null,onZoneSel=()=>{}}){
   const{state,activeContract,setEditorSetting}=useStore()
   const edSet=state.settings.editor
   const{db,save,undo,redo,canUndo,canRedo,syncStatus}=useFloorPlanDB()
@@ -1524,9 +1528,38 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   // the whole plan turned a quarter (v1.33.0), per device: 0 or 90 degrees
   const[rot,setRot]=useState(()=>{try{return localStorage.getItem('homepi_fp_rot')==='90'?90:0}catch{return 0}})
   useEffect(()=>{try{localStorage.setItem('homepi_fp_rot',String(rot))}catch{}},[rot])
-  // world -> view turned by rot, and back (SVG rotate(90): (x, y) -> (-y, x))
-  const rotW=useCallback((x,y)=>rot?{x:-y,y:x}:{x,y},[rot])
-  const unrotW=useCallback((x,y)=>rot?{x:y,y:-x}:{x,y},[rot])
+  // world -> view turned a quarter anticlockwise (v1.34.0: the other way), and back. SVG rotate(-90): (x, y) -> (y, -x)
+  const rotW=useCallback((x,y)=>rot?{x:y,y:-x}:{x,y},[rot])
+  const unrotW=useCallback((x,y)=>rot?{x:-y,y:x}:{x,y},[rot])
+  // view of the plan in navigation (v1.34.0): 'zone' (the rooms from the walls, one colour each, Sensors beside)
+  // or 'cursor' (the comfort heatmap read with a cursor), per device
+  const[view,setView]=useState(()=>{try{return localStorage.getItem('homepi_fp_view')==='cursor'?'cursor':'zone'}catch{return 'zone'}})
+  useEffect(()=>{try{localStorage.setItem('homepi_fp_view',view)}catch{}},[view])
+  useEffect(()=>{onModeChange?.(mode)},[mode]) // eslint-disable-line react-hooks/exhaustive-deps
+  const zoneView=mode==='navigate'&&view==='zone'
+  useEffect(()=>{onDb?.(db)},[db]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the floor's zones, from its walls (zoneDetection.js, the same as the Sensors charts), each with its colour
+  const zones=useMemo(()=>detectZones(floor,raySegIntersect,d2).map((z,i)=>{
+    const cells=new Set(z.cells.map(c=>`${c.i},${c.j}`))
+    return{...z,i,key:zoneKey(floor,i),color:zoneColor(floor,i),cells,step:z.cells.length>1?Math.abs(z.cells[1].x-z.cells[0].x)||24:24,
+      x0:Math.min(...z.cells.map(c=>c.x)),y0:Math.min(...z.cells.map(c=>c.y)),list:z.cells}
+  }),[floor.walls,floor.zoneColors,floor.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the zone under a point of the world: the zone whose grid cell is closest, within one cell
+  const zoneAt=useCallback((x,y)=>{
+    let best=null,bd=Infinity
+    for(const z of zones)for(const c of z.list){const d=(c.x-x)**2+(c.y-y)**2;if(d<bd){bd=d;best=z}}
+    return best&&bd<=(24*24)?best:null
+  },[zones])
+  const selZone=zones.find(z=>z.key===zoneSel)||null
+  // a tap (not a pan): pick the zone there; the same zone again or no zone clears the pick
+  const tap=useRef(null)
+  const onZonePointerDown=e=>{tap.current=zoneView?{x:e.clientX,y:e.clientY,t:Date.now()}:null}
+  const onZonePointerUp=e=>{
+    const t0=tap.current;tap.current=null
+    if(!t0||!zoneView||Math.hypot(e.clientX-t0.x,e.clientY-t0.y)>8||Date.now()-t0.t>600)return
+    const w=getWorld(e.clientX,e.clientY,false), z=zoneAt(w.x,w.y)
+    onZoneSel(z&&z.key!==zoneSel?z.key:null)
+  }
   const[tool,setTool]=useState('select')
   const[openMenu,setOpenMenu]=useState(null)
   const[showSidebar,setShowSidebar]=useState(true)
@@ -1546,7 +1579,8 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   const[showAppl,setShowAppl]=useState(true)
   const[showFurn,setShowFurn]=useState(true)
   const[showSens,setShowSens]=useState(true)
-  const[showIAQ,setShowIAQ]=useState(true)
+  const[showIAQSetting,setShowIAQ]=useState(true)
+  const showIAQ=showIAQSetting&&view==='cursor'   // the heatmap belongs to the cursor view (v1.34.0)
   const[heatmapMode,setHeatmapMode]=useState('composite')
   const[showRel,setShowRel]=useState(false)
   const[iaqMet,setIaqMet]=useState('co2')
@@ -1661,10 +1695,11 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   const fitToContent=useCallback(()=>{
     const pts=[...(floor.walls||[]).flatMap(w=>[{x:w.x1,y:w.y1},{x:w.x2,y:w.y2}]),...(floor.appliances||[]).map(a=>({x:a.x+a.w/2,y:a.y+a.h/2})),...(floor.furniture||[]).map(f=>({x:f.x+f.w/2,y:f.y+f.h/2}))].map(p=>rotW(p.x,p.y))
     if(!pts.length){setZoom(1.5);setPan({x:200,y:80});return}
-    const minX=Math.min(...pts.map(p=>p.x))-80,maxX=Math.max(...pts.map(p=>p.x))+80
-    const minY=Math.min(...pts.map(p=>p.y))-80,maxY=Math.max(...pts.map(p=>p.y))+80
+    // a thin margin around the walls (v1.34.0: was 80 units and 12 %)
+    const minX=Math.min(...pts.map(p=>p.x))-16,maxX=Math.max(...pts.map(p=>p.x))+16
+    const minY=Math.min(...pts.map(p=>p.y))-16,maxY=Math.max(...pts.map(p=>p.y))+16
     const rect=svgRef.current?.getBoundingClientRect();if(!rect)return
-    const nz=Math.min(5,Math.max(0.2,Math.min(rect.width/(maxX-minX),rect.height/(maxY-minY))*0.88))
+    const nz=Math.min(5,Math.max(0.2,Math.min(rect.width/(maxX-minX),rect.height/(maxY-minY))*0.97))
     setZoom(nz);setPan({x:rect.width/2-(minX+maxX)/2*nz,y:rect.height/2-(minY+maxY)/2*nz})
   },[floor,rotW])
 
@@ -1991,7 +2026,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   }
 
   function selectEl(el,e){
-    if(mode==='navigate'){setNavDetail(el);return}
+    if(mode==='navigate'){if(view!=='zone')setNavDetail(el);return}
     if(el.deviceId){setNavDetail(el)}
     if(e?.shiftKey)setSelectedIds(ids=>{const n=new Set(ids);n.has(el.id)?n.delete(el.id):n.add(el.id);return n})
     else setSelectedIds(new Set([el.id]))
@@ -2069,7 +2104,6 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
 
       <div style={{padding:'var(--sp-2) var(--sp-3)',borderBottom:'0.5px solid var(--border)',display:'flex',gap:4,alignItems:'center',flexWrap:'wrap',flexShrink:0,background:'var(--bg)'}}>
 
-        <button onClick={()=>setShowSidebar(s=>!s)} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-sm)',border:'0.5px solid var(--border)',background:showSidebar?'var(--bg3)':'var(--bg2)',color:'var(--text2)',cursor:'pointer'}}>☰</button>
 
         <button onClick={()=>setMode(m=>{const next=m==='edit'?'navigate':'edit';setEditorMode(next);return next})} className="hp-focus-visible"
           style={{padding:'var(--sp-2) var(--sp-3)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-sm)',cursor:'pointer',border:'none',background:mode==='navigate'?'var(--info)':'var(--accent-vivid)',color:'#fff',fontWeight:700}}>
@@ -2110,7 +2144,25 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
           }}>▦ Analyser une zone</button>
         )}
 
-        <button onClick={()=>setShowLayers(l=>!l)} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:showLayers?'none':'0.5px solid var(--border)',background:showLayers?'color-mix(in srgb, var(--warn) 20%, transparent)':'transparent',color:showLayers?'var(--warn)':'var(--text3)'}}>Layers</button>
+        {/* the floor shown (v1.34.0: the floating Structure widget is gone; editing it is in the edit column) */}
+        {(()=>{const opts=db.buildings.flatMap(b=>b.apartments.flatMap(a=>a.floors.map(f=>({b,a,f}))))
+          const many=db.buildings.length>1||db.buildings.some(b=>b.apartments.length>1)
+          return opts.length>1&&<select value={`${sel.bId}|${sel.aId}|${sel.fId}`} onChange={e=>{const[bId,aId,fId]=e.target.value.split('|');setSel({bId,aId,fId});onZoneSel(null)}} aria-label="Floor"
+            style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)'}}>
+            {opts.map(({b,a,f})=><option key={f.id} value={`${b.id}|${a.id}|${f.id}`}>{many?`${b.name} · ${a.name} · `:''}{f.name}</option>)}
+          </select>})()}
+        {mode==='navigate'&&<div role="group" aria-label="View" style={{display:'flex',border:'0.5px solid var(--border)',borderRadius:'var(--r-sm)',overflow:'hidden'}}>
+          {[['zone','▦ Zones'],['cursor','⌖ Cursor']].map(([v,l])=>(
+            <button key={v} onClick={()=>{setView(v);if(v!=='zone')onZoneSel(null)}} aria-pressed={view===v} className="hp-focus-visible"
+              style={{padding:'var(--sp-1) var(--sp-2)',fontSize:'var(--fs-xs)',fontWeight:600,border:'none',cursor:'pointer',background:view===v?'var(--accent-soft)':'transparent',color:view===v?'var(--accent-vivid)':'var(--text3)'}}>{l}</button>
+          ))}
+        </div>}
+        {/* the picked zone's colour, changed here and kept in the plan (floor.zoneColors) */}
+        {zoneView&&selZone&&<label style={{display:'flex',alignItems:'center',gap:4,fontSize:'var(--fs-xs)',color:'var(--text2)'}}>
+          Zone {selZone.i+1}
+          <input type="color" value={selZone.color} onChange={e=>{const c=e.target.value;updateFloor(f=>({...f,zoneColors:{...(f.zoneColors||{}),[selZone.i]:c}}))}}
+            aria-label={`Colour of zone ${selZone.i+1}`} style={{width:26,height:20,padding:0,border:'0.5px solid var(--border)',borderRadius:4,background:'transparent',cursor:'pointer'}}/>
+        </label>}
 
         <div style={{display:'flex',gap:4,alignItems:'center',marginLeft:'auto'}}>
           <button onClick={undo} disabled={!canUndoNow} title="Annuler (Ctrl+Z)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canUndoNow?'var(--text2)':'var(--text3)',cursor:canUndoNow?'pointer':'default',opacity:canUndoNow?1:.45}}>↶</button>
@@ -2120,7 +2172,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
           <button onClick={()=>setZoom(z=>Math.max(0.1,z-0.25))} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-md)'}}>−</button>
           <span style={{fontSize:'var(--fs-xs)',fontFamily:'var(--mono)',color:'var(--text3)',minWidth:42,textAlign:'center'}}>{Math.round(zoom*100)}%</span>
           <button onClick={()=>setZoom(z=>Math.min(7,z+0.25))} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-md)'}}>+</button>
-          <button onClick={()=>setShowEdSet(s=>!s)} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:showEdSet?'var(--bg3)':'transparent',color:'var(--text3)',cursor:'pointer'}}>⚙</button>
+          {mode==='edit'&&<button onClick={()=>setShowEdSet(s=>!s)} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:showEdSet?'var(--bg3)':'transparent',color:'var(--text3)',cursor:'pointer'}}>⚙</button>}
         </div>
 
         <div style={{display:'flex',alignItems:'center',gap:4}}>
@@ -2140,11 +2192,9 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
 
       <div style={{flex:1,display:'flex',overflow:'hidden'}}>
 
-        <div ref={canvasWrapRef} style={{flex:1,position:'relative',overflow:'hidden'}}>
-
-          {showSidebar&&(
-            <Movable posKey="widget-structure" defaultPos={{x:16,y:16}} containerRef={canvasWrapRef} approxW={200} approxH={260}>
-              <RetractableWidget widgetKey="structure" title="Structure" width={200}>
+        {/* edit mode (v1.34.0): the structure (buildings, apartments, floors) and the editor settings in a column
+            docked on the left, no floating widget */}
+        {mode==='edit'&&<div style={{width:230,flexShrink:0,overflow:'auto',borderRight:'0.5px solid var(--border)',background:'var(--bg)'}}>
                 <HierarchySidebar db={db} save={save} sel={sel} setSel={setSel}/>
                 {mode==='edit'&&unplacedSensors.length>0&&(
                   <div style={{padding:'var(--sp-2) var(--sp-3)',borderTop:'0.5px solid var(--border)'}}>
@@ -2166,21 +2216,8 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
                     </div>
                   </div>
                 )}
-              </RetractableWidget>
-            </Movable>
-          )}
 
-          {showLayers&&(
-            <Movable posKey="widget-layers" defaultPos={{x:16,y:290}} containerRef={canvasWrapRef} approxW={200} approxH={220}>
-              <RetractableWidget widgetKey="layers" title="Layers" width={200} onCloseAll={()=>setShowLayers(false)}>
-                <LayersPanel showAppl={showAppl} setShowAppl={setShowAppl} showFurn={showFurn} setShowFurn={setShowFurn} showSens={showSens} setShowSens={setShowSens} showIAQ={showIAQ} setShowIAQ={setShowIAQ} showRel={showRel} setShowRel={setShowRel} iaqMet={iaqMet} setIaqMet={setIaqMet} heatmapMode={heatmapMode} setHeatmapMode={setHeatmapMode}/>
-              </RetractableWidget>
-            </Movable>
-          )}
-
-          {showEdSet&&(
-            <Movable posKey="widget-edsettings" defaultPos={{x:230,y:16}} containerRef={canvasWrapRef} approxW={200} approxH={280}>
-              <RetractableWidget widgetKey="edsettings" title="Editor Settings" width={200} onCloseAll={()=>setShowEdSet(false)}>
+          {showEdSet&&<div style={{borderTop:'0.5px solid var(--border)'}}>
                 <div style={{padding:'var(--sp-2) var(--sp-3)'}}>
                   <div style={{marginBottom:'var(--sp-2)'}}>
                     <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>Wall thickness (cm) — all walls</div>
@@ -2203,16 +2240,17 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
                     </div>
                   ))}
                 </div>
-              </RetractableWidget>
-            </Movable>
-          )}
+          </div>}
+        </div>}
+        <div ref={canvasWrapRef} style={{flex:1,position:'relative',overflow:'hidden'}}>
 
           <svg ref={svgRef} width="100%" height="100%"
             style={{display:'block',cursor:spaceDown.current||isPanning.current?'grabbing':mode==='navigate'?(drawingAnalysis!==null?'crosshair':'grab'):tool==='wall'?'crosshair':'default',background:'var(--bg)',touchAction:'none'}}
             onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp}
             onPointerMove={e=>{if(e.pointerType==='mouse')sampleMouseAt(e.clientX,e.clientY)}}
             onMouseLeave={()=>{setDragging(null);isPanning.current=false;setPlacingOp(null);setResizing(null);setWallEpDrag(null);setOpDrag(null);setHeatCursor(null);setHoverDetail(null);if(heatCursorRAF.current){cancelAnimationFrame(heatCursorRAF.current);heatCursorRAF.current=null}}}
-            onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+            onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
+            onPointerDown={onZonePointerDown} onPointerUp={onZonePointerUp}>
 
             {showGrid&&<>
               <defs>
@@ -2227,7 +2265,13 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
               <rect data-bg="1" width="100%" height="100%" fill="url(#fp-mg)"/>
             </>}
 
-            <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})${rot?` rotate(${rot})`:''}`}>
+            <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})${rot?` rotate(-${rot})`:''}`}>
+              {/* zone view (v1.34.0): every zone in its colour; a picked zone stands out, the others fade */}
+              {zoneView&&zones.map(z=>{
+                const h=z.step/2, on=!selZone||selZone.key===z.key
+                const d=z.list.map(c=>`M${c.x-h},${c.y-h}h${z.step}v${z.step}h${-z.step}z`).join('')
+                return <path key={z.key} d={d} fill={z.color} opacity={selZone?(on?0.42:0.06):0.22} style={{pointerEvents:'none'}}/>
+              })}
               <rect data-bg="1" x={-99999} y={-99999} width={199998} height={199998} fill="transparent"/>
 
               {showIAQ&&colorUrl&&<>
@@ -2277,120 +2321,22 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
             </g>
           </svg>
 
-          <Movable posKey="scalebar" defaultPos={{x:16,y:520}} containerRef={canvasWrapRef} approxW={Math.max(80,scaleBarPx+24)} approxH={40}>
-            <div style={{pointerEvents:'none',userSelect:'none'}}>
-              <div style={{background:'rgba(0,0,0,.7)',borderRadius:'var(--r-sm)',padding:'5px var(--sp-3)',display:'inline-block'}}>
-                <div style={{position:'relative',width:scaleBarPx,marginBottom:2}}>
-                  <div style={{position:'absolute',top:-14,left:'50%',transform:'translateX(-50%)',fontSize:'var(--fs-xs)',color:'white',fontFamily:'var(--mono)',whiteSpace:'nowrap'}}>{scaleLabel}</div>
-                  <div style={{height:1,background:'white',width:'100%',marginTop:16}}/>
-                  <div style={{position:'absolute',left:0,top:10,width:1,height:8,background:'white'}}/>
-                  <div style={{position:'absolute',right:0,top:10,width:1,height:8,background:'white'}}/>
-                </div>
-              </div>
-            </div>
-          </Movable>
-
-          {showIAQ&&(()=>{
-            if (heatmapMode==='composite') {
-              return (
-                <Movable posKey="legend" defaultPos={{x:900,y:16}} containerRef={canvasWrapRef} approxW={80} approxH={140}>
-                  <div className="hp-card hp-card--elevated" style={{padding:'var(--sp-2)',display:'flex',flexDirection:'column',gap:4,userSelect:'none'}}>
-                    <span style={{fontSize:9,color:'var(--text3)',fontWeight:700,marginBottom:2}}>CONFORT</span>
-                    {[['Bon','ok'],['Léger écart','warn'],['Dégradé','bad'],['Mauvais','danger']].map(([label,key])=>(
-                      <div key={key} style={{display:'flex',alignItems:'center',gap:6}}>
-                        <span style={{width:10,height:10,borderRadius:2,background:STATUS_HEX_COMPOSITE[key]}}/>
-                        <span style={{fontSize:9,color:'var(--text2)'}}>{label}</span>
-                      </div>
-                    ))}
-                  </div>
-                </Movable>
-              )
-            }
-            const[domMin,domMax]=METRIC_DOMAIN[iaqMet]||[0,100]
-            const unit={temperature:'°C',humidity:'%',co2:'ppm',lux:'lx',iaq:'',pressure:'hPa'}[iaqMet]||''
-            const thresholds=METRIC_THRESHOLDS[iaqMet]||[]
-            const pctOf=v=>Math.max(0,Math.min(1,(v-domMin)/(domMax-domMin)))*100
-            const activeCursor=staticCursor||heatCursor
-            const cursorColor=activeCursor?statusColorForValue(iaqMet,activeCursor.value):'var(--accent-vivid)'
-            return(
-              <Movable posKey="legend" defaultPos={{x:900,y:16}} containerRef={canvasWrapRef} approxW={64} approxH={220}>
-                <div className="hp-card hp-card--elevated" style={{padding:'var(--sp-2) var(--sp-2)',boxShadow:'var(--shadow-2)',display:'flex',flexDirection:'column',alignItems:'center',height:220,userSelect:'none'}}>
-                  <span style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',fontFamily:'var(--mono)',marginBottom:6}}>{domMax}{unit}</span>
-                  <div style={{position:'relative',flex:1,width:14}}>
-                    <div style={{position:'absolute',inset:0,borderRadius:'var(--r-sm)',overflow:'hidden',border:'0.5px solid var(--border-strong)',display:'flex',flexDirection:'column-reverse'}}>
-                      <div style={{flex:1,background:'var(--ok)'}}/>
-                      <div style={{flex:1,background:'var(--warn)'}}/>
-                      <div style={{flex:1,background:'var(--danger)'}}/>
-                    </div>
-                    {thresholds.map(v=>(
-                      <div key={v} style={{position:'absolute',left:-3,right:-3,bottom:`${pctOf(v)}%`,height:1,background:'rgba(0,0,0,.5)',boxShadow:'0 0 0 1px rgba(255,255,255,.4)'}}>
-                        <span style={{position:'absolute',left:20,top:-6,fontSize:9,color:'var(--text3)',fontFamily:'var(--mono)',whiteSpace:'nowrap'}}>{v}</span>
-                      </div>
-                    ))}
-                    {activeCursor&&activeCursor.value!=null&&(
-                      <div style={{position:'absolute',left:-5,right:-5,bottom:`${pctOf(activeCursor.value)}%`,height:2,background:cursorColor,boxShadow:'0 0 0 1px #fff'}}>
-                        <span style={{position:'absolute',right:20,top:-7,fontSize:10,color:cursorColor,fontFamily:'var(--mono)',fontWeight:700,whiteSpace:'nowrap',background:'var(--bg-elev)',padding:'1px 4px',borderRadius:'var(--r-sm)'}}>{activeCursor.value.toFixed(1)}{unit}</span>
-                      </div>
-                    )}
-                  </div>
-                  <span style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',fontFamily:'var(--mono)',marginTop:6}}>{domMin}{unit}</span>
-                  <span style={{fontSize:'var(--fs-2xs)',color:'var(--text2)',fontFamily:'var(--mono)',marginTop:8,writingMode:'vertical-rl',textOrientation:'mixed',letterSpacing:'.05em'}}>{iaqMet}</span>
-                </div>
-              </Movable>
-            )
-          })()}
-
-          {showIAQ&&heatCursor&&(()=>{
-            const rect=canvasWrapRef.current?.getBoundingClientRect()
-            if(!rect)return null
-            const unit={temperature:'°C',humidity:'%',co2:'ppm',lux:'lx',iaq:'',pressure:'hPa'}[iaqMet]||''
-            const c=statusColorForValue(iaqMet,heatCursor.value)
-            return(
-              <div style={{position:'absolute',left:heatCursor.screenX-rect.left,top:heatCursor.screenY-rect.top+20,transform:'translateX(-50%)',pointerEvents:'none',zIndex:60}}>
-                <div style={{background:'rgba(0,0,0,.85)',border:`0.5px solid ${c}`,borderRadius:'var(--r-sm)',padding:'2px var(--sp-2)',fontSize:11,fontFamily:'var(--mono)',fontWeight:700,color:c,whiteSpace:'nowrap'}}>
-                  {heatCursor.value.toFixed(1)}{unit}
-                </div>
-              </div>
-            )
-          })()}
-
-          {showIAQ&&staticCursor&&(()=>{
-            const r=rotW(staticCursor.x,staticCursor.y),sx=r.x*zoom+pan.x,sy=r.y*zoom+pan.y
-            const unit={temperature:'°C',humidity:'%',co2:'ppm',lux:'lx',iaq:'',pressure:'hPa'}[iaqMet]||''
-            const c=staticCursor.value!=null?statusColorForValue(iaqMet,staticCursor.value):'var(--text3)'
-            const timeLabel=isLiveScrub?'LIVE':fmtScrubTs(scrubTs,timelineRange)
-            return(
-              <div style={{position:'absolute',left:0,top:0,width:'100%',height:'100%',pointerEvents:'none'}}>
-                <svg width="100%" height="100%" style={{position:'absolute',inset:0}}>
-                  <circle cx={sx} cy={sy} r={7} fill="none" stroke="#fff" strokeWidth={2}/>
-                  <circle cx={sx} cy={sy} r={2} fill="#fff"/>
-                </svg>
-                {staticCursor.value!=null&&(
-                  <div style={{position:'absolute',left:sx+11,top:sy-9,background:'rgba(0,0,0,.85)',border:`0.5px solid ${c}`,borderRadius:'var(--r-sm)',padding:'2px var(--sp-2)',textAlign:'center'}}>
-                    <div style={{fontSize:11,fontFamily:'var(--mono)',fontWeight:700,color:c,whiteSpace:'nowrap'}}>{staticCursor.value.toFixed(1)}{unit}</div>
-                    <div style={{fontSize:9,fontFamily:'var(--mono)',color:'var(--text3)',whiteSpace:'nowrap',marginTop:1}}>{timeLabel}</div>
-                  </div>
-                )}
-              </div>
-            )
-          })()}
-
           {navDetail&&(
-              <Movable posKey="detailpanel" defaultPos={{x:820,y:40}} containerRef={canvasWrapRef} approxW={Math.min(700,320+(navDetail?.metrics?.length||0)*95)} approxH={320}>
+              <div style={{position:'absolute',top:12,right:12,zIndex:50,maxWidth:'calc(100% - 24px)'}}>
               <NavDetailPanel el={navDetail} activeContract={activeContract} onClose={()=>setNavDetail(null)} rangeKey={timelineRange}
                 cursorTs={isLiveScrub?null:scrubTs}
                 onScrub={scrubRAF}
               />
-            </Movable>
+            </div>
           )}
 
           {analysisRects.length>0&&(
-            <Movable posKey="analysispanel" defaultPos={{x:820,y:400}} containerRef={canvasWrapRef} approxW={340} approxH={280}>
+            <div style={{position:'absolute',bottom:12,right:12,zIndex:50,maxWidth:'calc(100% - 24px)'}}>
               <AnalysisPanel selectionRects={analysisRects} sensors={floor.sensors||[]} walls={floor.walls||[]}
                 weightedSample={weightedSample}
                 onClose={()=>{setAnalysisRects([]);setDrawingAnalysis(null)}}
                 onRemoveRect={id=>setAnalysisRects(prev=>prev.filter(r=>r.id!==id))}/>
-            </Movable>
+            </div>
           )}
 
           {!navDetail&&hoverDetail&&!(mode==='edit'&&selectedIds.has(hoverDetail.id))&&(()=>{
@@ -2417,24 +2363,10 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
             )
           })()}
 
-          <Movable posKey="compass" defaultPos={{x:16,y:16}} containerRef={canvasWrapRef} approxW={80} approxH={130}>
-            <CompassWidget deg={floor.orientationDeg||0} onChange={d=>updateFloor(f=>({...f,orientationDeg:d}))}
-              timeLabel={showIAQ?(isLiveScrub?'LIVE':fmtScrubTs(scrubTs,timelineRange)):null}
-              lat={currentBuilding?.gpsLat} lon={currentBuilding?.gpsLon} onSetGPS={updateBuildingGPS}/>
-          </Movable>
-
-          {showIAQ&&(
-            <Movable posKey="timeline" defaultPos={{x:24,y:60}} containerRef={canvasWrapRef} approxW={260} approxH={44}>
-              <TimelineScrubber rangeKey={timelineRange} setRangeKey={setTimelineRange}
-                scrubPct={scrubPct} setScrubPct={setScrubPct} scrubTs={scrubTs} loading={metricHist.loading}
-                sunTimesToday={currentBuilding?.gpsLat!=null?sunTimes(new Date(),currentBuilding.gpsLat,currentBuilding.gpsLon):null}/>
-            </Movable>
-          )}
-
           {mode==='edit'&&selectedIds.size===1&&tool==='select'&&primaryEl&&!primaryWall&&!primaryOp&&
-            <Movable posKey="dpad" defaultPos={{x:16,y:400}} containerRef={canvasWrapRef} approxW={112} approxH={112}>
+            <div style={{position:'absolute',bottom:12,left:12,zIndex:50}}>
               <DPad onNudge={nudgeElement}/>
-            </Movable>}
+            </div>}
 
           {selectedIds.size>1&&(
             <div className="hp-card hp-card--elevated" style={{position:'absolute',bottom:16,right:16,boxShadow:'var(--shadow-3)',padding:'var(--sp-2) var(--sp-3)',display:'flex',gap:'var(--sp-2)',alignItems:'center',fontSize:'var(--fs-sm)',color:'var(--text2)'}}>
