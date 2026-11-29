@@ -211,21 +211,25 @@ function CursorLine({ x, y0, y1 }) {
   )
 }
 
-function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD, k = 1, labelY }) {
+// Axes of the day chart (v1.23.0): no grid. The y axis shows its bounds only (0 and the top); the x axis its
+// bounds (0:00, 24:00) and the times where the JMA weather changes (xMarks, minutes), the only divisions of the
+// day with sunrise and sunset (drawn on their own lines). A time too close to one already shown is left out.
+function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) {
   const pw = CW - pad.left - pad.right, ph = H - pad.top - pad.bottom
   const mx = m => pad.left + (m / DAY_MIN) * pw
-  const vy = v => pad.top + (1 - v / yMax) * ph
+  const fs = 7 * k, minGap = fs * 0.6 * 5 + 4      // width of "18:00" in monospace, and a little air
+  const marks = [0, DAY_MIN]
+  for (const m of [...new Set(xMarks)].filter(m => m > 0 && m < DAY_MIN).sort((a, b) => a - b))
+    if (marks.every(o => Math.abs(mx(o) - mx(m)) >= minGap)) marks.push(m)
   return (
     <g>
-      {ticks.map((v, i) => (
-        <g key={i}>
-          <line x1={pad.left} y1={vy(v)} x2={pad.left + pw} y2={vy(v)} stroke="var(--border)" strokeWidth=".5" />
-          <text x={pad.left - 4} y={vy(v) + 2.5 * k} textAnchor="end" fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
-        </g>
+      <line x1={pad.left} y1={pad.top + ph} x2={pad.left + pw} y2={pad.top + ph} stroke="var(--border)" strokeWidth=".5" />
+      {[0, yMax].map(v => (
+        <text key={v} x={pad.left - 4} y={pad.top + (1 - v / yMax) * ph + 2.5 * k} textAnchor="end" fontSize={fs} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
       ))}
-      <text x={3 + 4 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={7 * k} fill="var(--text3)" transform={`rotate(-90,${3 + 4 * k},${pad.top + ph / 2})`}>{unit}</text>
-      {[0, 6, 12, 18, 24].map(h => (
-        <text key={h} x={mx(h * 60)} y={labelY ?? H - pad.bottom + 18} textAnchor={h === 24 ? 'end' : h === 0 ? 'start' : 'middle'} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{h}:00</text>
+      <text x={3 + 4 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={fs} fill="var(--text3)" transform={`rotate(-90,${3 + 4 * k},${pad.top + ph / 2})`}>{unit}</text>
+      {marks.map(m => (
+        <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === DAY_MIN ? 'end' : m === 0 ? 'start' : 'middle'} fontSize={fs} fill="var(--text3)" fontFamily="monospace">{m === DAY_MIN ? '24:00' : fmtHM(m)}</text>
       ))}
     </g>
   )
@@ -258,12 +262,12 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // y axis in whole kWh: up to the prediction's range and the best similar day; with no prediction yet, up to the
   // top of the previous day's prediction range (v1.22.0; its total when that cannot be computed), so the scale
   // does not jump when the prediction arrives
-  const { max: yMax, ticks } = intScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (prevHi || lastDayKwh || 0), 1))
+  const { max: yMax } = intScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (prevHi || lastDayKwh || 0), 1))
   // Room above the points for their labels (v1.22.0): the time over today's point, the prediction over the last
   // one. The plot starts lower when a point is too close to the top, never the label under its point.
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
-  P.top += Math.round(Math.max(headroom(labelPx(1, k) / px, fracOf(todayPts.at(-1)?.v), ph0),
+  P.top += Math.round(Math.max(headroom((20 * k * 1.25 + 8) / px, fracOf(todayPts.at(-1)?.v), ph0),
     pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   const gestures = bind(...minuteBinding(P))
@@ -303,7 +307,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.08" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.08" />}
-        <TimeAxes H={H} yMax={yMax} ticks={ticks} unit="kWh" fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} />
+        <TimeAxes H={H} yMax={yMax} unit="kWh" fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} />
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
@@ -380,7 +384,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       </svg>
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
-        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
+        {/* the time now, larger than the figures (v1.23.0) */}
+        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true, size: 'var(--fs-lg)' }]} />}
         {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below-right" lines={[
           { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true },
           { text: isNum(liveW) ? `⚡ ${fmtW(liveW)} now` : '⚡ no live sample', fill: 'var(--text2)' },
@@ -420,7 +425,7 @@ function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
       fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
       {lines.map((l, i) => (
-        <div key={i} style={{ fontSize: i === 0 ? 'calc(var(--fs-sm) * var(--chart-k, 1))' : 'calc(var(--fs-xs) * var(--chart-k, 1))', fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>
+        <div key={i} style={{ fontSize: `calc(${l.size || (i === 0 ? 'var(--fs-sm)' : 'var(--fs-xs)')} * var(--chart-k, 1))`, fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>
           {l.parts ? l.parts.map((p, j) => <span key={j} style={{ color: p.fill || 'inherit', fontWeight: p.bold ? 700 : undefined }}>{p.text}</span>) : l.text}</div>
       ))}
     </div>
