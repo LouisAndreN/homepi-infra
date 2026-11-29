@@ -217,7 +217,8 @@ function CursorLine({ x, y0, y1 }) {
 function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) {
   const pw = CW - pad.left - pad.right, ph = H - pad.top - pad.bottom
   const mx = m => pad.left + (m / DAY_MIN) * pw
-  const fs = 7 * k, minGap = fs * 0.6 * 5 + 4      // width of "18:00" in monospace, and a little air
+  const fs = 7 * k, fx = 5.5 * k                    // y bounds; the times smaller (v1.24.0)
+  const minGap = fx * 0.6 * 5 + 4                   // width of "18:00" in monospace, and a little air
   const marks = [0, DAY_MIN]
   for (const m of [...new Set(xMarks)].filter(m => m > 0 && m < DAY_MIN).sort((a, b) => a - b))
     if (marks.every(o => Math.abs(mx(o) - mx(m)) >= minGap)) marks.push(m)
@@ -229,7 +230,7 @@ function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = 
       ))}
       <text x={3 + 4 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={fs} fill="var(--text3)" transform={`rotate(-90,${3 + 4 * k},${pad.top + ph / 2})`}>{unit}</text>
       {marks.map(m => (
-        <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === DAY_MIN ? 'end' : m === 0 ? 'start' : 'middle'} fontSize={fs} fill="var(--text3)" fontFamily="monospace">{m === DAY_MIN ? '24:00' : fmtHM(m)}</text>
+        <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === DAY_MIN ? 'end' : m === 0 ? 'start' : 'middle'} fontSize={fx} fill="var(--text3)" fontFamily="monospace">{m === DAY_MIN ? '24:00' : fmtHM(m)}</text>
       ))}
     </g>
   )
@@ -311,10 +312,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
-            {/* the icon in the middle of the line, its time just under it, on the line */}
-            <rect x={mx(m) - 16 * k} y={P.top + ph / 2 - 14 * k} width={32 * k} height={32 * k} rx="6" fill="var(--bg)" opacity="0.85" />
-            <text x={mx(m)} y={P.top + ph / 2 + 2 * k} textAnchor="middle" fontSize={13 * k}>{icon}<title>{`${label} ${fmtClock(t)}`}</title></text>
-            <text x={mx(m)} y={P.top + ph / 2 + 14 * k} textAnchor="middle" fontSize={8 * k} fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</text>
+            {/* at the top of the plot, small (v1.24.0): the icon, its time beside it */}
+            <rect x={mx(m) - 17 * k} y={P.top + 1} width={34 * k} height={10 * k} rx="3" fill="var(--bg)" opacity="0.85" />
+            <text x={mx(m)} y={P.top + 1 + 7.8 * k} textAnchor="middle"><tspan fontSize={8 * k}>{icon}</tspan><tspan dx={1.5} fontSize={5.5 * k} fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</tspan><title>{`${label} ${fmtClock(t)}`}</title></text>
           </g>
         ))}
         {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
