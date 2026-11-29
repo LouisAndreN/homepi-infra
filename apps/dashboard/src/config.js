@@ -83,7 +83,8 @@ export const ENERGY = {
     minW:          15,   // |mean| below this is noise: state "unknown"
     minNegFrac:    0.7,  // share of minutes below -minW to call it reversed
   },
-  historyDays:  7,    // reference days for the prediction and the daily bars
+  similarPoolDays: 28, // past days compared with today for the prediction (iot-hot keeps 30)
+  similarDays:  5,    // the nearest of them that make the prediction, its band and the reference curve
   minCoverage:  0.8,  // a day needs >= 80% of its 5-min windows to be used as reference
   staleAfterS:  120,  // live figures are hidden when the last sample is older than this
 }

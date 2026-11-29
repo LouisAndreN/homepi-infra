@@ -1,0 +1,104 @@
+// Prediction from similar days (v1.9.0). Pure functions, unit-tested with node (tests/similar.test.mjs).
+//
+// Today is compared with each past day that has enough data (coverage), on what shapes consumption:
+//   type      weekday or weekend
+//   routines  the declared routines that day (Jaccard distance of their ids)
+//   rain      hours of rain or snow in the day (today: observed so far + JMA forecast for the rest)
+//   sun       hours of sunshine (today: observed + forecast, approximated per forecast kind)
+//   temp      mean temperature over the hours observed today, against the same hours of that day
+//   soFar     energy used up to now, against the same time of that day
+// Each term is in 0..1; a term that cannot be computed for a pair (no weather yet) is left out and the
+// others are reweighted, so a day without weather is judged on the rest, not discarded.
+// The prediction is today so far + the median of what the k nearest days still used after now; the band
+// is their min..max; the reference curve is the one of them that used the least (what was achieved
+// under similar conditions).
+
+export const WEIGHTS = { type: 1, routines: 1, rain: 1, sun: 0.7, temp: 1, soFar: 1.5 }
+const FC_SUN = { clear: 0.8, partly: 0.4, cloudy: 0.05 }     // sunshine per daylight hour for a forecast kind
+const WET = new Set(['drizzle', 'rain', 'snow', 'sleet', 'thunder'])
+const H = 3600e3
+
+const isNum = v => v != null && Number.isFinite(v)
+const clamp01 = v => Math.max(0, Math.min(1, v))
+
+// Features of one day. hours: observed weather hours {t, kind, sun, temp}; slots: forecast {t, kind} (3 h);
+// routineIds: ids of the routines occurring that day; daylight(t) -> minutes of daylight in [t, t+1h).
+// nowMs: today's "now" (observed before, forecast after); for a past day pass Infinity.
+export function dayFeatures({ dayMs, weekend, routineIds, hours, slots = [], nowMs = Infinity, tempUptoMs, daylight }) {
+  const end = dayMs + 24 * H
+  const obs = hours.filter(h => h.t >= dayMs && h.t < end && h.t < nowMs)
+  let rain = 0, sun = 0, sunKnown = false, rainKnown = obs.length > 0
+  for (const h of obs) {
+    if (h.kind && WET.has(h.kind)) rain++
+    if (isNum(h.sun)) { sun += h.sun; sunKnown = true }
+  }
+  // The hours still to come today, from the forecast
+  if (nowMs < end) {
+    for (let t = Math.max(dayMs, Math.ceil(nowMs / H) * H); t < end; t += H) {
+      const s = slots.find(x => x.t <= t && t < x.t + 3 * H)
+      if (!s) continue
+      rainKnown = true
+      if (WET.has(s.kind)) rain++
+      const dl = daylight ? daylight(t) / 60 : 0
+      if (FC_SUN[s.kind] != null && dl > 0) { sun += FC_SUN[s.kind] * dl; sunKnown = true }
+    }
+  }
+  const temps = obs.filter(h => isNum(h.temp) && h.t < (tempUptoMs ?? end))
+  return {
+    weekend: !!weekend,
+    routines: new Set(routineIds || []),
+    rain: rainKnown ? rain : null,
+    sun: sunKnown ? sun : null,
+    tempHours: new Map(temps.map(h => [(h.t - dayMs) / H, h.temp])),   // hour of day -> temperature
+  }
+}
+
+function jaccard(a, b) {
+  if (!a.size && !b.size) return 0
+  let inter = 0
+  for (const x of a) if (b.has(x)) inter++
+  return 1 - inter / (a.size + b.size - inter)
+}
+
+// Distance in 0..1 and the terms that were used (for the explanation)
+export function distance(today, day, soFarToday, soFarDay, w = WEIGHTS) {
+  const terms = {}
+  terms.type = today.weekend === day.weekend ? 0 : 1
+  terms.routines = jaccard(today.routines, day.routines)
+  if (isNum(today.rain) && isNum(day.rain)) terms.rain = clamp01(Math.abs(today.rain - day.rain) / 4)
+  if (isNum(today.sun) && isNum(day.sun)) terms.sun = clamp01(Math.abs(today.sun - day.sun) / 4)
+  const common = [...today.tempHours.keys()].filter(h => day.tempHours.has(h))
+  if (common.length >= 3) {
+    const d = common.reduce((s, h) => s + today.tempHours.get(h) - day.tempHours.get(h), 0) / common.length
+    terms.temp = clamp01(Math.abs(d) / 5)
+  }
+  if (isNum(soFarToday) && isNum(soFarDay)) terms.soFar = clamp01(Math.abs(soFarToday - soFarDay) / Math.max(0.5, soFarToday, soFarDay))
+  let s = 0, ws = 0
+  for (const [k, v] of Object.entries(terms)) { s += (w[k] ?? 0) * v; ws += w[k] ?? 0 }
+  return { d: ws ? s / ws : 1, terms }
+}
+
+// candidates: [{day, f, soFar}] -> the k nearest, sorted by distance
+export function nearest(today, soFarToday, candidates, k = 5) {
+  return candidates
+    .map(c => ({ ...c, ...distance(today, c.f, soFarToday, c.soFar) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, k)
+}
+
+const median = a => { const s = [...a].sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2 }
+
+// Prediction curve from the similar days. cumAt(day, minute) -> kWh of that day before minute.
+export function similarPrediction(similar, todayKwh, nowMin, cumAt, dayMin = 1440, step = 5) {
+  if (!similar.length || !isNum(todayKwh)) return null
+  const inc = (d, m) => cumAt(d, m) - cumAt(d, nowMin)
+  const curve = [{ m: nowMin, mid: todayKwh, lo: todayKwh, hi: todayKwh }]
+  for (let m = Math.ceil(nowMin / step) * step; m <= dayMin; m += step) {
+    if (m <= nowMin) continue
+    const v = similar.map(s => inc(s.day, m))
+    curve.push({ m, mid: todayKwh + median(v), lo: todayKwh + Math.min(...v), hi: todayKwh + Math.max(...v) })
+  }
+  const rem = similar.map(s => inc(s.day, dayMin))
+  const best = similar.reduce((b, s) => (!b || s.day.total < b.day.total) ? s : b, null)
+  return { total: todayKwh + median(rem), lo: todayKwh + Math.min(...rem), hi: todayKwh + Math.max(...rem), n: similar.length, curve, best: best.day }
+}

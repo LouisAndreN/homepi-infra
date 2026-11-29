@@ -15,8 +15,9 @@ import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
 import { dayCost } from '../energy/tariff.js'
 import { expandRoutines } from '../energy/routines.js'
-import { weatherRuns, hourAt, iconOf, WEATHER_KINDS, forecastRuns, slotAt } from '../energy/weather.js'
-import { buildWeek, mondayOf } from '../energy/week.js'
+import { dayCells, cellRuns, cellIcon, cellLabel, iconOf, WEATHER_KINDS } from '../energy/weather.js'
+import { dayFeatures, nearest, similarPrediction } from '../energy/similar.js'
+import { buildWeek, mondayOf, WEEKDAYS } from '../energy/week.js'
 
 // Sub-tabs of Energy, in swipe order (App.jsx swipes through them before moving to the next tab)
 export const ENERGY_SUB_TABS = [
@@ -216,7 +217,7 @@ const KPAD = { top: 30, right: 14, bottom: 42, left: 50 }
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, forecast, sun, routines, H = 236 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, H = 236 }) {
   const [hm, hover] = useMinuteHover()
   const P = KPAD
   const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
@@ -226,15 +227,13 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, fo
     const end = Math.min(DAY_MIN, Math.floor(nowMin) + 1)
     return Array.from({ length: end + 1 }, (_, m) => ({ m, v: todayDay.cum[m] }))
   }, [todayDay, nowMin])
-  const yPts = useMemo(() => yesterday ? yesterday.cum.map((v, i) => ({ m: i * yesterday.step, v })) : [], [yesterday])
-  const runs = useMemo(() => weatherRuns(weather || [], dayMs, dayMs + DAY_MIN * 60000), [weather, dayMs])
-  // Forecast for the hours to come (JMA 3-hour slots), dashed like the energy prediction; the observed
-  // weather replaces it as the hours pass
-  const fRuns = useMemo(() => forecastRuns(forecast || [], dayMs, dayMs + DAY_MIN * 60000, dayMs + nowMin * 60000),
-    [forecast, dayMs, Math.floor(nowMin / 5)]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Reference: the similar day that used the least (what was achieved under similar conditions)
+  const best = pred?.best || null
+  const yPts = useMemo(() => best ? best.cum.map((v, i) => ({ m: i * best.step, v })) : [], [best])
+  const bestLabel = best ? `Best similar day (${best.key.slice(5).replace('-', '/')})` : null
   const toM = t => (t - dayMs) / 60000
 
-  const { max: yMax, ticks } = niceScale(Math.max(yesterday?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, 0.5))
+  const { max: yMax, ticks } = niceScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, 0.5))
   const mx = m => P.left + (Math.max(0, Math.min(DAY_MIN, m)) / DAY_MIN) * pw
   const vy = v => P.top + (1 - v / yMax) * ph
 
@@ -245,26 +244,26 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, fo
   const curKwh = todayPts.at(-1)?.v
   const rise = sun?.sunrise != null ? toM(sun.sunrise) : null, set = sun?.sunset != null ? toM(sun.sunset) : null
   const laneY = H - 16
-  // Forecast icon by day or night (a clear night forecast is a moon), from the computed sunrise and sunset
-  const dayAt = m => rise == null || set == null || (m >= rise && m < set)
-
-  const hw = hm == null || hm > nowMin ? null : hourAt(weather || [], dayMs + hm * 60000)
-  const hf = hm == null || hm <= nowMin ? null : slotAt(forecast || [], dayMs + hm * 60000)
+  // Weather of the whole day, an icon for every hour: observed, else the JMA forecast (dashed), else a
+  // moon for a night hour (sky not observed) or a question mark (no data). Day or night from the sun.
+  const isNight = t => { const m = toM(t); return rise != null && set != null ? (m < rise || m >= set) : (m < 360 || m >= 1080) }
+  const cells = useMemo(() => dayCells(weather || [], forecast || [], dayMs, isNight), [weather, forecast, dayMs, rise, set]) // eslint-disable-line react-hooks/exhaustive-deps
+  const runs = useMemo(() => cellRuns(cells), [cells])
+  const hc = hm == null ? null : cells[Math.min(23, Math.floor(hm / 60))]
   const activeRoutines = hm == null ? [] : (routines || []).filter(r => r.instant ? Math.abs(toM(r.start) - hm) <= 10 : toM(r.start) <= hm && hm <= toM(r.end))
   const rows = hm == null ? null : [
     hm <= nowMin && todayDay && { label: 'Today', value: fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
     hm > nowMin && pred && { label: 'Prediction', value: fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
-    yesterday && { label: 'Yesterday', value: fmtKwh(cumAt(yesterday, hm)), stroke: 'var(--text3)', dash: '4 3' },
-    hw && { label: hw.kind ? `${iconOf(hw.kind, hw.isDay !== false)} ${WEATHER_KINDS[hw.kind].label}` : 'Dry (night: cloud cover not observed)',
-      value: [isNum(hw.temp) && `${hw.temp.toFixed(1)} °C`, hw.precip > 0 && `${hw.precip.toFixed(1)} mm`].filter(Boolean).join(' · '), stroke: 'transparent' },
-    hf && { label: `${iconOf(hf.kind, dayAt(hm))} ${WEATHER_KINDS[hf.kind].label} (forecast)`, value: hf.pop != null ? `rain ${hf.pop}%` : '', stroke: 'transparent' },
+    best && { label: bestLabel, value: fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
+    hc && { label: `${cellIcon(hc)} ${cellLabel(hc)}`, stroke: 'transparent',
+      value: [hc.hour && isNum(hc.hour.temp) && `${hc.hour.temp.toFixed(1)} °C`, hc.hour?.precip > 0 && `${hc.hour.precip.toFixed(1)} mm`, hc.slot?.pop != null && `rain ${hc.slot.pop}%`].filter(Boolean).join(' · ') },
     ...activeRoutines.map(r => ({ label: `${r.detail} (routine)`, value: r.instant ? fmtClock(r.start) : `${fmtClock(r.start)}–${fmtClock(r.end)}`, stroke: ROUTINE })),
   ].filter(Boolean)
 
   return (
     <div data-no-swipe style={{ position: 'relative' }}>
       <svg width="100%" viewBox={`0 0 ${CW} ${H}`} style={{ display: 'block', touchAction: 'pan-y' }} {...hover}
-        role="img" aria-label={`Cumulative energy today ${fmtKwh(curKwh)}${yesterday ? `, yesterday ${fmtKwh(yesterday.total)}` : ''}`}>
+        role="img" aria-label={`Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.08" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.08" />}
@@ -277,25 +276,18 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, fo
               {a === '↑' ? 'sunrise' : 'sunset'} {fmtClock(a === '↑' ? sun.sunrise : sun.sunset)}</text>
           </g>
         ))}
-        {/* Weather strip: one icon per run of the same weather (skipped where a run is too narrow) */}
+        {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
+            night or unknown runs dimmed. */}
         <line x1={P.left} y1={P.top - 4} x2={P.left + pw} y2={P.top - 4} stroke="var(--border)" strokeWidth=".5" />
         {runs.map((r, i) => {
-          const x0 = mx(r.m0), x1 = mx(r.m1)
+          const x0 = mx(r.m0), x1 = mx(r.m1), c = r.cells[0]
+          const label = `${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}${r.src === 'fc' ? ` · rain ${[...new Set(r.cells.map(x => x.slot?.pop ?? '–'))].join('/')}% (JMA)` : ''}`
           return (
             <g key={i}>
-              {i > 0 && <line x1={x0} y1={P.top - 22} x2={x0} y2={P.top - 6} stroke="var(--border)" strokeWidth=".5" />}
-              {x1 - x0 >= 14 && <text x={(x0 + x1) / 2} y={P.top - 10} textAnchor="middle" fontSize="12">{iconOf(r.kind, r.isDay)}
-                <title>{`${WEATHER_KINDS[r.kind].label} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`}</title></text>}
-            </g>
-          )
-        })}
-        {fRuns.map((r, i) => {
-          const x0 = mx(r.m0), x1 = mx(r.m1)
-          return (
-            <g key={`f${i}`} opacity="0.85">
-              <rect x={x0 + 1} y={P.top - 25} width={Math.max(0, x1 - x0 - 2)} height={20} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />
-              {x1 - x0 >= 16 && <text x={(x0 + x1) / 2} y={P.top - 10} textAnchor="middle" fontSize="12">{iconOf(r.kind, dayAt((r.m0 + r.m1) / 2))}
-                <title>{`Forecast ${WEATHER_KINDS[r.kind].label} ${fmtHM(r.m0)}–${fmtHM(r.m1)}${r.slots.some(s => s.pop != null) ? ` · rain ${r.slots.map(s => s.pop ?? '–').join('/')}%` : ''} (JMA)`}</title></text>}
+              {i > 0 && <line x1={x0} y1={P.top - 24} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
+              {r.src === 'fc' && <rect x={x0 + 1} y={P.top - 25} width={Math.max(0, x1 - x0 - 2)} height={20} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />}
+              {x1 - x0 >= 14 && <text x={(x0 + x1) / 2} y={P.top - 10} textAnchor="middle" fontSize="12" opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>
+                {cellIcon(c)}<title>{label}</title></text>}
             </g>
           )
         })}
@@ -324,7 +316,6 @@ function CumulativeChart({ todayDay, nowMin, yesterday, pred, dayMs, weather, fo
         {yPts.length > 1 && <polyline points={yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--text3)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.7" />}
         {todayPts.length > 1 && <polyline points={todayPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
         {predLine && <polyline points={predLine} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="6 4" opacity="0.8" />}
-        <line x1={mx(nowMin)} y1={P.top} x2={mx(nowMin)} y2={P.top + ph} stroke="var(--text3)" strokeWidth="0.7" strokeDasharray="3 3" opacity="0.6" />
         {isNum(curKwh) && <circle cx={mx(nowMin)} cy={vy(curKwh)} r="4" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />}
         {pred && <circle cx={mx(DAY_MIN)} cy={vy(pred.total)} r="4" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />}
         {hm != null && <line x1={mx(hm)} y1={P.top} x2={mx(hm)} y2={P.top + ph} stroke="var(--text2)" strokeWidth="0.8" />}
@@ -617,8 +608,9 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   const todayMs = today.getTime()
   const todayKey = dayKeyOf(today)
   const nowMin = Math.min(DAY_MIN, (now - todayMs) / 60000)
-  // History: the prediction reference days, the month so far (tier of today's cost) and last week from Monday
-  const histStartMs = Math.min(addDays(today, -ENERGY.historyDays).getTime(),
+  // History: the pool of days for the similar-day prediction, the month so far (tier of today's cost) and
+  // last week from Monday
+  const histStartMs = Math.min(addDays(today, -ENERGY.similarPoolDays).getTime(),
     new Date(today.getFullYear(), today.getMonth(), 1).getTime(), addDays(mondayOf(now), -7).getTime())
 
   // ── Queries (all through nginx, read-only token on iot-hot)
@@ -666,29 +658,30 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   // ── History (5 min windows): yesterday, reference days, month to date
   const histDays = useMemo(() => buildDays(sumLegs(hist.data, legs), 5), [hist.data, legs])
   const yesterday = histDays.get(dayKeyOf(addDays(today, -1))) || null
-  const refDays = useMemo(() => {
-    const out = []
-    for (let i = 1; i <= ENERGY.historyDays; i++) {
+  // Prediction from the most similar past days (energy/similar.js): weekday or weekend, declared routines,
+  // rain, sunshine and temperature (observed; the JMA forecast for the rest of today) and the energy used
+  // so far. Today so far + the median of what those days still used; band = their min..max; reference
+  // curve = the one of them that used the least.
+  const weather = useWeather(ENERGY.similarPoolDays + 1)
+  const forecast = useForecast(todayMs)
+  const daylightOf = key => { const s = weather.sun.get(key); return t => s ? Math.max(0, Math.min(t + 3600e3, s.sunset) - Math.max(t, s.sunrise)) / 60000 : 0 }
+  const routineIdsOn = dayMs => [...new Set(expandRoutines(routines, dayMs, dayMs + DAY_MIN * 60000 - 1)
+    .filter(o => o.start >= dayMs && o.start < dayMs + DAY_MIN * 60000).map(o => o.id.split('@')[0]))]
+  const nowBucket = Math.floor(nowMin / 5)
+  const similar = useMemo(() => {
+    const isWeekend = ms => [0, 6].includes(new Date(ms).getDay())
+    const todayF = dayFeatures({ dayMs: todayMs, weekend: isWeekend(todayMs), routineIds: routineIdsOn(todayMs), hours: weather.hours,
+      slots: forecast.slots, nowMs: now, tempUptoMs: now, daylight: daylightOf(todayKey) })
+    const cands = []
+    for (let i = 1; i <= ENERGY.similarPoolDays; i++) {
       const d = histDays.get(dayKeyOf(addDays(today, -i)))
-      if (d && d.coverage >= ENERGY.minCoverage) out.push(d)
+      if (!d || d.coverage < ENERGY.minCoverage) continue
+      cands.push({ day: d, soFar: cumAt(d, nowMin), f: dayFeatures({ dayMs: d.midnight, weekend: isWeekend(d.midnight), routineIds: routineIdsOn(d.midnight),
+        hours: weather.hours, tempUptoMs: d.midnight + nowMin * 60000 }) })
     }
-    return out
-  }, [histDays, todayKey]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Prediction: today so far + median of what the reference days still used
-  // after this time of day. The range is the min..max of those days.
-  const pred = useMemo(() => {
-    if (!refDays.length || !isNum(todayKwh)) return null
-    const inc = (d, m) => cumAt(d, m) - cumAt(d, nowMin)
-    const rem = refDays.map(d => inc(d, DAY_MIN))
-    const curve = [{ m: nowMin, mid: todayKwh, lo: todayKwh, hi: todayKwh }]
-    for (let m = Math.ceil(nowMin / 5) * 5; m <= DAY_MIN; m += 5) {
-      if (m <= nowMin) continue
-      const v = refDays.map(d => inc(d, m))
-      curve.push({ m, mid: todayKwh + median(v), lo: todayKwh + Math.min(...v), hi: todayKwh + Math.max(...v) })
-    }
-    return { total: todayKwh + median(rem), lo: todayKwh + Math.min(...rem), hi: todayKwh + Math.max(...rem), n: refDays.length, curve }
-  }, [refDays, nowMin, todayKwh])
+    return nearest(todayF, todayKwh, cands, ENERGY.similarDays)
+  }, [histDays, weather.hours, forecast.slots, routines, todayKey, nowBucket, todayKwh]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pred = useMemo(() => similarPrediction(similar, todayKwh, nowMin, cumAt), [similar, nowMin, todayKwh])
 
   // Month to date before a given day (tiers are monthly). partial = the month
   // starts before the oldest day still in iot-hot (720 h retention).
@@ -704,10 +697,12 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract)
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
 
-  const verdict = !pred || !yesterday || !(yesterday.total > 0) ? null
-    : pred.total < yesterday.total * 0.95 ? { kind: 'below', icon: '✓', color: 'var(--ok)', text: `${((1 - pred.total / yesterday.total) * 100).toFixed(0)}% below yesterday` }
-    : pred.total > yesterday.total * 1.05 ? { kind: 'above', icon: '⚠', color: 'var(--danger)', text: `${((pred.total / yesterday.total - 1) * 100).toFixed(0)}% above yesterday` }
-    : { kind: 'similar', icon: '→', color: 'var(--text2)', text: 'In line with yesterday' }
+  // Verdict against the best similar day: how far today is from what was achieved in similar conditions
+  const bestDay = pred?.best || null
+  const bestDate = bestDay ? bestDay.key.slice(5).replace('-', '/') : ''
+  const verdict = !pred || !bestDay || !(bestDay.total > 0) ? null
+    : pred.total <= bestDay.total * 1.05 ? { kind: 'below', icon: '✓', color: 'var(--ok)', text: `On par with your best similar day (${bestDate}, ${fmtKwh(bestDay.total, 1)})` }
+    : { kind: 'above', icon: '⚠', color: 'var(--warn)', text: `Projected ${((pred.total / bestDay.total - 1) * 100).toFixed(0)}% above your best similar day (${bestDate}, ${fmtKwh(bestDay.total, 1)})` }
 
   // Week: this week (Monday first) against last week, from the 5-min history and today's 1-min windows
   const week = useMemo(() => buildWeek(now,
@@ -718,8 +713,6 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
   const weekDelta = week.prevDays && week.lastAtPoint > 0 ? week.thisSoFar / week.lastAtPoint - 1 : null
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
-  const weather = useWeather(15)
-  const forecast = useForecast(todayMs)
   const routinesToday = useMemo(() => expandRoutines(routines, todayMs, todayMs + DAY_MIN * 60000 - 1), [routines, todayMs])
 
 
@@ -795,15 +788,15 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
               <Kpi icon="⚡" label="Current load" value={fmtW(liveW)} sub={stale ? 'no recent sample' : `30 s mean · ${legSub}`} />
               <Kpi icon="📊" label="Today so far" value={fmtKwh(todayKwh)} sub={`${fmtYen(costToday)} · coverage ${fmtPct(todayCoverage)}`} />
               <Kpi icon="🎯" label="Day prediction" value={pred ? fmtKwh(pred.total) : '—'}
-                sub={pred ? `${fmtKwh(pred.lo, 1)}–${fmtKwh(pred.hi, 1)} · ${fmtYen(costPred)}` : (hist.loading ? 'loading history…' : 'not enough history yet')} />
+                sub={pred ? `${fmtKwh(pred.lo, 1)}–${fmtKwh(pred.hi, 1)} · ${fmtYen(costPred)} · ${pred.n} similar day${pred.n > 1 ? 's' : ''}` : (hist.loading ? 'loading history…' : 'not enough history yet')} />
             </div>
 
             {verdict && (
               <div style={{ padding: 'var(--sp-2) var(--sp-3)', borderRadius: 'var(--r-sm)', background: 'var(--bg2)', border: '0.5px solid var(--border)', display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', fontSize: 'var(--fs-sm)', flexWrap: 'wrap' }}>
                 <span aria-hidden="true" style={{ color: verdict.color, fontSize: 16 }}>{verdict.icon}</span>
-                <span style={{ fontWeight: 700, color: 'var(--text)' }}>Projected {verdict.text}</span>
+                <span style={{ fontWeight: 700, color: 'var(--text)' }}>{verdict.text}</span>
                 <span style={{ color: 'var(--text3)', marginLeft: 'auto', fontSize: 'var(--fs-xs)' }}>
-                  median of the last {pred.n} day{pred.n > 1 ? 's' : ''} with ≥{Math.round(ENERGY.minCoverage * 100)}% data
+                  prediction from the {pred.n} most similar day{pred.n > 1 ? 's' : ''} (weather, routines, weekday, energy so far)
                 </span>
               </div>
             )}
@@ -812,23 +805,32 @@ export function EnergyTab({ sub = 0, onSub = () => {} }) {
           <Section title="Cumulative energy today" right={
             <Legend items={[
               { label: 'Today', stroke: 'var(--accent)' },
-              { label: 'Yesterday', stroke: 'var(--text3)', dash: '5 4' },
+              { label: 'Best similar day', stroke: 'var(--text3)', dash: '5 4' },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
-              { label: 'Range of past days', band: true },
+              { label: 'Range of similar days', band: true },
               { label: 'Forecast (JMA)', swatch: <span style={{ width: 16, height: 8, border: '1px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
             ]} />}>
-            <CumulativeChart todayDay={todayDay} nowMin={nowMin} yesterday={yesterday} pred={pred}
+            <CumulativeChart todayDay={todayDay} nowMin={nowMin} pred={pred}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />
             <div style={{ display: 'flex', gap: 'var(--sp-3)', alignItems: 'center', flexWrap: 'wrap', marginTop: 'var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
               <span>{weather.error ? `⚠ weather unavailable (${weather.error})` : weather.hours.length
-                ? `Weather observed by JMA AMeDAS (出典: 気象庁), stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km · night: rain or snow only (cloud cover not observed)${forecast.slots.length ? ' · hours to come: JMA forecast for your area' : ' · forecast: set your home in Settings'}`
+                ? `Weather: observed (JMA AMeDAS, 出典: 気象庁, stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km), else forecast (dashed${forecast.slots.length ? '' : ': set your home in Settings'}), 🌙 night sky not observed, ❔ no data`
                 : 'No weather data yet (collector added in v1.6.1)'}</span>
               <button onClick={() => setEditRoutines(true)} className="hp-focus-visible" style={{ marginLeft: 'auto', padding: '2px 8px', borderRadius: 'var(--r-sm)',
                 fontSize: 'var(--fs-2xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
                 Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}</button>
             </div>
+            {similar.length > 0 && (
+              <div style={{ marginTop: 2, fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
+                Similar days: {similar.map(x => {
+                  const d = new Date(x.day.midnight)
+                  return `${WEEKDAYS[(d.getDay() + 6) % 7]} ${x.day.key.slice(5).replace('-', '/')} ${fmtKwh(x.day.total, 1)}`
+                }).join(' · ')}
+                {' '}(closest first; weather counts only on days that have it)
+              </div>
+            )}
           </Section>
 
           <Section title="This week · daily energy" right={

@@ -138,3 +138,40 @@ export function forecastRuns(slots, fromMs, toMs, cutMs) {
 }
 
 export const slotAt = (slots, t) => slots.find(s => s.t <= t && t < s.t + 3 * 3600e3) || null
+
+// ── Whole-day strip (v1.9.0): every hour gets an icon ─────────────────────────────────────────────
+// Priority: observed weather; else the JMA forecast for that hour (past or to come, dashed); else, for a
+// night hour, a moon meaning "night: sky not observed" (dry night or no data); else "unknown".
+export const NIGHT_UNKNOWN = { icon: '🌙', label: 'Night (sky not observed)' }
+export const UNKNOWN = { icon: '❔', label: 'No data' }
+
+export function dayCells(hours, slots, dayMs, isNight) {
+  const cells = []
+  for (let i = 0; i < 24; i++) {
+    const t = dayMs + i * 3600e3
+    const h = hours.find(x => x.t === t)
+    const night = isNight(t + 1800e3)
+    if (h?.kind) cells.push({ i, src: 'obs', kind: h.kind, isDay: h.isDay !== false && !night, hour: h })
+    else {
+      const s = slotAt(slots || [], t)
+      if (s) cells.push({ i, src: 'fc', kind: s.kind, isDay: !night, slot: s, hour: h || null })
+      else cells.push({ i, src: night ? 'night' : 'unknown', kind: null, isDay: !night, hour: h || null })
+    }
+  }
+  return cells
+}
+
+// Consecutive cells with the same source, kind and day/night -> runs, in minutes from midnight
+export function cellRuns(cells) {
+  const runs = []
+  for (const c of cells) {
+    const last = runs.at(-1)
+    if (last && last.src === c.src && last.kind === c.kind && last.isDay === c.isDay) { last.m1 = (c.i + 1) * 60; last.cells.push(c) }
+    else runs.push({ src: c.src, kind: c.kind, isDay: c.isDay, m0: c.i * 60, m1: (c.i + 1) * 60, cells: [c] })
+  }
+  return runs
+}
+
+export const cellIcon = c => c.src === 'night' ? NIGHT_UNKNOWN.icon : c.src === 'unknown' ? UNKNOWN.icon : iconOf(c.kind, c.isDay)
+export const cellLabel = c => c.src === 'night' ? NIGHT_UNKNOWN.label : c.src === 'unknown' ? UNKNOWN.label
+  : `${WEATHER_KINDS[c.kind].label}${c.src === 'fc' ? ' (forecast)' : ''}`
