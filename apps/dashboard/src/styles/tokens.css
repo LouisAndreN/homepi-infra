@@ -157,4 +157,4 @@
 .hp-pager.big i { width:9px; height:9px; border-radius:5px; }
 .hp-pager.big i.lbl { width:auto; height:20px; line-height:20px; padding:0 10px; border-radius:10px; font-size:11px; }
 .hp-pager.big.v { flex-direction:column; align-items:center; }
-.hp-pager.big.v i.lbl { writing-mode:vertical-rl; width:20px; height:auto; line-height:20px; padding:10px 0; }
+.hp-pager.big.v i.lbl { width:auto; }   /* the name written across (v1.20.0), as in the row */

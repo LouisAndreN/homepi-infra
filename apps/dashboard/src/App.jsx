@@ -70,15 +70,17 @@ function navModeNow(){
   return portrait?'bottom':window.innerWidth>=1024?'full':'compact'
 }
 
+// Order (v1.20.0): Energy first (the app opens on it), the floor plan, Sensors (the timeline), LED, devices;
+// Security near the end, then Settings
 const TABS_META=[
   // {id:'system',   icon:'▣',color:'#378ADD'},
-  {id:'security', icon:'⬡',color:'#D85A30'},
   {id:'energy',   icon:'◎',color:'#BA7517'},
-  // Sensors = the Timeline (one panel per metric + the event strip), between Energy and the floor plan
-  {id:'sensors',  icon:'◈',color:'#1D9E75'},
   {id:'floorPlan',icon:'▦',color:'#7F77DD'},
+  // Sensors = the Timeline (one panel per metric + the event strip)
+  {id:'sensors',  icon:'◈',color:'#1D9E75'},
   {id:'led',      icon:'☀',color:'#F5A623'},
   {id:'devices',  icon:'◉',color:'#5BA8F5'},
+  {id:'security', icon:'⬡',color:'#D85A30'},
   {id:'settings', icon:'⚙',color:'#8b90a8'},
 ]
 

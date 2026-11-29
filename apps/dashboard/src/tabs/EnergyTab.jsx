@@ -304,11 +304,12 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           // the period's values: mean outdoor temperature and humidity (observed), or the forecast's rain chance
           const sm = periodSummary(dayMs, r.m0, r.m1, weather || [], badges || new Map())
           const pops = r.cells.map(x => x.slot?.pop).filter(isNum)
-          const vals = [isNum(sm.temp) && `${Math.round(sm.temp)}°`, isNum(sm.rh) && `${Math.round(sm.rh)}%`, !isNum(sm.temp) && pops.length && `☂${Math.max(...pops)}%`].filter(Boolean).join(' ')
+          // temperature, then the drop for the humidity (v1.20.0: no umbrella, the forecast's rain chance is in the tooltip)
+          const vals = [isNum(sm.temp) && `${Math.round(sm.temp)}°`, isNum(sm.rh) && `💧${Math.round(sm.rh)}%`].filter(Boolean).join(' ')
           const icons = sm.badges.map(b => NOTABLE[b.key].icon)
           // beside the weather icon, smaller (v1.18.0): the notable icons first (they matter most), then the values
           // when there is room; a narrow period keeps the weather icon and as many notable icons as fit
-          const ICON = 13 * k, SMALL = 8.5 * k
+          const ICON = 13 * k, SMALL = ICON / 2   // half the weather icon (v1.20.0)
           const fits = (nIcons, text) => ICON + (nIcons || text ? 3 : 0) + nIcons * SMALL * 1.15 + (text ? text.length * SMALL * 0.6 + (nIcons ? 3 : 0) : 0) <= w - 4
           const side = fits(icons.length, vals) ? [icons.join(''), vals].filter(Boolean).join(' ')
             : fits(icons.length, '') ? icons.join('')
@@ -325,7 +326,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
               <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
               {w >= ICON && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle">
                 <tspan fontSize={ICON} opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>{cellIcon(c)}</tspan>
-                {side && <tspan fontSize={SMALL} dx={3} dy={-2 * k} fill="var(--text2)" fontFamily="var(--mono)">{side}</tspan>}
+                {side && <tspan fontSize={SMALL} dx={2} dy={-3 * k} fill="var(--text2)" fontFamily="var(--mono)">{side}</tspan>}
               </text>}
             </g>
           )
@@ -1049,8 +1050,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           </div>
             </div>
           </div>
-          <div aria-hidden="true" style={{ flexShrink: 0, width: 30, position: 'relative' }}>
-            <div className="hp-pager big v" style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}>
+          <div aria-hidden="true" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', padding: '0 6px' }}>
+            {/* in the flow (not over the chart): the column is as wide as the current page's name, written across */}
+            <div className="hp-pager big v" style={{ position: 'static' }}>
               {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className="on lbl">{t.label}</i> : <i key={t.key} />)}
             </div>
           </div>

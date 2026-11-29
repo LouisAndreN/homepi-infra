@@ -13,7 +13,7 @@ export const NOTABLE = {
   frost: { icon: '🧊', label: 'Frost (0 °C or below)', unit: '°C', worst: Math.min },
   co2:   { icon: '🫁', label: 'Indoor CO₂ high',  unit: 'ppm', worst: Math.max },
   iaq:   { icon: '😷', label: 'Indoor air poor (IAQ)', unit: '', worst: Math.max },
-  damp:  { icon: '💧', label: 'Indoor air damp',  unit: '%RH', worst: Math.max },
+  damp:  { icon: '🍄', label: 'Indoor air damp (mould risk)', unit: '%RH', worst: Math.max },   // 💧 = the outdoor humidity (v1.20.0)
   dry:   { icon: '🏜️', label: 'Indoor air dry',   unit: '%RH', worst: Math.min },
 }
 export const LIMITS = { wind: 10, heat: 30, frost: 0, co2: 1000, iaq: 151, damp: 70, dry: 30 }
