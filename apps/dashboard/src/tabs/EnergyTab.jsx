@@ -271,11 +271,11 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // one. The plot starts lower when a point is too close to the top, never the label under its point.
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
-  P.top += Math.round(Math.max(headroom(((14 + 11) * k * 1.25 + 8) / px, fracOf(todayPts.at(-1)?.v), ph0),
+  P.top += Math.round(Math.max(headroom(((14 + 11) * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
     pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
-  // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown, one finger slides it
-  // once zoomed, the mouse wheel zooms around the pointer; the y axis keeps its bounds and the text its size
+  // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown (v1.40.0: it always ends at
+  // 24:00), the mouse wheel zooms too; the y axis keeps its bounds and the text its size
   // (the viewBox does not change, only the minutes it shows). "1×" goes back to the whole day.
   const [win, setWin] = useState({ m0: 0, m1: DAY_MIN })
   const zoomed = win.m1 - win.m0 < DAY_MIN - 1
@@ -283,51 +283,31 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
   const mx = m => P.left + ((Math.max(0, Math.min(DAY_MIN, m)) - win.m0) / (win.m1 - win.m0)) * pw
   const inWin = m => m >= win.m0 - 1e-6 && m <= win.m1 + 1e-6
-  const clampWin = (c, span) => { span = Math.max(60, Math.min(DAY_MIN, span)); const a = Math.max(0, Math.min(DAY_MIN - span, c - span / 2)); return { m0: a, m1: a + span } }
-  // pointer x (client) -> minute of the day, with the window of the gesture's start
+  // v1.40.0: the window always ends at 24:00 (the day's last point stays in view): the zoom only sets how far
+  // back it starts, from one hour to the whole day; no sliding
+  const spanWin = span => { const s2 = Math.max(60, Math.min(DAY_MIN, span)); return { m0: DAY_MIN - s2, m1: DAY_MIN } }
   const boxRef = useRef(null), pinch = useRef(null)
-  const minuteAt = (clientX, w = win) => { const r = boxRef.current?.getBoundingClientRect(); if (!r) return null; return w.m0 + (((clientX - r.left) / r.width) * CW - P.left) / pw * (w.m1 - w.m0) }
+  const winRef = useRef(win); winRef.current = win
   const onZoomTouchStart = e => {
-    if (e.touches.length === 2) {
-      const [a, b] = e.touches
-      pinch.current = { kind: 'pinch', d0: Math.abs(a.clientX - b.clientX) || 1, w0: win, c0: minuteAt((a.clientX + b.clientX) / 2) }
-    } else if (e.touches.length === 1 && zoomed) {
-      // one finger slides the window, except from the cursor's grip (that moves the cursor)
-      const x = e.touches[0].clientX, r = boxRef.current?.getBoundingClientRect()
-      const nearCursor = pinned && r && Math.abs(x - (r.left + mx(hm) / CW * r.width)) <= 40
-      pinch.current = nearCursor ? null : { kind: 'pan', x0: x, w0: win }
-    }
+    if (e.touches.length === 2) { const [a, b] = e.touches; pinch.current = { d0: Math.abs(a.clientX - b.clientX) || 1, span0: win.m1 - win.m0 } }
   }
   const onZoomTouchMove = e => {
-    const p = pinch.current; if (!p) return
-    const r = boxRef.current?.getBoundingClientRect(); if (!r) return
-    if (p.kind === 'pinch' && e.touches.length === 2) {
-      const [a, b] = e.touches, d = Math.abs(a.clientX - b.clientX) || 1
-      const span = (p.w0.m1 - p.w0.m0) * p.d0 / d
-      // the minute that was under the fingers' middle stays under it
-      const fx = (((a.clientX + b.clientX) / 2 - r.left) / r.width * CW - P.left) / pw
-      const s2 = Math.max(60, Math.min(DAY_MIN, span)), m0 = Math.max(0, Math.min(DAY_MIN - s2, p.c0 - fx * s2))
-      setWin({ m0, m1: m0 + s2 })
-    } else if (p.kind === 'pan' && e.touches.length === 1) {
-      const dm = -(e.touches[0].clientX - p.x0) / r.width * CW / pw * (p.w0.m1 - p.w0.m0)
-      setWin(clampWin((p.w0.m0 + p.w0.m1) / 2 + dm, p.w0.m1 - p.w0.m0))
-    }
+    const p = pinch.current; if (!p || e.touches.length !== 2) return
+    const [a, b] = e.touches, d = Math.abs(a.clientX - b.clientX) || 1
+    setWin(spanWin(p.span0 * p.d0 / d))
   }
-  const onZoomTouchEnd = e => { if (e.touches.length === 0) pinch.current = null; else if (e.touches.length === 1 && pinch.current?.kind === 'pinch') pinch.current = { kind: 'pan', x0: e.touches[0].clientX, w0: winRef.current } }
-  const winRef = useRef(win); winRef.current = win
+  const onZoomTouchEnd = e => { if (e.touches.length < 2) pinch.current = null }
   useEffect(() => {
     const el = boxRef.current; if (!el) return
     const wheel = e => {
-      const w = winRef.current, r = el.getBoundingClientRect()
-      const fx = ((e.clientX - r.left) / r.width * CW - P.left) / pw
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); const dm = e.deltaX / r.width * CW / pw * (w.m1 - w.m0); setWin(clampWin((w.m0 + w.m1) / 2 + dm, w.m1 - w.m0)); return }
+      const w = winRef.current
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
       if (!e.ctrlKey && !e.altKey && w.m1 - w.m0 >= DAY_MIN - 1 && e.deltaY > 0) return   // whole day, wheel down: leave the page alone
       e.preventDefault()
-      const c = w.m0 + fx * (w.m1 - w.m0), s2 = Math.max(60, Math.min(DAY_MIN, (w.m1 - w.m0) * (e.deltaY > 0 ? 1.25 : 0.8)))
-      const m0 = Math.max(0, Math.min(DAY_MIN - s2, c - fx * s2)); setWin({ m0, m1: m0 + s2 })
+      setWin(spanWin((w.m1 - w.m0) * (e.deltaY > 0 ? 1.25 : 0.8)))
     }
     el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel)
-  }, [P.left, pw]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const vy = v => P.top + (1 - v / yMax) * ph
 
   const band = pred?.curve?.length > 1
@@ -356,7 +336,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   ].filter(Boolean)
 
   return (
-    <div ref={boxRef} data-no-swipe={active || zoomed || undefined} style={{ position: 'relative' }}
+    <div ref={boxRef} data-no-swipe={active || undefined} style={{ position: 'relative' }}
       onTouchStart={onZoomTouchStart} onTouchMove={onZoomTouchMove} onTouchEnd={onZoomTouchEnd} onTouchCancel={() => { pinch.current = null }}>
       <svg width="100%" viewBox={`0 0 ${CW} ${H}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} {...gestures}
         role="img" aria-label={`Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
@@ -364,28 +344,6 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* what lies outside the window of the day shown is cut at the plot's edges (zoom, v1.35.0) */}
         <defs><clipPath id="ecj-clip"><rect x={P.left} y={0} width={pw} height={H} /></clipPath></defs>
         <g clipPath="url(#ecj-clip)">
-        {/* Night: before sunrise and after sunset */}
-        {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.05" />}
-        {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.05" />}
-        {/* Sunrise and sunset (v1.37.0): marked on the day's curve at that time (today's line once passed, the
-            prediction before), in the colour of the moment, with its icon and time; no line through the plot */}
-        {[[rise, '🌅', sun?.sunrise, 'Sunrise', '#F5A623'], [set, '🌇', sun?.sunset, 'Sunset', '#E8590C']].map(([m, icon, t, label, col]) => {
-          if (m == null || m < 0 || m > DAY_MIN) return null
-          const v = m <= nowMin ? (todayDay ? cumAt(todayDay, m) : null) : (pred ? interpPred(pred.curve, m) : null)
-          if (!isNum(v)) return null
-          // a ring on the curve like the prediction's end point (v1.39.0), in the moment's colour, the icon above it
-          // and the time under it (the other way round near today's point, whose figures stand above it)
-          const x = mx(m), y = vy(v), near = Math.abs(x - mx(nowMin)) < 80 * k
-          return (
-            <g key={label} pointerEvents="none">
-              <title>{`${label} ${fmtClock(t)}`}</title>
-              <circle cx={x} cy={y} r="4" fill="var(--bg)" stroke={col} strokeWidth="2" />
-              <text x={x} y={near ? y + 15 * k : y - 7} textAnchor="middle" fontSize={8 * k}>{icon}</text>
-              <text x={x} y={near ? y + 21 * k : y + 7 + 5 * k} textAnchor="middle" fontSize={5 * k} fill={col} fontFamily="monospace" fontWeight="700"
-                stroke="var(--bg)" strokeWidth="2.5" paintOrder="stroke">{fmtClock(t)}</text>
-            </g>
-          )
-        })}
         {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
             night or unknown runs dimmed. */}
         <line x1={P.left} y1={P.top - 3} x2={P.left + pw} y2={P.top - 3} stroke="var(--border)" strokeWidth=".5" />
@@ -458,6 +416,27 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {predLine && <polyline points={predLine} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="6 4" opacity="0.8" />}
         {isNum(curKwh) && <circle cx={mx(nowMin)} cy={vy(curKwh)} r="4" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />}
         {pred && <circle cx={mx(DAY_MIN)} cy={vy(pred.total)} r="4" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />}
+        {/* Sunrise and sunset (v1.40.0): a thin ring on the day's curve at that time (today's line once passed, the
+            prediction before), the size of today's point, over the curves, in the moment's colour; sunrise with its
+            icon and time above, sunset below */}
+        {[[rise, '🌅', sun?.sunrise, 'Sunrise', '#F5A623', -1], [set, '🌇', sun?.sunset, 'Sunset', '#E8590C', 1]].map(([m, icon, t, label, col, dir]) => {
+          if (m == null || m < 0 || m > DAY_MIN) return null
+          const v = m <= nowMin ? (todayDay ? cumAt(todayDay, m) : null) : (pred ? interpPred(pred.curve, m) : null)
+          if (!isNum(v)) return null
+          const x = mx(m), y = vy(v), fi = 8 * k, ft = 5 * k, gap = 2
+          // from the ring outwards: the time next to it, a small gap, then the icon
+          const yTime = dir < 0 ? y - 6 - 0.2 * ft : y + 6 + ft
+          const yIcon = dir < 0 ? yTime - ft - gap - 0.15 * fi : yTime + gap + fi
+          return (
+            <g key={label} pointerEvents="none">
+              <title>{`${label} ${fmtClock(t)}`}</title>
+              <circle cx={x} cy={y} r="4" fill="var(--bg)" stroke={col} strokeWidth="1.2" />
+              <text x={x} y={yTime} textAnchor="middle" fontSize={ft} fill={col} fontFamily="monospace" fontWeight="700"
+                stroke="var(--bg)" strokeWidth="2.5" paintOrder="stroke">{fmtClock(t)}</text>
+              <text x={x} y={yIcon} textAnchor="middle" fontSize={fi}>{icon}</text>
+            </g>
+          )
+        })}
         {hm != null && (pinned ? <CursorLine x={mx(hm)} y0={P.top} y1={P.top + ph} />
           : <line x1={mx(hm)} y1={P.top} x2={mx(hm)} y2={P.top + ph} stroke="var(--text2)" strokeWidth="0.8" strokeDasharray="3 2" pointerEvents="none" />)}
         </g>
@@ -504,7 +483,7 @@ const headroom = (room, frac, ph) => frac >= 1 ? 0 : Math.max(0, (room - frac * 
 function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
   return (
     <div aria-hidden="true" style={{ position: 'absolute', left: `${x / W * 100}%`, top: `${y / H * 100}%`, pointerEvents: 'none',
-      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)', 'above-right': 'translate(8px, calc(-100% - 6px))', above: 'translate(-50%, calc(-100% - 8px))', below: 'translate(-50%, 8px)' }[place],
+      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)', 'above-right': 'translate(8px, calc(-100% - 6px))', above: 'translate(-50%, calc(-100% - 14px))', below: 'translate(-50%, 12px)' }[place],
       textAlign: place === 'above' || place === 'below' ? 'center' : place.endsWith('left') ? 'right' : 'left',
       fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
@@ -1023,7 +1002,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const dayView = (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-          <Section fill last center title={stacked ? 'Cumulative energy today' : null}>
+          <Section fill last center title={stacked ? 'Cumulative Energy・Today' : null}>
             <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
@@ -1034,7 +1013,6 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               { label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               { label: 'Range of similar days', band: true },
-              { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
               // JMA terms: the source is named wherever its data is shown
               { label: weather.error ? `⚠ weather: ${weather.error}` : '出典: 気象庁 (JMA)', swatch: <span /> },
@@ -1146,7 +1124,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
       {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
-      {active && !stacked && slots.title && createPortal(<span>{{ day: 'Cumulative energy today', month: 'Cumulative energy this month', year: 'Daily energy this year' }[subTab]}</span>, slots.title)}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: 'Cumulative Energy・Today', month: 'Cumulative energy this month', year: 'Daily energy this year' }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 
