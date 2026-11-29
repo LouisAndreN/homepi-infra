@@ -117,7 +117,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
       : { border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', background: 'var(--bg2)' }}>
       <div style={{ padding: chart ? 'var(--sp-2) var(--sp-3)' : 'var(--sp-3) var(--sp-4)', fontSize: chart ? 'var(--fs-sm)' : 'var(--fs-base)', minWidth: 0, overflow: 'hidden' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, marginBottom: chart ? 0 : 'var(--sp-1)' }}>
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: chart ? 'var(--fs-base)' : 'var(--fs-md)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
+          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: selKey != null && id !== 'power' && !series.some(x => x.key === selKey) ? 0.3 : 1 }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: chart ? 'var(--fs-base)' : 'var(--fs-md)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
           <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap' }}>{ct != null ? (cursor.pinned ? 'pinned · now' : 'cursor · now') : 'now'}</span>
         </div>
         {series.map(s => {
@@ -125,7 +125,9 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
           const atC = nearest(s.pts, ct, step)
           return (
             // the zone, then its value under the cursor (when there is one) and its latest value
-            <div key={s.label} title={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1, fontWeight: selKey != null && !dim(s) ? 700 : undefined }}>
+            <div key={s.label} title={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: selKey != null && !dim(s) ? 'var(--text)' : 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1,
+              // the picked zone (v1.43.0): bold and one step larger, in the chart's legend and in the card
+              fontWeight: selKey != null && !dim(s) ? 700 : undefined, fontSize: s.key === selKey ? (chart ? 'var(--fs-base)' : 'var(--fs-md)') : undefined }}>
               <span style={{ width: 10, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{s.label}</span>
               {ct != null && <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)', minWidth: 38, textAlign: 'right' }}>{atC != null ? atC.toFixed(digits) : '—'}</span>}
@@ -219,12 +221,15 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
 
 // plan: the floor plan when the caller has it (the floor plan tab, v1.34.0: zone colours edited there show at
 // once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
-export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
+export function RoomTimeline({ legs, plan: planProp = null, selKey = null, onHistory }) {
   const [rangeKey, setRangeKey] = useState('h24')
   // History (v1.39.0): the charts and the event strip, shown on demand; otherwise each metric's latest value per
   // zone only. Kept per device.
   const [history, setHistory] = useState(() => { try { return localStorage.getItem('homepi_sensors_history') === '1' } catch { return false } })
   useEffect(() => { try { localStorage.setItem('homepi_sensors_history', history ? '1' : '0') } catch { /* memory only */ } }, [history])
+  // the floor plan tab moves its split with it (v1.43.0)
+  const firstHistory = useRef(true)
+  useEffect(() => { if (firstHistory.current) { firstHistory.current = false; return } onHistory?.(history) }, [history]) // eslint-disable-line react-hooks/exhaustive-deps
   const R = RANGES.find(r => r.key === rangeKey)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t) }, [])

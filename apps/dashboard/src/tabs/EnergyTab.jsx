@@ -180,7 +180,7 @@ function ChartTooltip({ x, rows, title }) {
         <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: 6, lineHeight: 1.6 }}>
           <svg width="14" height="6" aria-hidden="true"><line x1="0" y1="3" x2="14" y2="3" stroke={r.stroke} strokeWidth="2" strokeDasharray={r.dash || 'none'} /></svg>
           <span style={{ color: 'var(--text2)' }}>{r.label}</span>
-          <span style={{ marginLeft: 'auto', paddingLeft: 10, fontFamily: 'var(--mono)', fontWeight: 700 }}>{r.value}</span>
+          <span style={{ marginLeft: 'auto', paddingLeft: 10, fontFamily: 'var(--mono)', fontWeight: 700, color: r.valueColor || 'inherit' }}>{r.value}</span>
         </div>
       ))}
     </div>
@@ -232,8 +232,8 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
         <text key={v} x={pad.left - 4} y={pad.top + (1 - v / yMax) * ph + 2.5 * k} textAnchor="end" fontSize={fs} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
       ))}
       {/* no unit label (v1.28.0): the figures on the points say kWh */}
-      {/* a small white tick under the plot at each time shown (v1.42.0): the weather periods' limits */}
-      {marks.map(m => <line key={`t${m}`} x1={mx(m)} x2={mx(m)} y1={pad.top + ph} y2={pad.top + ph + 3 * k} stroke="var(--text)" strokeWidth="0.8" opacity="0.8" />)}
+      {/* a small white tick inside the plot, on its bottom edge, at each time shown (v1.43.0): the weather periods' limits */}
+      {marks.map(m => <line key={`t${m}`} x1={mx(m)} x2={mx(m)} y1={pad.top + ph - 4 * k} y2={pad.top + ph} stroke="var(--text)" strokeWidth="0.8" opacity="0.8" />)}
       {marks.map(m => (
         <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === m1 ? 'end' : m === m0 ? 'start' : 'middle'} fontSize={fx} fill="var(--text3)" fontFamily="monospace">{m >= DAY_MIN ? '24:00' : fmtHM(m)}</text>
       ))}
@@ -330,6 +330,14 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     hm <= nowMin && todayDay && { label: 'Today', value: fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
     hm > nowMin && pred && { label: 'Prediction', value: fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
     best && { label: bestLabel, value: fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
+    // the gap to the best similar day at that time (v1.43.0), today's energy (or the prediction ahead) against it
+    (() => {
+      if (!best) return null
+      const b = cumAt(best, hm), v = hm <= nowMin ? (todayDay ? cumAt(todayDay, hm) : null) : (pred ? interpPred(pred.curve, hm) : null)
+      if (!isNum(v) || !(b > 0)) return null
+      const d = v / b - 1
+      return { label: 'vs best', value: `${d > 0 ? '+' : ''}${Math.round(d * 100)}%`, valueColor: gapColor(d), stroke: 'transparent' }
+    })(),
     hc && { label: `${cellIcon(hc)} ${cellLabel(hc)}`, stroke: 'transparent',
       value: [hc.hour && isNum(hc.hour.temp) && `${hc.hour.temp.toFixed(1)} °C`, hc.hour && isNum(hc.hour.rh) && `${Math.round(hc.hour.rh)} %RH`,
         hc.hour && isNum(hc.hour.wind) && `${hc.hour.wind.toFixed(1)} m/s`, hc.hour?.precip > 0 && `${hc.hour.precip.toFixed(1)} mm`, hc.slot?.pop != null && `rain ${hc.slot.pop}%`].filter(Boolean).join(' · ') },

@@ -25,7 +25,7 @@ export function FloorPlanTab({ split = false }) {
   const showSensors = split && mode !== 'edit'   // editing: the plan takes the whole screen
   // the limit between the plan and Sensors can be dragged (v1.36.0): the plan's share of the width, kept per
   // device; the plan refits and the charts follow their new width. The top bar's Sensors name follows it too.
-  const [ratio, setRatio] = useState(() => { try { const v = parseFloat(localStorage.getItem('homepi_fp_split')); return v >= 0.25 && v <= 0.8 ? v : 0.5 } catch { return 0.5 } })
+  const [ratio, setRatio] = useState(() => { try { const v = parseFloat(localStorage.getItem('homepi_fp_split')); if (v >= 0.25 && v <= 0.8) return v; return localStorage.getItem('homepi_sensors_history') === '1' ? 1 / 3 : 2 / 3 } catch { return 2 / 3 } })
   useEffect(() => { try { localStorage.setItem('homepi_fp_split', String(ratio)) } catch { /* memory only */ } }, [ratio])
   useEffect(() => {
     document.documentElement.style.setProperty('--fp-split', showSensors ? `${ratio * 100}%` : '50%')
@@ -67,7 +67,8 @@ export function FloorPlanTab({ split = false }) {
           style={{ position:'absolute', top:0, bottom:0, left:-16, right:-16, cursor:'col-resize', touchAction:'none' }} />
       </div>}
       {showSensors && <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
-        <SensorsTab plan={plan} selKey={zoneSel}/>
+        {/* History on: the charts need room, the limit goes to a third of the width; off: the plan takes two thirds (v1.43.0) */}
+        <SensorsTab plan={plan} selKey={zoneSel} onHistory={h => setRatio(h ? 1 / 3 : 2 / 3)}/>
       </div>}
     </div>
   )
