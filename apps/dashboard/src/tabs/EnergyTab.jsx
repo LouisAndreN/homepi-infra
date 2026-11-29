@@ -137,6 +137,14 @@ const CW = 600, CPAD = { top: 12, right: 14, bottom: 24, left: 50 }
 
 // Axis scale: step from {1, 2, 2.5, 5} x 10^k giving about 4 intervals,
 // so ticks read 0 / 500 / 1000 / 1500 instead of 0 / 625 / 1250.
+// Whole numbers only (v1.21.0): the top of the axis is the value rounded up, the ticks every 1, 2, 5, 10...
+// so that there are at most five of them
+function intScale(v) {
+  const max = Math.max(1, Math.ceil(v - 1e-9))
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(st => max / st <= 5) || 1000
+  return { max, ticks: Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step) }
+}
+
 function niceScale(v, intervals = 4) {
   const raw = Math.max(v, 1e-6) / intervals
   const p = Math.pow(10, Math.floor(Math.log10(raw)))
@@ -229,7 +237,7 @@ function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD, k = 1, labelY }) 
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, H = 236 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, lastDayKwh, H = 236 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
@@ -250,7 +258,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const bestLabel = best ? `Best similar day (${best.key.slice(5).replace('-', '/')})` : null
   const toM = t => (t - dayMs) / 60000
 
-  const { max: yMax, ticks } = niceScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, 0.5))
+  // y axis in whole kWh: up to the prediction's range and the best similar day; with no prediction yet, up to the
+  // last day's total (v1.21.0), so the scale does not jump when the prediction arrives
+  const { max: yMax, ticks } = intScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (lastDayKwh || 0), 1))
   const mx = m => P.left + (Math.max(0, Math.min(DAY_MIN, m)) / DAY_MIN) * pw
   const vy = v => P.top + (1 - v / yMax) * ph
 
@@ -286,7 +296,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.08" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.08" />}
-        <TimeAxes H={H} yMax={yMax} ticks={ticks} unit="kWh" fmtTick={v => v.toFixed(yMax < 5 ? 1 : 0)} pad={P} k={k} labelY={axisY} />
+        <TimeAxes H={H} yMax={yMax} ticks={ticks} unit="kWh" fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} />
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
@@ -360,16 +370,19 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       </svg>
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
+        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
         {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below-right" lines={[
           { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true },
           { text: isNum(liveW) ? `⚡ ${fmtW(liveW)} now` : '⚡ no live sample', fill: 'var(--text2)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
-        {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} lines={[
+        {/* whole-number axis (v1.21.0): little room above the last point, so the label goes under it when it is
+            near the top, not over the weather strip */}
+        {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place={vy(pred.total) - P.top < 45 * k ? 'below-left' : 'above-left'} lines={[
           { text: `${pred.total.toFixed(2)}kWh ・ ${fmtYen(costPred)}`, bold: true },
           ...(best?.total > 0 ? [(() => { const d = pred.total / best.total - 1
-            return { parts: [{ text: `vs best ${best.total.toFixed(1)}kWh ` },
+            return { parts: [{ text: `vs best : ${best.total.toFixed(1)}kWh ` },
               { text: `(${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true }] } })()] : []),
         ]} />}
       {hm != null && <ChartTooltip x={mx(hm)} title={fmtHM(hm)} rows={rows} />}
@@ -386,8 +399,8 @@ const gapColor = d => d < 0 ? 'var(--ok)' : d <= 0.10 ? '#E3C341' : d <= 0.15 ? 
 function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
   return (
     <div aria-hidden="true" style={{ position: 'absolute', left: `${x / W * 100}%`, top: `${y / H * 100}%`, pointerEvents: 'none',
-      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)', 'above-right': 'translate(8px, calc(-100% - 6px))' }[place],
-      textAlign: place.endsWith('left') ? 'right' : 'left',
+      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)', 'above-right': 'translate(8px, calc(-100% - 6px))', above: 'translate(-50%, calc(-100% - 8px))' }[place],
+      textAlign: place === 'above' ? 'center' : place.endsWith('left') ? 'right' : 'left',
       fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
       {lines.map((l, i) => (
@@ -644,17 +657,12 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)', flexWrap: 'wrap' }}>
+      {/* the month and its arrows in the middle (v1.21.0); the legend under the chart, as on the day chart */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)', flexWrap: 'wrap', position: 'relative' }}>
         <button style={navBtn(canBack)} disabled={!canBack} onClick={() => setOffset(o => o - 1)} aria-label="Previous month" className="hp-focus-visible">‹</button>
         <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, minWidth: 150, textAlign: 'center' }}>{label}</div>
         <button style={navBtn(!isCurrent)} disabled={isCurrent} onClick={() => setOffset(o => Math.min(0, o + 1))} aria-label="Next month" className="hp-focus-visible">›</button>
-        {!isCurrent && <button style={{ ...navBtn(true), fontSize: 'var(--fs-xs)' }} onClick={() => setOffset(0)} className="hp-focus-visible">This month</button>}
-        <Legend items={[
-          { label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Limit (best similar days)', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Partial day', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
-        ]} />
+        {!isCurrent && <button style={{ ...navBtn(true), fontSize: 'var(--fs-xs)', position: 'absolute', right: 0 }} onClick={() => setOffset(0)} className="hp-focus-visible">This month</button>}
       </div>
       {(missing > 0 || partial > 0) && (
         <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--warn)', marginBottom: 'var(--sp-1)' }}>
@@ -698,13 +706,15 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
             {/* figures on the bars: the month so far on today's, the month's end and its gap to the limit on the last */}
             {isCurrent && todayRow && hi == null && !nearEnd && <PointLabel x={cx(todayRow.d - 1)} y={Y(Math.max(todayRow.cum || 0, todayRow.cumLim || 0))} W={CW} H={Hc}
               place={todayRow.d > nDays * 0.6 ? 'above-left' : 'above-right'} lines={[
-                { text: `${fmtKwh(soFar, 1)} · ${costSoFar ? fmtYen(costSoFar.total) : '—'}`, bold: true },
-                { text: 'month so far', fill: 'var(--text2)' }]} />}
+                { text: `${soFar.toFixed(1)}kWh ・ ${costSoFar ? fmtYen(costSoFar.total) : '—'}`, bold: true },
+                { text: 'month so far' }]} />}
             {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={P.top} W={CW} H={Hc} place="below-left" lines={[
               // today close to the end of the month: one label, the month so far first (the two would collide)
-              ...(isCurrent && nearEnd ? [{ text: `${fmtKwh(soFar, 1)} · ${costSoFar ? fmtYen(costSoFar.total) : '—'} so far`, bold: true }] : []),
-              { text: `${isCurrent ? 'Projected ' : ''}${fmtKwh(monthTotal, 1)} · ${costEnd ? fmtYen(costEnd.total) : '—'}`, bold: true },
-              ...(isNum(gap) ? [{ text: `${gap > 0 ? '+' : ''}${Math.round(gap * 100)}% vs limit ${fmtKwh(limit, 1)}`, fill: gap > 0.05 ? 'var(--warn)' : 'var(--ok)' }] : []),
+              // the same form and colours as the day's prediction (v1.21.0)
+              ...(isCurrent && nearEnd ? [{ text: `so far ${soFar.toFixed(1)}kWh ・ ${costSoFar ? fmtYen(costSoFar.total) : '—'}` }] : []),
+              { text: `${isCurrent ? 'Projected ' : ''}${monthTotal.toFixed(1)}kWh ・ ${costEnd ? fmtYen(costEnd.total) : '—'}`, bold: true },
+              ...(isNum(gap) ? [{ parts: [{ text: `vs best : ${limit.toFixed(1)}kWh ` },
+                { text: `(${gap > 0 ? '+' : ''}${Math.round(gap * 100)}%)`, fill: gapColor(gap), bold: true }] }] : []),
             ]} />}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
               !cur.future && { label: 'Month up to this day', value: fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
@@ -718,6 +728,14 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
           </div>
         )
       }} />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
+        <Legend items={[
+          { label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
+          { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
+          { label: 'Limit (best similar days)', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
+          { label: 'Partial day', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
+        ]} />
+      </div>
     </div>
   )
 }
@@ -842,16 +860,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
-  // Notable conditions of the day (energy/notable.js): outdoor wind and temperature (AMeDAS), indoor CO2, IAQ and
-  // humidity (the home's sensors, every room, 10-minute means)
-  const qCo2 = useMemo(() => FLUX.metricHistory('co2', fluxTime(todayMs), '10m'), [todayMs])
-  const qIaq = useMemo(() => FLUX.metricHistory('iaq', fluxTime(todayMs), '10m'), [todayMs])
-  const qRh = useMemo(() => FLUX.metricHistory('humidity', fluxTime(todayMs), '10m'), [todayMs])
-  const inCo2 = useFlux(qCo2, 5 * 60000), inIaq = useFlux(qIaq, 5 * 60000), inRh = useFlux(qRh, 5 * 60000)
-  const badges = useMemo(() => {
-    const pts = rows => (rows || []).map(r => ({ t: Date.parse(r._time), v: parseFloat(r._value) })).filter(p => Number.isFinite(p.t))
-    return hourBadges(weather.hours.filter(h => h.t >= todayMs), { co2: pts(inCo2.data), iaq: pts(inIaq.data), rh: pts(inRh.data) })
-  }, [weather.hours, inCo2.data, inIaq.data, inRh.data, todayMs])
+  // Notable outdoor conditions of the day (energy/notable.js): wind and temperature observed by JMA AMeDAS
+  const badges = useMemo(() => hourBadges(weather.hours.filter(h => h.t >= todayMs)), [weather.hours, todayMs])
   const routinesToday = useMemo(() => expandRoutines(routines, todayMs, todayMs + DAY_MIN * 60000 - 1), [routines, todayMs])
 
 
@@ -881,7 +891,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last title="Cumulative energy today">
-            <FillChart min={100} render={H => <CumulativeChart H={H} badges={badges} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
+            <FillChart min={100} render={H => <CumulativeChart H={H} badges={badges} lastDayKwh={yesterday?.total} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>

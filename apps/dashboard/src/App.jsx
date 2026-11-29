@@ -210,7 +210,7 @@ function Topbar({ current }){
           and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}
       <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>
       <div id="hp-topbar-actions" style={{ marginLeft:'auto', display:'flex', alignItems:'center', flexShrink:0 }}/>
-      <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title="Dashboard release · loaded bundle">{versionLabel()}</span>
+      <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title={`Dashboard release · loaded bundle ${versionLabel()}`}>{APP_VERSION}</span>
       <RefreshButton/>
     </div>
   )

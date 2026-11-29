@@ -2,20 +2,28 @@ import { useRef, useState } from 'react'
 
 // Chart cursor, the same on every chart, phone, tablet or desktop, portrait or landscape (v1.10.0):
 //   - double tap (or double click) on the chart: puts the cursor there; again: removes it
-//   - press and hold ON the cursor (within HOLD_PX), then slide: moves it
+//   - press and hold ON the cursor (within HOLD_PX), then slide: moves it; v1.21.0: the grip is wider than drawn
+//     (HOLD_PX on each side of the line), and a sideways slide that starts there moves it at once, no hold needed
 //   - without a cursor the chart takes no gesture: a horizontal swipe changes tab (App.jsx), a vertical
 //     one scrolls. With a cursor, the chart is marked data-no-swipe so a slide reads values instead.
 //   - with a mouse, hovering shows a passing readout (value, pinned=false); the placed cursor wins
 // One cursor state can drive several charts that share an axis (Sensors timeline): bind() each chart
 // with its own conversion between the pointer and the value.
-export const HOLD_MS = 250, HOLD_PX = 24, TAP_MS = 300, DOUBLE_MS = 350, DOUBLE_PX = 30, MOVE_PX = 8
+export const HOLD_MS = 250, HOLD_PX = 40, TAP_MS = 300, DOUBLE_MS = 350, DOUBLE_PX = 30, MOVE_PX = 8
 
 export function useChartCursor(initial = null) {
   const [cursor, setCursor] = useState(initial)
   const [hover, setHover] = useState(null)
-  const s = useRef({ lastTap: 0, lastX: 0, downX: 0, downY: 0, downT: 0, moved: false, timer: null, dragging: false, el: null, pid: null })
+  const s = useRef({ lastTap: 0, lastX: 0, downX: 0, downY: 0, downT: 0, moved: false, timer: null, dragging: false, near: false, el: null, pid: null })
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
+
+  function startDrag(st) {
+    if (st.dragging) return
+    st.dragging = true
+    try { st.el.setPointerCapture(st.pid) } catch { /* pointer already gone */ }
+    try { navigator.vibrate?.(8) } catch { /* not supported */ }
+  }
 
   // toValue(event) -> value on the chart (or null outside the plot); toClientX(value, rect) -> screen x
   function bind(toValue, toClientX) {
@@ -23,17 +31,14 @@ export function useChartCursor(initial = null) {
     return {
       onPointerDown: e => {
         const st = s.current
-        Object.assign(st, { downX: e.clientX, downY: e.clientY, downT: Date.now(), moved: false, el: e.currentTarget, pid: e.pointerId })
+        Object.assign(st, { downX: e.clientX, downY: e.clientY, downT: Date.now(), moved: false, near: false, el: e.currentTarget, pid: e.pointerId })
         clear()
         const c = cursorRef.current
         if (c == null) return
         const cx = toClientX(c, e.currentTarget.getBoundingClientRect())
         if (Math.abs(e.clientX - cx) > HOLD_PX) return
-        st.timer = setTimeout(() => {
-          st.dragging = true
-          try { st.el.setPointerCapture(st.pid) } catch { /* pointer already gone */ }
-          try { navigator.vibrate?.(8) } catch { /* not supported */ }
-        }, HOLD_MS)
+        st.near = true
+        st.timer = setTimeout(() => startDrag(st), HOLD_MS)
       },
       onPointerMove: e => {
         const st = s.current
@@ -43,7 +48,13 @@ export function useChartCursor(initial = null) {
           return
         }
         if (e.pointerType === 'mouse') setHover(toValue(e))
-        if (Math.hypot(e.clientX - st.downX, e.clientY - st.downY) > MOVE_PX) { st.moved = true; clear() }
+        const dx = e.clientX - st.downX, dy = e.clientY - st.downY
+        if (Math.hypot(dx, dy) > MOVE_PX) {
+          clear()
+          // a sideways slide from the grip moves the cursor right away
+          if (st.near && Math.abs(dx) > Math.abs(dy)) { startDrag(st); const v = toValue(e); if (v != null) setCursor(v); return }
+          st.moved = true
+        }
       },
       onPointerUp: e => {
         const st = s.current
