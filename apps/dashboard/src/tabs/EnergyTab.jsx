@@ -192,11 +192,12 @@ function ChartTooltip({ x, rows, title }) {
 const useChartK = () => useStore().state.settings.chartText ?? 1.3
 
 // Minutes of the day <-> pointer, for the charts with a 0..24 h axis (padding P)
-function minuteBinding(P) {
-  const pw = CW - P.left - P.right
+// v1.35.0: over the window [m0, m1] of the day shown (horizontal zoom)
+function minuteBinding(P, m0 = 0, m1 = DAY_MIN) {
+  const pw = CW - P.left - P.right, span = m1 - m0
   return [
-    e => { const r = e.currentTarget.getBoundingClientRect(); const m = (((e.clientX - r.left) / r.width) * CW - P.left) / pw * DAY_MIN; return m >= 0 && m <= DAY_MIN ? m : null },
-    (m, r) => r.left + (P.left + (m / DAY_MIN) * pw) / CW * r.width,
+    e => { const r = e.currentTarget.getBoundingClientRect(); const m = m0 + (((e.clientX - r.left) / r.width) * CW - P.left) / pw * span; return m >= m0 && m <= m1 ? m : null },
+    (m, r) => r.left + (P.left + ((m - m0) / span) * pw) / CW * r.width,
   ]
 }
 
@@ -215,13 +216,14 @@ function CursorLine({ x, y0, y1 }) {
 // Axes of the day chart (v1.23.0): no grid. The y axis shows its bounds only (0 and the top); the x axis its
 // bounds (0:00, 24:00) and the times where the JMA weather changes (xMarks, minutes), the only divisions of the
 // day with sunrise and sunset (drawn on their own lines). A time too close to one already shown is left out.
-function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) {
+function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0 = 0, m1 = DAY_MIN }) {
   const pw = CW - pad.left - pad.right, ph = H - pad.top - pad.bottom
-  const mx = m => pad.left + (m / DAY_MIN) * pw
+  const mx = m => pad.left + ((m - m0) / (m1 - m0)) * pw
   const fs = 7 * k, fx = 4.5 * k                    // y bounds; the times smaller (v1.26.0)
   const minGap = fx * 0.6 * 5 + 4                   // width of "18:00" in monospace, and a little air
-  const marks = [0, DAY_MIN]
-  for (const m of [...new Set(xMarks)].filter(m => m > 0 && m < DAY_MIN).sort((a, b) => a - b))
+  // the window's bounds (0:00 and 24:00 when not zoomed), then the times inside it
+  const marks = [m0, m1]
+  for (const m of [...new Set(xMarks)].filter(m => m > m0 && m < m1).sort((a, b) => a - b))
     if (marks.every(o => Math.abs(mx(o) - mx(m)) >= minGap)) marks.push(m)
   return (
     <g>
@@ -231,7 +233,7 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) 
       ))}
       {/* no unit label (v1.28.0): the figures on the points say kWh */}
       {marks.map(m => (
-        <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === DAY_MIN ? 'end' : m === 0 ? 'start' : 'middle'} fontSize={fx} fill="var(--text3)" fontFamily="monospace">{m === DAY_MIN ? '24:00' : fmtHM(m)}</text>
+        <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === m1 ? 'end' : m === m0 ? 'start' : 'middle'} fontSize={fx} fill="var(--text3)" fontFamily="monospace">{m >= DAY_MIN ? '24:00' : fmtHM(m)}</text>
       ))}
     </g>
   )
@@ -272,9 +274,60 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   P.top += Math.round(Math.max(headroom(labelPx(1, k) / px, fracOf(todayPts.at(-1)?.v), ph0),
     pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
-  const gestures = bind(...minuteBinding(P))
+  // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown, one finger slides it
+  // once zoomed, the mouse wheel zooms around the pointer; the y axis keeps its bounds and the text its size
+  // (the viewBox does not change, only the minutes it shows). "1×" goes back to the whole day.
+  const [win, setWin] = useState({ m0: 0, m1: DAY_MIN })
+  const zoomed = win.m1 - win.m0 < DAY_MIN - 1
+  const gestures = bind(...minuteBinding(P, win.m0, win.m1))
   const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
-  const mx = m => P.left + (Math.max(0, Math.min(DAY_MIN, m)) / DAY_MIN) * pw
+  const mx = m => P.left + ((Math.max(0, Math.min(DAY_MIN, m)) - win.m0) / (win.m1 - win.m0)) * pw
+  const inWin = m => m >= win.m0 - 1e-6 && m <= win.m1 + 1e-6
+  const clampWin = (c, span) => { span = Math.max(60, Math.min(DAY_MIN, span)); const a = Math.max(0, Math.min(DAY_MIN - span, c - span / 2)); return { m0: a, m1: a + span } }
+  // pointer x (client) -> minute of the day, with the window of the gesture's start
+  const boxRef = useRef(null), pinch = useRef(null)
+  const minuteAt = (clientX, w = win) => { const r = boxRef.current?.getBoundingClientRect(); if (!r) return null; return w.m0 + (((clientX - r.left) / r.width) * CW - P.left) / pw * (w.m1 - w.m0) }
+  const onZoomTouchStart = e => {
+    if (e.touches.length === 2) {
+      const [a, b] = e.touches
+      pinch.current = { kind: 'pinch', d0: Math.abs(a.clientX - b.clientX) || 1, w0: win, c0: minuteAt((a.clientX + b.clientX) / 2) }
+    } else if (e.touches.length === 1 && zoomed) {
+      // one finger slides the window, except from the cursor's grip (that moves the cursor)
+      const x = e.touches[0].clientX, r = boxRef.current?.getBoundingClientRect()
+      const nearCursor = pinned && r && Math.abs(x - (r.left + mx(hm) / CW * r.width)) <= 40
+      pinch.current = nearCursor ? null : { kind: 'pan', x0: x, w0: win }
+    }
+  }
+  const onZoomTouchMove = e => {
+    const p = pinch.current; if (!p) return
+    const r = boxRef.current?.getBoundingClientRect(); if (!r) return
+    if (p.kind === 'pinch' && e.touches.length === 2) {
+      const [a, b] = e.touches, d = Math.abs(a.clientX - b.clientX) || 1
+      const span = (p.w0.m1 - p.w0.m0) * p.d0 / d
+      // the minute that was under the fingers' middle stays under it
+      const fx = (((a.clientX + b.clientX) / 2 - r.left) / r.width * CW - P.left) / pw
+      const s2 = Math.max(60, Math.min(DAY_MIN, span)), m0 = Math.max(0, Math.min(DAY_MIN - s2, p.c0 - fx * s2))
+      setWin({ m0, m1: m0 + s2 })
+    } else if (p.kind === 'pan' && e.touches.length === 1) {
+      const dm = -(e.touches[0].clientX - p.x0) / r.width * CW / pw * (p.w0.m1 - p.w0.m0)
+      setWin(clampWin((p.w0.m0 + p.w0.m1) / 2 + dm, p.w0.m1 - p.w0.m0))
+    }
+  }
+  const onZoomTouchEnd = e => { if (e.touches.length === 0) pinch.current = null; else if (e.touches.length === 1 && pinch.current?.kind === 'pinch') pinch.current = { kind: 'pan', x0: e.touches[0].clientX, w0: winRef.current } }
+  const winRef = useRef(win); winRef.current = win
+  useEffect(() => {
+    const el = boxRef.current; if (!el) return
+    const wheel = e => {
+      const w = winRef.current, r = el.getBoundingClientRect()
+      const fx = ((e.clientX - r.left) / r.width * CW - P.left) / pw
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); const dm = e.deltaX / r.width * CW / pw * (w.m1 - w.m0); setWin(clampWin((w.m0 + w.m1) / 2 + dm, w.m1 - w.m0)); return }
+      if (!e.ctrlKey && !e.altKey && w.m1 - w.m0 >= DAY_MIN - 1 && e.deltaY > 0) return   // whole day, wheel down: leave the page alone
+      e.preventDefault()
+      const c = w.m0 + fx * (w.m1 - w.m0), s2 = Math.max(60, Math.min(DAY_MIN, (w.m1 - w.m0) * (e.deltaY > 0 ? 1.25 : 0.8)))
+      const m0 = Math.max(0, Math.min(DAY_MIN - s2, c - fx * s2)); setWin({ m0, m1: m0 + s2 })
+    }
+    el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel)
+  }, [P.left, pw]) // eslint-disable-line react-hooks/exhaustive-deps
   const vy = v => P.top + (1 - v / yMax) * ph
 
   const band = pred?.curve?.length > 1
@@ -303,13 +356,17 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   ].filter(Boolean)
 
   return (
-    <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
+    <div ref={boxRef} data-no-swipe={active || zoomed || undefined} style={{ position: 'relative' }}
+      onTouchStart={onZoomTouchStart} onTouchMove={onZoomTouchMove} onTouchEnd={onZoomTouchEnd} onTouchCancel={() => { pinch.current = null }}>
       <svg width="100%" viewBox={`0 0 ${CW} ${H}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} {...gestures}
         role="img" aria-label={`Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
+        <TimeAxes H={H} yMax={yMax} fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} m0={win.m0} m1={win.m1} />
+        {/* what lies outside the window of the day shown is cut at the plot's edges (zoom, v1.35.0) */}
+        <defs><clipPath id="ecj-clip"><rect x={P.left} y={0} width={pw} height={H} /></clipPath></defs>
+        <g clipPath="url(#ecj-clip)">
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.05" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.05" />}
-        <TimeAxes H={H} yMax={yMax} fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} />
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
@@ -323,7 +380,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             night or unknown runs dimmed. */}
         <line x1={P.left} y1={P.top - 3} x2={P.left + pw} y2={P.top - 3} stroke="var(--border)" strokeWidth=".5" />
         {runs.map((r, i) => {
-          const x0 = mx(r.m0), x1 = mx(r.m1), c = r.cells[0], w = x1 - x0
+          // the part of the period inside the window of the day shown (zoom): wider periods have room for their values
+          const x0 = Math.max(P.left, mx(r.m0)), x1 = Math.min(P.left + pw, mx(r.m1)), c = r.cells[0], w = x1 - x0
+          if (w <= 0) return null
           // the period's values: mean outdoor temperature and humidity (observed), or the forecast's rain chance
           const sm = periodSummary(dayMs, r.m0, r.m1, weather || [], badges || new Map())
           // the period running now has no observation yet (JMA publishes an hour after it ends) and the forecast
@@ -353,7 +412,6 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           return (
             <g key={i}>
               <title>{label}</title>
-              {i > 0 && <line x1={x0} y1={2} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
               {/* every period outlined alike (v1.27.0): past, running or to come, no distinction */}
               <rect x={x0 + 1} y={1} width={Math.max(0, w - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />
               <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
@@ -392,19 +450,23 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {pred && <circle cx={mx(DAY_MIN)} cy={vy(pred.total)} r="4" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />}
         {hm != null && (pinned ? <CursorLine x={mx(hm)} y0={P.top} y1={P.top + ph} />
           : <line x1={mx(hm)} y1={P.top} x2={mx(hm)} y2={P.top + ph} stroke="var(--text2)" strokeWidth="0.8" strokeDasharray="3 2" pointerEvents="none" />)}
+        </g>
       </svg>
+      {zoomed && <button onClick={() => setWin({ m0: 0, m1: DAY_MIN })} className="hp-focus-visible" title="Whole day" aria-label="Show the whole day"
+        style={{ position: 'absolute', left: `${P.left / CW * 100}%`, bottom: `${(H - axisY + 6) / H * 100}%`, transform: 'translate(4px, 0)', padding: '1px 8px', borderRadius: 'var(--r-sm)',
+          border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', fontSize: 'var(--fs-xs)', fontFamily: 'var(--mono)', cursor: 'pointer', zIndex: 2 }}>1×</button>}
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
         {/* the time now, bold; under the point, larger (v1.29.0): the energy so far and the current load */}
-        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
-        {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place={nowMin > DAY_MIN * 0.7 ? 'below-left' : 'below-right'} lines={[
+        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
+        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place={(nowMin - win.m0) / (win.m1 - win.m0) > 0.7 ? 'below-left' : 'below-right'} lines={[
           { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-md)' },
           { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-sm)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
         {/* always above its point (v1.22.0): the plot makes room for it (headroom above) */}
-        {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place="above-left" lines={[
+        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place="above-left" lines={[
           { text: `${pred.total.toFixed(2)}kWh ・ ${fmtYen(costPred)}`, bold: true },
           ...(best?.total > 0 ? [(() => { const d = pred.total / best.total - 1
             return { parts: [{ text: `vs best : ${best.total.toFixed(1)}kWh ` },

@@ -1,7 +1,7 @@
 // Rooms for the timeline, derived from the floor plan editor (no second source of truth):
 // zones come from the walls (detectZones, flood fill), sensors and appliances are assigned to the
-// zone containing them. A zone is named after the appliances and furniture it contains when the plan
-// has any ("Zone 2 · Fridge, Microwave"), otherwise "Zone N".
+// zone containing them. A zone carries the name given to it on the plan (floor.zoneNames), else "Zone N"
+// (v1.35.0), and its colour (zoneColors.js).
 import { detectZones, assignSensorsToZones } from '../editor/zoneDetection.js'
 import { ROOM_COLORS, zoneColor, zoneKey } from './zoneColors.js'
 import { raySegIntersect } from '../editor/FloorPlanEditor.jsx'
@@ -29,13 +29,12 @@ export function roomsFromPlan(db) {
     zones.forEach((z, i) => {
       const inZone = el => zoneOfPoint(el.x + (el.w || 0) / 2, el.y + (el.h || 0) / 2, zones) === z.id
       const appliances = (f.appliances || []).filter(inZone).map(x => ({ label: x.label, watts: x.watts }))
-      const furniture = (f.furniture || []).filter(inZone).map(x => x.label)
       const deviceIds = Object.entries(sensorZone).filter(([, zid]) => zid === z.id).map(([id]) => id)
-      const names = [...appliances.map(x => x.label), ...furniture].filter(Boolean).slice(0, 3)
       rooms.push({
         key: zoneKey(f, i),
         color: zoneColor(f, i),
-        label: names.length ? `Zone ${i + 1} · ${names.join(', ')}` : `Zone ${i + 1}`,
+        // the name given to the zone on the plan, else "Zone N" (v1.35.0: no more names from its appliances)
+        label: (f.zoneNames?.[i] || '').trim() || `Zone ${i + 1}`,
         floor: f.name || '',
         deviceIds, appliances,
       })

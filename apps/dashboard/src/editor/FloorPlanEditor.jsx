@@ -2136,13 +2136,6 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
         </>}
 
 
-        {mode==='navigate'&&(
-          <button onClick={()=>{setDrawingAnalysis(d=>d===null?{}:null)}} className="hp-focus-visible" style={{
-            padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',
-            border:drawingAnalysis!==null?'none':'0.5px solid var(--border)',
-            background:drawingAnalysis!==null?'var(--accent-vivid)':'transparent',color:drawingAnalysis!==null?'#fff':'var(--text3)',
-          }}>▦ Analyser une zone</button>
-        )}
 
         {/* the floor shown (v1.34.0: the floating Structure widget is gone; editing it is in the edit column) */}
         {(()=>{const opts=db.buildings.flatMap(b=>b.apartments.flatMap(a=>a.floors.map(f=>({b,a,f}))))
@@ -2159,7 +2152,10 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
         </div>}
         {/* the picked zone's colour, changed here and kept in the plan (floor.zoneColors) */}
         {zoneView&&selZone&&<label style={{display:'flex',alignItems:'center',gap:4,fontSize:'var(--fs-xs)',color:'var(--text2)'}}>
-          Zone {selZone.i+1}
+          {/* the zone's name (v1.35.0): shown in the Sensors charts; empty = "Zone N" */}
+          <input type="text" value={floor.zoneNames?.[selZone.i]||''} placeholder={`Zone ${selZone.i+1}`} maxLength={24} aria-label={`Name of zone ${selZone.i+1}`}
+            onChange={e=>{const v=e.target.value;updateFloor(f=>{const n={...(f.zoneNames||{})};if(v.trim())n[selZone.i]=v;else delete n[selZone.i];return{...f,zoneNames:n}})}}
+            style={{width:110,padding:'2px 6px',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text)',fontSize:'var(--fs-xs)'}}/>
           <input type="color" value={selZone.color} onChange={e=>{const c=e.target.value;updateFloor(f=>({...f,zoneColors:{...(f.zoneColors||{}),[selZone.i]:c}}))}}
             aria-label={`Colour of zone ${selZone.i+1}`} style={{width:26,height:20,padding:0,border:'0.5px solid var(--border)',borderRadius:4,background:'transparent',cursor:'pointer'}}/>
         </label>}

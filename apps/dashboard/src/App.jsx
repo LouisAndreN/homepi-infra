@@ -211,8 +211,11 @@ function Topbar({ current, also }){
       <div className="hp-topbar-brand" style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
       <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6 }}>
         <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}
-        {/* landscape floor plan in navigation (v1.34.0): Sensors shares the screen, named beside it */}
-        {also&&<><span style={{ width:1, height:14, background:'var(--border)', margin:'0 4px' }}/><span aria-hidden="true" style={{ color:also.color }}>{also.icon}</span>{also.label}</>}</span>
+</span>
+      {/* landscape floor plan in navigation (v1.34.0): Sensors shares the screen; its name stands over its half
+          (v1.35.0), where its charts start */}
+      {also&&<span style={{ position:'absolute', left:'calc(50% + var(--sp-4))', fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6, pointerEvents:'none' }}>
+        <span aria-hidden="true" style={{ color:also.color }}>{also.icon}</span>{also.label}</span>}
       {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
           and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}
       <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>
@@ -329,7 +332,9 @@ function AppInner(){
   }
   function onTouchStart(e){
     // A chart with a cursor (data-no-swipe) reads values under the finger; sliders keep their own gesture
-    if(e.touches.length>1||e.target.closest?.('[data-no-swipe], input[type="range"], input[type="color"]')){ touch.current=null; return }
+    // a second finger (a pinch, v1.35.0) ends any swipe the first one started, page put back
+    if(e.touches.length>1){ endDrag(touch.current); touch.current=null; return }
+    if(e.target.closest?.('[data-no-swipe], input[type="range"], input[type="color"], input[type="text"]')){ touch.current=null; return }
     // Floor plan in edit mode: dragging on the plan moves items; a swipe elsewhere on the tab (toolbar, panels) still navigates
     if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'&&e.target.closest?.('canvas, svg')){ touch.current=null; return }
     const box=scrollBoxOf(e.target)

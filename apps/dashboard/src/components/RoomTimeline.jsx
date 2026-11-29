@@ -282,7 +282,6 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   const otherEvs = evs.filter(e => e.kind !== 'teensy_update')
   const allEvents = [...otherEvs, ...updates.filter(u => !u.noReadings), ...luxEvents, ...routineEvents]   // marks through the charts
   const stripEvents = [...otherEvs, ...updates, ...luxEvents, ...routineEvents]
-  const appliancesByRoom = rooms.filter(r => r.appliances.length).map(r => `${r.label.split(' · ')[0]}: ${r.appliances.map(a => a.label).join(', ')}`)
   const kinds = ['gap', 'teensy_update', 'ota', 'capture', 'appliance', 'light', 'routine']
   const lanes = kinds.map(k => ({ kind: k, label: KIND_LABEL[k], items: k === 'gap' ? gaps.filter(g => !g.cause) : stripEvents.filter(e => e.kind === k) }))
     .filter(l => l.kind === 'gap' || l.kind === 'teensy_update' || l.kind === 'routine' || l.items.length)
@@ -315,8 +314,8 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
       </div>
 
       <div style={{ padding: '0 var(--sp-2)' }}>
-        <Panel id="power" title="Power" unit="W · whole home" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor {...panelProps}
-          note={`Per-room energy needs NILM Layer 1 (appliance labels).${appliancesByRoom.length ? ` On the plan: ${appliancesByRoom.join(' · ')}` : ''}`} />
+        {/* no text under the power chart (v1.35.0) */}
+        <Panel id="power" title="Power" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor {...panelProps} />
         {envPanels.map(({ m, series }) => (
           <Panel key={m.field} id={m.field} title={m.label} unit={m.unit} digits={m.digits} series={series} gaps={gaps} events={allEvents}
             zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} selKey={selKey} {...panelProps} />
