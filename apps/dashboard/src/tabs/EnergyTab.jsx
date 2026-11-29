@@ -271,7 +271,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // one. The plot starts lower when a point is too close to the top, never the label under its point.
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
-  P.top += Math.round(Math.max(headroom(labelPx(1, k) / px, fracOf(todayPts.at(-1)?.v), ph0),
+  P.top += Math.round(Math.max(headroom(((14 + 11) * k * 1.25 + 8) / px, fracOf(todayPts.at(-1)?.v), ph0),
     pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown, one finger slides it
@@ -367,15 +367,26 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.05" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.05" />}
-        {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
-          <g key={label}>
-            <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
-            {/* at the top of the plot, small: the icon, its time under it (v1.26.0) */}
-            <rect x={mx(m) - 11 * k} y={P.top + 1} width={22 * k} height={15 * k} rx="3" fill="var(--bg)" opacity="0.85" />
-            <text x={mx(m)} y={P.top + 1 + 8 * k} textAnchor="middle" fontSize={8 * k}>{icon}<title>{`${label} ${fmtClock(t)}`}</title></text>
-            <text x={mx(m)} y={P.top + 1 + 13.5 * k} textAnchor="middle" fontSize={4.5 * k} fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</text>
-          </g>
-        ))}
+        {/* Sunrise and sunset (v1.37.0): a pin on the day's curve at that time (today's line once passed, the
+            prediction before), in the colour of the moment, with its icon and time; no line through the plot */}
+        {[[rise, '🌅', sun?.sunrise, 'Sunrise', '#F5A623'], [set, '🌇', sun?.sunset, 'Sunset', '#E8590C']].map(([m, icon, t, label, col]) => {
+          if (m == null || m < 0 || m > DAY_MIN) return null
+          const v = m <= nowMin ? (todayDay ? cumAt(todayDay, m) : null) : (pred ? interpPred(pred.curve, m) : null)
+          if (!isNum(v)) return null
+          // pointing down when close to today's point, whose figures stand above it
+          const x = mx(m), y = vy(v), r = 6 * k, down = Math.abs(x - mx(nowMin)) < 80 * k, top = down ? y + 16 * k : y - 16 * k
+          return (
+            <g key={label} pointerEvents="none">
+              <title>{`${label} ${fmtClock(t)}`}</title>
+              <line x1={x} y1={y} x2={x} y2={down ? top - r : top + r} stroke={col} strokeWidth={1.4} />
+              <circle cx={x} cy={y} r={1.8} fill={col} />
+              <circle cx={x} cy={top} r={r} fill={col} stroke="var(--bg)" strokeWidth="1" />
+              <text x={x} y={top + 2.6 * k} textAnchor="middle" fontSize={7 * k}>{icon}</text>
+              <text x={x + r + 2} y={top + 2 * k} fontSize={5 * k} fill={col} fontFamily="monospace" fontWeight="700"
+                stroke="var(--bg)" strokeWidth="2.5" paintOrder="stroke">{fmtClock(t)}</text>
+            </g>
+          )
+        })}
         {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
             night or unknown runs dimmed. */}
         <line x1={P.left} y1={P.top - 3} x2={P.left + pw} y2={P.top - 3} stroke="var(--border)" strokeWidth=".5" />
@@ -458,10 +469,11 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
         {/* the time now, bold; under the point, larger (v1.29.0): the energy so far and the current load */}
-        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
-        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place={(nowMin - win.m0) / (win.m1 - win.m0) > 0.7 ? 'below-left' : 'below-right'} lines={[
-          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-md)' },
-          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-sm)' },
+        {/* today's point (v1.37.0): the energy so far and the current load above it, a little smaller; the time under it */}
+        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
+        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[
+          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-base)' },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-xs)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
@@ -493,8 +505,8 @@ const headroom = (room, frac, ph) => frac >= 1 ? 0 : Math.max(0, (room - frac * 
 function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
   return (
     <div aria-hidden="true" style={{ position: 'absolute', left: `${x / W * 100}%`, top: `${y / H * 100}%`, pointerEvents: 'none',
-      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)', 'above-right': 'translate(8px, calc(-100% - 6px))', above: 'translate(-50%, calc(-100% - 8px))' }[place],
-      textAlign: place === 'above' ? 'center' : place.endsWith('left') ? 'right' : 'left',
+      transform: { 'above-left': 'translate(calc(-100% - 8px), calc(-100% - 6px))', 'below-left': 'translate(calc(-100% - 8px), 6px)', 'below-right': 'translate(8px, 8px)', 'above-right': 'translate(8px, calc(-100% - 6px))', above: 'translate(-50%, calc(-100% - 8px))', below: 'translate(-50%, 8px)' }[place],
+      textAlign: place === 'above' || place === 'below' ? 'center' : place.endsWith('left') ? 'right' : 'left',
       fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
       {lines.map((l, i) => (
