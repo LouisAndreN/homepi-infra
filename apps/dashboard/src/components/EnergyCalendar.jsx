@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { calendarGrid } from '../energy/calendar.js'
 import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
-import { RETENTION_DAYS } from '../hooks/useDailyEnergy.js'
 
 // GitHub-style calendar of daily whole-home energy over a year: one cell per day, columns are weeks
 // (Monday first). Colour = quartile of the complete days (sequential, one hue, brighter = more). Partial
 // days (data coverage < 80%) are outlined; days without data stay empty. Data: hooks/useDailyEnergy.js.
 // The weather of each day is in the tooltip: an 11 px cell cannot carry icons (the month view does).
+// v1.14.0: the grid fits the width it is given (no sideways scrolling, so a swipe over it changes tab).
 
 export const SEQ = ['var(--bg3)', '#173a61', '#1f5a9c', '#2f7fd8', '#7fb8ff']   // level 0..4, validated hue (blue)
 const CELL = 11, GAP = 3, LEFT = 26, TOP = 14
@@ -14,10 +14,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const DAYS = ['Mon', '', 'Wed', '', 'Fri', '', '']
 
 export function EnergyCalendar({ energy, weatherKinds }) {
-  const { days, byKey, lv, ww, archiveSince } = energy
+  const { days, byKey, lv, ww } = energy
   const grid = useMemo(() => calendarGrid(Date.now()), [days.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const [tip, setTip] = useState(null)
-  const since = archiveSince ? new Date(archiveSince).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null
 
   const W = LEFT + grid.length * (CELL + GAP), H = TOP + 7 * (CELL + GAP)
   const monthLabels = []
@@ -26,8 +25,8 @@ export function EnergyCalendar({ energy, weatherKinds }) {
 
   return (
     <div>
-      <div data-no-swipe style={{ overflowX: 'auto', position: 'relative' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width={W * 1.25} style={{ display: 'block', maxWidth: 'none' }} role="img"
+      <div style={{ position: 'relative' }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: '40vh' }} role="img"
           aria-label={`Daily energy calendar, ${days.length} days with data`} onPointerLeave={() => setTip(null)}>
           {monthLabels.map(({ i, m }) => <text key={i} x={LEFT + i * (CELL + GAP)} y={9} fontSize="8" fill="var(--text3)">{MONTHS[m]}</text>)}
           {DAYS.map((d, r) => d && <text key={r} x={0} y={TOP + r * (CELL + GAP) + CELL - 2} fontSize="8" fill="var(--text3)">{d}</text>)}
@@ -45,7 +44,7 @@ export function EnergyCalendar({ energy, weatherKinds }) {
           }))}
         </svg>
         {tip && (
-          <div style={{ position: 'absolute', left: tip.x * 1.25, top: (tip.y + CELL) * 1.25 + 4, transform: tip.x > W * 0.6 ? 'translateX(-100%)' : 'none',
+          <div style={{ position: 'absolute', left: `${tip.x / W * 100}%`, top: `${(tip.y + CELL) / H * 100}%`, marginTop: 4, transform: tip.x > W * 0.6 ? 'translateX(-100%)' : 'none',
             pointerEvents: 'none', background: 'var(--bg2)', border: '0.5px solid var(--border)', borderRadius: 'var(--r-sm)', padding: '5px 8px',
             fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 2 }}>
             <div style={{ fontWeight: 700 }}>{new Date(tip.c.t).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}</div>
@@ -66,9 +65,6 @@ export function EnergyCalendar({ energy, weatherKinds }) {
         {(ww.weekday != null || ww.weekend != null) && (
           <span style={{ color: 'var(--text2)' }}>Weekdays <b style={{ fontFamily: 'var(--mono)' }}>{fmt(ww.weekday)}</b> ({ww.nWeekday} d) · Weekend <b style={{ fontFamily: 'var(--mono)' }}>{fmt(ww.weekend)}</b> ({ww.nWeekend} d)</span>
         )}
-      </div>
-      <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 4 }}>
-        Last {RETENTION_DAYS} days from the live readings; older days from the daily archive (kept one year, since {since || 'v1.4.0'}). Hover a day for its weather.
       </div>
     </div>
   )

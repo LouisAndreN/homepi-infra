@@ -153,3 +153,6 @@
 .hp-pager i.on { background:var(--text); opacity:1; }
 /* sub-tabs of one subject: neutral dots, the current one carries its name */
 .hp-pager i.lbl { width:auto; height:14px; padding:0 6px; border-radius:7px; font-size:9px; font-style:normal; line-height:14px; font-weight:700; color:var(--bg); white-space:nowrap; }
+.hp-pager.big { gap:7px; opacity:.9; }
+.hp-pager.big i { width:9px; height:9px; border-radius:5px; }
+.hp-pager.big i.lbl { width:auto; height:20px; line-height:20px; padding:0 10px; border-radius:10px; font-size:11px; }

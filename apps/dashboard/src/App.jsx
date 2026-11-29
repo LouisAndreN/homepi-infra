@@ -33,14 +33,14 @@ const CSS = `
   /* v1.13.0: no sidebar nor bottom bar. The top bar shows the tab you are on; the main-tab pager
      (MainPager) sits along the axis that changes it: data-nav = bottom (portrait) or compact/full (landscape) */
   .hp-topbar{ display:flex; }
-  .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:4px; flex-shrink:0; }
-  .hp-mainpager.v{ flex-direction:column; width:26px; border-left:0.5px solid var(--border); }
-  .hp-mainpager.h{ height:30px; border-top:0.5px solid var(--border); padding-bottom:env(safe-area-inset-bottom); }
-  .hp-mainpager button{ display:flex; align-items:center; justify-content:center; width:18px; height:18px; padding:0; border-radius:9px;
-    border:1px solid transparent; background:none; cursor:pointer; color:var(--text3); font-size:12px; transition:all .28s var(--ease); }
-  .hp-mainpager button i{ display:block; width:6px; height:6px; border-radius:3px; background:var(--text3); opacity:.5; }
+  .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; }
+  .hp-mainpager.v{ flex-direction:column; width:44px; }
+  .hp-mainpager.h{ height:48px; padding-bottom:env(safe-area-inset-bottom); }
+  .hp-mainpager button{ display:flex; align-items:center; justify-content:center; width:26px; height:26px; padding:0; border-radius:13px;
+    border:1.5px solid transparent; background:none; cursor:pointer; color:var(--text3); font-size:16px; transition:all .28s var(--ease); }
+  .hp-mainpager button i{ display:block; width:10px; height:10px; border-radius:5px; background:var(--text3); opacity:.55; }
   .hp-mainpager button:hover i{ opacity:1; }
-  .hp-mainpager button.on{ width:22px; height:22px; border-radius:11px; font-size:13px; }
+  .hp-mainpager button.on{ width:38px; height:38px; border-radius:19px; font-size:20px; }
   .hp-tabtoast{ position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); z-index:30; pointer-events:none;
     display:flex; align-items:center; gap:10px; padding:10px 18px; border-radius:14px; border:1px solid; font-weight:700;
     font-size:var(--fs-md); background:color-mix(in srgb, var(--bg2) 92%, transparent); box-shadow:var(--shadow-3);
@@ -170,7 +170,7 @@ function RefreshButton({ label }){
 function NewVersionBanner(){
   if (!useNewVersion()) return null
   return (
-    <div role="status" style={{ position:'fixed', left:'50%', bottom:42, transform:'translateX(-50%)', zIndex:900,
+    <div role="status" style={{ position:'fixed', left:'50%', bottom:58, transform:'translateX(-50%)', zIndex:900,
       display:'flex', alignItems:'center', gap:'var(--sp-3)', padding:'var(--sp-2) var(--sp-3)', borderRadius:'var(--r-md, 10px)',
       background:'var(--bg2)', border:'0.5px solid var(--accent-vivid)', boxShadow:'var(--shadow-3)', fontSize:'var(--fs-sm)' }}>
       <span>A new dashboard version is deployed (running {APP_VERSION}).</span>
