@@ -16,7 +16,7 @@ import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
 import { dayCost, monthCost } from '../energy/tariff.js'
 import { expandRoutines } from '../energy/routines.js'
-import { dayCells, cellRuns, cellIcon, cellLabel, iconOf, WEATHER_KINDS } from '../energy/weather.js'
+import { dayCells, cellRuns, smoothCells, cellIcon, cellLabel, iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { dayFeatures, nearest, similarPrediction, similarTotals } from '../energy/similar.js'
 import { monthCumulative } from '../energy/monthCumulative.js'
 import { hourBadges, periodSummary, badgeText, NOTABLE } from '../energy/notable.js'
@@ -287,8 +287,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // moon for a night hour (sky not observed) or a question mark (no data). Day or night from the sun.
   const isNight = t => { const m = toM(t); return rise != null && set != null ? (m < rise || m >= set) : (m < 360 || m >= 1080) }
   const cells = useMemo(() => dayCells(weather || [], forecast || [], dayMs, isNight), [weather, forecast, dayMs, rise, set]) // eslint-disable-line react-hooks/exhaustive-deps
-  const runs = useMemo(() => cellRuns(cells), [cells])
-  const hc = hm == null ? null : cells[Math.min(23, Math.floor(hm / 60))]
+  const runs = useMemo(() => cellRuns(smoothCells(cells)), [cells])
+  const hc = hm == null ? null : cells[Math.min(23, Math.floor(hm / 60))]   // unsmoothed: the hour's own observed kind
   const activeRoutines = hm == null ? [] : (routines || []).filter(r => r.instant ? Math.abs(toM(r.start) - hm) <= 10 : toM(r.start) <= hm && hm <= toM(r.end))
   const rows = hm == null ? null : [
     hm <= nowMin && todayDay && { label: 'Today', value: fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
@@ -324,6 +324,12 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           const x0 = mx(r.m0), x1 = mx(r.m1), c = r.cells[0], w = x1 - x0
           // the period's values: mean outdoor temperature and humidity (observed), or the forecast's rain chance
           const sm = periodSummary(dayMs, r.m0, r.m1, weather || [], badges || new Map())
+          // the period running now has no observation yet (JMA publishes an hour after it ends) and the forecast
+          // carries no temperature: it shows the last observed hour of the 3 before it, named in the tooltip (v1.25.0)
+          const running = r.m0 <= nowMin && nowMin < r.m1
+          const nowMs = dayMs + nowMin * 60000
+          const lastObs = running && !isNum(sm.temp) ? [...(weather || [])].reverse().find(h => h.t <= nowMs && h.t >= nowMs - 3 * 3600e3 && isNum(h.temp)) : null
+          if (lastObs) { sm.temp = lastObs.temp; if (isNum(lastObs.rh)) sm.rh = lastObs.rh }
           const pops = r.cells.map(x => x.slot?.pop).filter(isNum)
           // temperature, then the drop for the humidity (v1.20.0: no umbrella, the forecast's rain chance is in the tooltip)
           const vals = [isNum(sm.temp) && `${Math.round(sm.temp)}°`, isNum(sm.rh) && `💧${Math.round(sm.rh)}%`].filter(Boolean).join(' ')
@@ -339,7 +345,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             : fits(icons.length, '') ? icons.join('')
             : icons.length && fits(1, '') ? icons[0] : ''
           const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
-            isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`,
+            isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`, lastObs && `(observed ${fmtClock(lastObs.t)}, last available)`,
             r.src === 'fc' && pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
           const y1 = 3 + 14 * k
           return (

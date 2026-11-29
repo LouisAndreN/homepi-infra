@@ -1,5 +1,5 @@
 import { dayFeatures, distance, nearest, similarPrediction } from '../src/energy/similar.js'
-import { dayCells, cellRuns, cellIcon, cellLabel } from '../src/energy/weather.js'
+import { dayCells, cellRuns, cellIcon, cellLabel, smoothCells } from '../src/energy/weather.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const H = 3600e3, D0 = new Date(2026, 10, 29).getTime(), DAY = 24 * H
 
@@ -47,4 +47,17 @@ ok(cellIcon(cells[2]) === '🌙' && cellIcon(cells[15]) === '❔' && cellLabel(c
 const runs = cellRuns(cells)
 ok(runs[0].src === 'night' && runs[0].m0 === 0 && runs[0].m1 === 360 && runs.at(-1).m1 === 1440 && runs.reduce((s, r) => s + r.m1 - r.m0, 0) === 1440, 'runs cover the whole day')
 
-console.log(f ? `${f} FAILED` : 'all ok'); process.exit(f ? 1 : 0)
+console.log(f ? `${f} FAILED` : 'all ok'); 
+// smoothCells (v1.25.0): one dry observed hour between two of another kind takes theirs; wet hours stay
+{
+  const c = (i, kind, src = 'obs', isDay = true) => ({ i, src, kind, isDay })
+  const sm = smoothCells([c(9, 'cloudy'), c(10, 'clear'), c(11, 'partly'), c(12, 'clear'), c(13, 'clear'), c(14, 'rain'), c(15, 'clear'), c(16, 'clear', 'fc')])
+  ok(sm[2].kind === 'clear' && sm[2].kind0 === 'partly', 'a partly cloudy hour between two clear hours shows as clear, observed kind kept')
+  ok(sm[1].kind === 'clear' && !sm[1].kind0, 'an hour between two different kinds is left alone')
+  ok(sm[5].kind === 'rain', 'a wet hour is never absorbed')
+  ok(cellRuns(sm).filter(r => r.kind === 'clear' && r.src === 'obs')[0].m1 - cellRuns(sm).filter(r => r.kind === 'clear' && r.src === 'obs')[0].m0 === 240, '10:00-14:00 one clear period')
+  const sm2 = smoothCells([c(1, 'clear'), c(2, 'partly'), c(3, 'clear', 'fc')])
+  ok(sm2[1].kind === 'partly', 'a forecast neighbour does not count')
+}
+console.log(f ? `${f} FAILED` : 'all ok');
+process.exit(f ? 1 : 0)

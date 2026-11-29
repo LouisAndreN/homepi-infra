@@ -163,6 +163,20 @@ export function dayCells(hours, slots, dayMs, isNight) {
   return cells
 }
 
+// One observed hour of a dry kind between two observed hours of another, same kind (v1.25.0): shown as its
+// neighbours' kind, so the strip is not cut into one-hour periods too narrow for their values. AMeDAS gives
+// the sky from the hour's sunshine, which swings clear / partly cloudy from one hour to the next (the same rule
+// as dayKinds: a single hour of partly cloudy between two clear hours is noise). The observed kind stays in
+// kind0, for the hour's tooltip. Wet hours (rain, snow...) are never absorbed.
+export function smoothCells(cells) {
+  return cells.map((c, i) => {
+    const a = cells[i - 1], b = cells[i + 1]
+    if (c.src !== 'obs' || !a || !b || a.src !== 'obs' || b.src !== 'obs' || WEATHER_KINDS[c.kind]?.wet) return c
+    if (a.kind !== b.kind || a.kind === c.kind || a.isDay !== c.isDay || b.isDay !== c.isDay) return c
+    return { ...c, kind: a.kind, kind0: c.kind }
+  })
+}
+
 // Consecutive cells with the same source, kind and day/night -> runs, in minutes from midnight
 export function cellRuns(cells) {
   const runs = []
