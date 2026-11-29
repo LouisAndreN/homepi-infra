@@ -31,7 +31,9 @@ const CSS = `
   /* viewport-fit=cover (index.html): the app draws under the system bars of a phone or tablet (Android's
      three-button bar, the status bar, a notch). The whole shell keeps out of them, in every orientation, so
      nothing (the main-tab pager at the bottom in landscape) ends up under a bar (v1.19.0) */
-  .hp-shell{ display:flex; height:100dvh; background:var(--bg); color:var(--text); box-sizing:border-box;
+  /* height: the window's inner height measured in JS (useAppHeight, v1.22.0). 100dvh alone is wrong on Android
+     after the app comes back from the background or is reloaded: it then includes the navigation bar */
+  .hp-shell{ display:flex; height:min(var(--app-h, 100dvh), 100dvh); background:var(--bg); color:var(--text); box-sizing:border-box;
     padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px); }
 
   /* v1.13.0: no sidebar nor bottom bar. The top bar shows the tab you are on; the main-tab pager
@@ -216,7 +218,25 @@ function Topbar({ current }){
   )
 }
 
+// Height of the app = window.innerHeight, kept in the CSS var --app-h (v1.22.0). Read again on every resize,
+// rotation, return to the app (visibilitychange, pageshow) and a moment after each of them: Android reports
+// the final size only once its system bars have settled.
+function useAppHeight(){
+  useEffect(()=>{
+    const timers=[]
+    const set=()=>document.documentElement.style.setProperty('--app-h',`${window.innerHeight}px`)
+    const settle=()=>{ set(); requestAnimationFrame(set); timers.push(setTimeout(set,250),setTimeout(set,1000)) }
+    const onVis=()=>{ if(document.visibilityState==='visible') settle() }
+    settle()
+    const evs=['resize','orientationchange','pageshow','focus']
+    evs.forEach(e=>window.addEventListener(e,settle))
+    document.addEventListener('visibilitychange',onVis)
+    return ()=>{ evs.forEach(e=>window.removeEventListener(e,settle)); document.removeEventListener('visibilitychange',onVis); timers.forEach(clearTimeout) }
+  },[])
+}
+
 function AppInner(){
+  useAppHeight()
   const{state}=useStore()
   const t=useT()
   const[tab,setTab]=useState(0)

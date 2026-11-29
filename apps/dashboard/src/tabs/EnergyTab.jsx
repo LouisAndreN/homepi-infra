@@ -220,12 +220,12 @@ function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD, k = 1, labelY }) 
       {ticks.map((v, i) => (
         <g key={i}>
           <line x1={pad.left} y1={vy(v)} x2={pad.left + pw} y2={vy(v)} stroke="var(--border)" strokeWidth=".5" />
-          <text x={pad.left - 5} y={vy(v) + 3 * k} textAnchor="end" fontSize={9 * k} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
+          <text x={pad.left - 4} y={vy(v) + 2.5 * k} textAnchor="end" fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
         </g>
       ))}
-      <text x={4 + 5 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={9 * k} fill="var(--text3)" transform={`rotate(-90,${4 + 5 * k},${pad.top + ph / 2})`}>{unit}</text>
+      <text x={3 + 4 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={7 * k} fill="var(--text3)" transform={`rotate(-90,${3 + 4 * k},${pad.top + ph / 2})`}>{unit}</text>
       {[0, 6, 12, 18, 24].map(h => (
-        <text key={h} x={mx(h * 60)} y={labelY ?? H - pad.bottom + 18} textAnchor={h === 24 ? 'end' : h === 0 ? 'start' : 'middle'} fontSize={9 * k} fill="var(--text3)" fontFamily="monospace">{h}:00</text>
+        <text key={h} x={mx(h * 60)} y={labelY ?? H - pad.bottom + 18} textAnchor={h === 24 ? 'end' : h === 0 ? 'start' : 'middle'} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{h}:00</text>
       ))}
     </g>
   )
@@ -237,15 +237,12 @@ function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD, k = 1, labelY }) 
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, lastDayKwh, H = 236 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
   const laneH = Math.round(6 + 3 * k), STRIP = Math.round(20 * k)
-  const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 10 + 10 * k), left: Math.round(26 + 20 * k) }
-  const { value: hm, pinned, bind, active } = useChartCursor()
-  const gestures = bind(...minuteBinding(P))
-  const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
+  const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 8 + 8 * k), left: Math.round(22 + 16 * k) }
 
   const todayPts = useMemo(() => {
     if (!todayDay) return []
@@ -259,8 +256,18 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const toM = t => (t - dayMs) / 60000
 
   // y axis in whole kWh: up to the prediction's range and the best similar day; with no prediction yet, up to the
-  // last day's total (v1.21.0), so the scale does not jump when the prediction arrives
-  const { max: yMax, ticks } = intScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (lastDayKwh || 0), 1))
+  // top of the previous day's prediction range (v1.22.0; its total when that cannot be computed), so the scale
+  // does not jump when the prediction arrives
+  const { max: yMax, ticks } = intScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (prevHi || lastDayKwh || 0), 1))
+  // Room above the points for their labels (v1.22.0): the time over today's point, the prediction over the last
+  // one. The plot starts lower when a point is too close to the top, never the label under its point.
+  const ph0 = H - P.top - P.bottom
+  const fracOf = v => isNum(v) ? 1 - v / yMax : 1
+  P.top += Math.round(Math.max(headroom(labelPx(1, k) / px, fracOf(todayPts.at(-1)?.v), ph0),
+    pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
+  const { value: hm, pinned, bind, active } = useChartCursor()
+  const gestures = bind(...minuteBinding(P))
+  const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
   const mx = m => P.left + (Math.max(0, Math.min(DAY_MIN, m)) / DAY_MIN) * pw
   const vy = v => P.top + (1 - v / yMax) * ph
 
@@ -321,7 +328,10 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           // when there is room; a narrow period keeps the weather icon and as many notable icons as fit
           const ICON = 13 * k, SMALL = ICON / 2   // half the weather icon (v1.20.0)
           const fits = (nIcons, text) => ICON + (nIcons || text ? 3 : 0) + nIcons * SMALL * 1.15 + (text ? text.length * SMALL * 0.6 + (nIcons ? 3 : 0) : 0) <= w - 4
+          // narrow period (v1.22.0): the temperature alone before giving up the values
+          const tOnly = isNum(sm.temp) ? `${Math.round(sm.temp)}°` : ''
           const side = fits(icons.length, vals) ? [icons.join(''), vals].filter(Boolean).join(' ')
+            : tOnly && fits(icons.length, tOnly) ? [icons.join(''), tOnly].filter(Boolean).join(' ')
             : fits(icons.length, '') ? icons.join('')
             : icons.length && fits(1, '') ? icons[0] : ''
           const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
@@ -377,9 +387,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
-        {/* whole-number axis (v1.21.0): little room above the last point, so the label goes under it when it is
-            near the top, not over the weather strip */}
-        {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place={vy(pred.total) - P.top < 45 * k ? 'below-left' : 'above-left'} lines={[
+        {/* always above its point (v1.22.0): the plot makes room for it (headroom above) */}
+        {pred && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place="above-left" lines={[
           { text: `${pred.total.toFixed(2)}kWh ・ ${fmtYen(costPred)}`, bold: true },
           ...(best?.total > 0 ? [(() => { const d = pred.total / best.total - 1
             return { parts: [{ text: `vs best : ${best.total.toFixed(1)}kWh ` },
@@ -395,6 +404,13 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
 // Colour of the gap between the day's prediction and its best similar day (v1.19.0): below it = a new best
 // (green), up to 10 % above yellow, up to 15 % orange, more red
 const gapColor = d => d < 0 ? 'var(--ok)' : d <= 0.10 ? '#E3C341' : d <= 0.15 ? 'var(--warn)' : 'var(--danger)'
+
+// Height of a PointLabel of n lines in CSS pixels (first line --fs-sm, the others --fs-xs, line-height 1.25,
+// 6 px off the point): used to keep room above a point so its label never covers the weather strip
+const labelPx = (n, k) => (12 + 11 * Math.max(0, n - 1)) * k * 1.25 + 8
+// Extra top padding (viewBox units) so that a point at fraction frac of the plot height from the top
+// (0 = top) has `room` units above it: room <= frac * (ph - extra) + extra
+const headroom = (room, frac, ph) => frac >= 1 ? 0 : Math.max(0, (room - frac * ph) / (1 - frac))
 
 function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
   return (
@@ -566,16 +582,17 @@ function Section({ title, right, children, last, fill }) {
 // that gives it the shape of that space, so the text keeps its size and the plot grows instead of shrinking
 function FillChart({ render, min = 200, max = 900 }) {
   const ref = useRef(null)
-  const [H, setH] = useState(260)
+  const [size, setSize] = useState({ H: 260, px: 1 })
   useEffect(() => {
     const el = ref.current; if (!el || !window.ResizeObserver) return
     const ro = new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect
-      if (width > 0 && height > 0) setH(Math.round(Math.max(min, Math.min(max, CW * height / width))))
+      if (width > 0 && height > 0) setSize({ H: Math.round(Math.max(min, Math.min(max, CW * height / width))), px: width / CW })
     })
     ro.observe(el); return () => ro.disconnect()
   }, [min, max])
-  return <div ref={ref} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>{render(H)}</div>
+  // render(H, px): px = CSS pixels per viewBox unit, to make room for the HTML labels (PointLabel)
+  return <div ref={ref} style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>{render(size.H, size.px)}</div>
 }
 
 function LiveDot({ stale }) {
@@ -590,9 +607,8 @@ function LiveDot({ stale }) {
 // bar = the month's limit up to that day, the sum of the days' limits, each the best of its similar days
 // (energy/similar.js similarTotals: weekday, routines and that day's weather; a day to come is matched on
 // weekday and routines only). Blue dashed bar on a day to come = the projection (energy/monthCumulative.js).
-// The figures sit on the chart: the month so far on today's bar, the end of the month and its gap to the limit
-// on the last one.
-const MPAD = { top: 34, right: 14, bottom: 36, left: 50 }
+// The figure sits on the chart: the end of the month and its gap to the limit, over the last bar.
+const MPAD = { top: 10, right: 14, bottom: 36, left: 50 }
 const keyOfYmd = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`
 const msOfKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getTime() }
 
@@ -636,12 +652,11 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   const proj = isCurrent ? rows.reduce((s, r) => s + (r.future ? (r.lim?.median || 0) : r.today ? Math.max(r.kwh || 0, r.lim?.median || 0) : (r.kwh || 0)), 0) : soFar
   const monthTotal = isCurrent ? proj : soFar
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
-  const costSoFar = monthCost(soFar, elapsed, contract), costEnd = monthCost(monthTotal, nDays, contract)
+  const costEnd = monthCost(monthTotal, nDays, contract)
 
   const k = useChartK()
-  const P = { ...MPAD, bottom: Math.round(14 + 22 * k), left: Math.round(26 + 20 * k) }, pw = CW - P.left - P.right, ph = H - P.top - P.bottom, slot = pw / nDays
+  const P = { ...MPAD, bottom: Math.round(12 + 18 * k), left: Math.round(22 + 16 * k) }, pw = CW - P.left - P.right, slot = pw / nDays
   const { max: yMax, ticks } = niceScale(Math.max(...acc.flatMap(r => [r.cum || 0, r.cumLim || 0, r.cumProj || 0]), 1))
-  const vy = v => P.top + (1 - v / yMax) * ph, base = P.top + ph
   const cx = i => P.left + (i + 0.5) * slot
   const { value: hi, bind, active } = useChartCursor()
   const gestures = bind(
@@ -651,8 +666,6 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   const label = first.toLocaleDateString(undefined, { year: 'numeric', month: 'long' })
   const navBtn = on => ({ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)',
     color: on ? 'var(--text)' : 'var(--text3)', cursor: on ? 'pointer' : 'default', fontSize: 'var(--fs-sm)', opacity: on ? 1 : 0.4 })
-  const todayRow = acc.find(r => r.today)
-  const nearEnd = isCurrent && elapsed >= nDays - 4
   const lastI = nDays - 1
 
   return (
@@ -669,9 +682,13 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
           ⚠ {[missing > 0 && `${missing} day${missing > 1 ? 's' : ''} without data`, partial > 0 && `${partial} partial day${partial > 1 ? 's' : ''}`].filter(Boolean).join(', ')}: month figures are lower bounds.
         </div>
       )}
-      <FillChart min={100} render={Hc => {
-        // the bars are drawn in a viewBox of height Hc (FillChart); the geometry above used H: rescale
-        const kk = (Hc - P.top - P.bottom) / ph, Y = v => P.top + (vy(v) - P.top) * kk, B = P.top + ph * kk
+      <FillChart min={100} render={(Hc, px) => {
+        // the bars are drawn in a viewBox of height Hc (FillChart). The plot starts lower when the last bar is
+        // too close to the top for its label (v1.22.0: the label always above the bar, as on the day chart)
+        const last = acc[lastI], lastTop = Math.max(last?.cum || 0, last?.cumProj || 0, last?.cumLim || 0)
+        const ph0 = Hc - P.top - P.bottom
+        const top = P.top + Math.round(monthTotal > 0 ? headroom(labelPx(isNum(gap) ? 2 : 1, k) / px, 1 - lastTop / yMax, ph0) : 0)
+        const phc = Hc - top - P.bottom, Y = v => top + (1 - v / yMax) * phc, B = top + phc
         return (
           <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
             <svg width="100%" viewBox={`0 0 ${CW} ${Hc}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img"
@@ -679,40 +696,34 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
               {ticks.map(v => (
                 <g key={v}>
                   <line x1={P.left} y1={Y(v)} x2={CW - P.right} y2={Y(v)} stroke="var(--border)" strokeWidth=".5" />
-                  <text x={P.left - 5} y={Y(v) + 3 * k} textAnchor="end" fontSize={9 * k} fill="var(--text3)" fontFamily="monospace">{v}</text>
+                  <text x={P.left - 4} y={Y(v) + 2.5 * k} textAnchor="end" fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{v}</text>
                 </g>
               ))}
-              <text x={4 + 5 * k} y={P.top + ph * kk / 2} fontSize={9 * k} fill="var(--text3)" transform={`rotate(-90 ${4 + 5 * k} ${P.top + ph * kk / 2})`} textAnchor="middle">kWh</text>
+              <text x={3 + 4 * k} y={top + phc / 2} fontSize={7 * k} fill="var(--text3)" transform={`rotate(-90 ${3 + 4 * k} ${top + phc / 2})`} textAnchor="middle">kWh</text>
               {acc.map((r, i) => {
                 const fw = slot * 0.84, bw = slot * 0.56
                 return (
                   <g key={r.key}>
-                    {hi === i && <rect x={P.left + i * slot} y={P.top - 4} width={slot} height={B - P.top + 4} fill="var(--bg2)" />}
+                    {hi === i && <rect x={P.left + i * slot} y={top - 4} width={slot} height={B - top + 4} fill="var(--bg2)" />}
                     {isNum(r.cum) && r.cum > 0 && <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
                       fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />}
                     {r.future && isNum(r.cumProj) && <rect x={cx(i) - bw / 2} y={Y(r.cumProj)} width={bw} height={Math.max(0, B - Y(r.cumProj))} rx={Math.min(3, bw / 3)}
                       fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />}
                     {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(r.cumLim)} width={fw} height={Math.max(0, B - Y(r.cumLim))} rx={Math.min(3, fw / 3)}
                       fill="none" stroke="var(--text3)" strokeWidth="1.1" strokeDasharray="3 2" />}
-                    {r.kinds[0] && slot >= 10 * k && <text x={cx(i)} y={B + 11 * k} textAnchor="middle" fontSize={9 * k}>{iconOf(r.kinds[0])}</text>}
-                    {(r.d === 1 || r.d % 5 === 0) && !(isCurrent && Math.abs(r.d - elapsed) === 1) && <text x={cx(i)} y={B + 22 * k} textAnchor="middle" fontSize={9 * k} fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
-                    {r.today && r.d % 5 !== 0 && r.d !== 1 && <text x={cx(i)} y={B + 22 * k} textAnchor="middle" fontSize={9 * k} fill="var(--text)" fontWeight="700" fontFamily="monospace">{r.d}</text>}
+                    {r.kinds[0] && slot >= 8 * k && <text x={cx(i)} y={B + 9 * k} textAnchor="middle" fontSize={7 * k}>{iconOf(r.kinds[0])}</text>}
+                    {(r.d === 1 || r.d % 5 === 0) && !(isCurrent && Math.abs(r.d - elapsed) === 1) && <text x={cx(i)} y={B + 17 * k} textAnchor="middle" fontSize={7 * k} fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
+                    {r.today && r.d % 5 !== 0 && r.d !== 1 && <text x={cx(i)} y={B + 17 * k} textAnchor="middle" fontSize={7 * k} fill="var(--text)" fontWeight="700" fontFamily="monospace">{r.d}</text>}
                   </g>
                 )
               })}
               <line x1={P.left} y1={B} x2={CW - P.right} y2={B} stroke="var(--border-strong)" strokeWidth=".8" />
-              {hi != null && <CursorLine x={cx(hi)} y0={P.top} y1={B} />}
+              {hi != null && <CursorLine x={cx(hi)} y0={top} y1={B} />}
             </svg>
-            {/* figures on the bars: the month so far on today's, the month's end and its gap to the limit on the last */}
-            {isCurrent && todayRow && hi == null && !nearEnd && <PointLabel x={cx(todayRow.d - 1)} y={Y(Math.max(todayRow.cum || 0, todayRow.cumLim || 0))} W={CW} H={Hc}
-              place={todayRow.d > nDays * 0.6 ? 'above-left' : 'above-right'} lines={[
-                { text: `${soFar.toFixed(1)}kWh ・ ${costSoFar ? fmtYen(costSoFar.total) : '—'}`, bold: true },
-                { text: 'month so far' }]} />}
-            {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={P.top} W={CW} H={Hc} place="below-left" lines={[
-              // today close to the end of the month: one label, the month so far first (the two would collide)
-              // the same form and colours as the day's prediction (v1.21.0)
-              ...(isCurrent && nearEnd ? [{ text: `so far ${soFar.toFixed(1)}kWh ・ ${costSoFar ? fmtYen(costSoFar.total) : '—'}` }] : []),
-              { text: `${isCurrent ? 'Projected ' : ''}${monthTotal.toFixed(1)}kWh ・ ${costEnd ? fmtYen(costEnd.total) : '—'}`, bold: true },
+            {/* the month's figure on its last bar, as on the day chart (v1.22.0): "84.6kWh ・ ¥3,884" then
+                "vs best : 61.4kWh (+38%)", the gap coloured by gapColor; no "so far" label */}
+            {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left" lines={[
+              { text: `${monthTotal.toFixed(1)}kWh ・ ${costEnd ? fmtYen(costEnd.total) : '—'}`, bold: true },
               ...(isNum(gap) ? [{ parts: [{ text: `vs best : ${limit.toFixed(1)}kWh ` },
                 { text: `(${gap > 0 ? '+' : ''}${Math.round(gap * 100)}%)`, fill: gapColor(gap), bold: true }] }] : []),
             ]} />}
@@ -844,6 +855,20 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     return nearest(todayF, todayKwh, cands, ENERGY.similarDays)
   }, [histDays, weather.hours, forecast.slots, routines, todayKey, nowBucket, todayKwh]) // eslint-disable-line react-hooks/exhaustive-deps
   const pred = useMemo(() => similarPrediction(similar, todayKwh, nowMin, cumAt), [similar, nowMin, todayKwh])
+  // Top of yesterday's prediction range as it stood at its start (v1.22.0): the largest total among its similar
+  // days, compared on the whole of their weather. The day chart's axis goes up to it until today's prediction exists.
+  const prevHi = useMemo(() => {
+    const isWeekend = ms => [0, 6].includes(new Date(ms).getDay())
+    const yMs = addDays(today, -1).getTime()
+    const fOf = ms => dayFeatures({ dayMs: ms, weekend: isWeekend(ms), routineIds: routineIdsOn(ms), hours: weather.hours, tempUptoMs: ms + DAY_MIN * 60000 })
+    const cands = []
+    for (let i = 2; i <= ENERGY.similarPoolDays; i++) {
+      const d = histDays.get(dayKeyOf(addDays(today, -i)))
+      if (d && d.coverage >= ENERGY.minCoverage) cands.push({ day: d, soFar: 0, f: fOf(d.midnight) })
+    }
+    const near = nearest(fOf(yMs), 0, cands, ENERGY.similarDays)
+    return near.length ? Math.max(...near.map(c => c.day.total)) : null
+  }, [histDays, weather.hours, routines, todayKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Month to date before a given day (tiers are monthly). partial = the month
   // starts before the oldest day still in iot-hot (720 h retention).
@@ -891,7 +916,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last title="Cumulative energy today">
-            <FillChart min={100} render={H => <CumulativeChart H={H} badges={badges} lastDayKwh={yesterday?.total} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
