@@ -215,7 +215,7 @@ function CursorLine({ x, y0, y1 }) {
 // Axes of the day chart (v1.23.0): no grid. The y axis shows its bounds only (0 and the top); the x axis its
 // bounds (0:00, 24:00) and the times where the JMA weather changes (xMarks, minutes), the only divisions of the
 // day with sunrise and sunset (drawn on their own lines). A time too close to one already shown is left out.
-function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) {
+function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [] }) {
   const pw = CW - pad.left - pad.right, ph = H - pad.top - pad.bottom
   const mx = m => pad.left + (m / DAY_MIN) * pw
   const fs = 7 * k, fx = 4.5 * k                    // y bounds; the times smaller (v1.26.0)
@@ -229,7 +229,7 @@ function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = 
       {[0, yMax].map(v => (
         <text key={v} x={pad.left - 4} y={pad.top + (1 - v / yMax) * ph + 2.5 * k} textAnchor="end" fontSize={fs} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
       ))}
-      <text x={3 + 4 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={fs} fill="var(--text3)" transform={`rotate(-90,${3 + 4 * k},${pad.top + ph / 2})`}>{unit}</text>
+      {/* no unit label (v1.28.0): the figures on the points say kWh */}
       {marks.map(m => (
         <text key={m} x={mx(m)} y={labelY ?? H - pad.bottom + 18} textAnchor={m === DAY_MIN ? 'end' : m === 0 ? 'start' : 'middle'} fontSize={fx} fill="var(--text3)" fontFamily="monospace">{m === DAY_MIN ? '24:00' : fmtHM(m)}</text>
       ))}
@@ -248,7 +248,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
   const laneH = Math.round(6 + 3 * k), STRIP = Math.round(20 * k)
-  const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 8 + 8 * k), left: Math.round(22 + 16 * k) }
+  const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 8 + 8 * k), left: Math.round(8 + 10 * k) }
 
   const todayPts = useMemo(() => {
     if (!todayDay) return []
@@ -309,7 +309,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.05" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.05" />}
-        <TimeAxes H={H} yMax={yMax} unit="kWh" fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} />
+        <TimeAxes H={H} yMax={yMax} fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} />
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
@@ -579,11 +579,11 @@ function Legend({ items }) {
   )
 }
 
-function Section({ title, right, children, last, fill }) {
+function Section({ title, right, children, last, fill, center }) {
   return (
     <div style={{ padding: 'var(--sp-3) var(--sp-4)', borderBottom: last ? 'none' : '0.5px solid var(--border)',
       ...(fill ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : {}) }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-2)', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', justifyContent: center ? 'center' : 'space-between', alignItems: 'center', marginBottom: 'var(--sp-2)', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
         <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontWeight: 600 }}>{title}</div>
         {right}
       </div>
@@ -948,7 +948,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const dayView = (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-          <Section fill last title="Cumulative energy today">
+          <Section fill last center title="Cumulative energy today">
             <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
