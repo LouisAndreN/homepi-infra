@@ -247,7 +247,7 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, dayCostOf, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
@@ -330,13 +330,19 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     hm <= nowMin && todayDay && { label: 'Today', value: fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
     hm > nowMin && pred && { label: 'Prediction', value: fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
     best && { label: bestLabel, value: fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
-    // the gap to the best similar day at that time (v1.43.0), today's energy (or the prediction ahead) against it
+    // what the day so far weighs on the day's bill against the best similar day (v1.44.0): the energy used beyond it
+    // up to the cursor (today's, or the prediction's ahead of now), priced at today's tier, as a share of that best
+    // day's whole bill; colour as the prediction's gap
     (() => {
-      if (!best) return null
+      if (!best || !(best.total > 0) || !dayCostOf) return null
       const b = cumAt(best, hm), v = hm <= nowMin ? (todayDay ? cumAt(todayDay, hm) : null) : (pred ? interpPred(pred.curve, hm) : null)
-      if (!isNum(v) || !(b > 0)) return null
-      const d = v / b - 1
-      return { label: 'vs best', value: `${d > 0 ? '+' : ''}${Math.round(d * 100)}%`, valueColor: gapColor(d), stroke: 'transparent' }
+      if (!isNum(v)) return null
+      const base = dayCostOf(best.total), extra = dayCostOf(best.total + (v - b)) - base
+      if (!(base > 0)) return null
+      const d = extra / base
+      // v1.45.0: the direct consequences, energy and money, no percentage (its share still sets the colour)
+      const dk = v - b, sg = x => x >= 0 ? '+' : '−'
+      return { label: 'vs best', value: `${sg(dk)}${Math.abs(dk).toFixed(Math.abs(dk) < 1 ? 2 : 1)}kWh · ${sg(extra)}${fmtYen(Math.abs(extra))}`, valueColor: gapColor(d), stroke: 'transparent' }
     })(),
     hc && { label: `${cellIcon(hc)} ${cellLabel(hc)}`, stroke: 'transparent',
       value: [hc.hour && isNum(hc.hour.temp) && `${hc.hour.temp.toFixed(1)} °C`, hc.hour && isNum(hc.hour.rh) && `${Math.round(hc.hour.rh)} %RH`,
@@ -1017,7 +1023,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last center title={stacked ? 'Cumulative Energy・Today' : null}>
-            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} coverage={todayCoverage}
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract)} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
