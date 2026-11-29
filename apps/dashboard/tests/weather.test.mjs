@@ -1,4 +1,4 @@
-import { kindOf, parseWeather, dayKinds, weatherRuns, hourAt, iconOf, parseForecast, forecastRuns, slotAt } from '../src/energy/weather.js'
+import { moonIcon, moonPhase, kindOf, parseWeather, dayKinds, weatherRuns, hourAt, iconOf, parseForecast, forecastRuns, slotAt } from '../src/energy/weather.js'
 import { energyCost, dayCost, monthCost, tierAt } from '../src/energy/tariff.js'
 import { buildWeek, mondayOf } from '../src/energy/week.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
@@ -73,4 +73,10 @@ const w = buildWeek(now, key => key in tot ? { kwh: tot[key], coverage: 1 } : nu
 ok(w.days.length === 7 && w.days[3].partial && w.days[4].future && w.days[4].kwh === null && w.days[4].prevKwh === 8, 'Thursday partial, Friday future with last week shown')
 ok(w.thisSoFar === 38 && w.lastAtPoint === 9 + 9 + 9 + 6 && w.lastFull === 49 && w.prevDays === 5, `this week ${w.thisSoFar} vs last week at this point ${w.lastAtPoint}`)
 
+
+// Moon phase (v1.32.0): full moon 2026-11-24, last quarter about 2026-12-01, new moon about 2026-12-09
+ok(moonIcon(Date.UTC(2026, 10, 24, 12)) === '🌕', 'full moon on 2026-11-24')
+ok(moonIcon(Date.UTC(2026, 10, 29, 6)) === '🌖', 'waning gibbous on 2026-11-29')
+ok(moonIcon(Date.UTC(2026, 11, 9, 0)) === '🌑', 'new moon on 2026-12-09')
+ok(iconOf('clear', false, Date.UTC(2026, 10, 24, 12)) === '🌕' && iconOf('clear', false) === '🌙' && iconOf('partly', false, 0) === '☁️', 'clear night shows the moon of its time; without a time the crescent')
 console.log(f ? `${f} FAILED` : 'all ok'); process.exit(f ? 1 : 0)

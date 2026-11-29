@@ -1,5 +1,5 @@
 import { dayFeatures, distance, nearest, similarPrediction } from '../src/energy/similar.js'
-import { dayCells, cellRuns, cellIcon, cellLabel, smoothCells } from '../src/energy/weather.js'
+import { dayCells, cellRuns, cellIcon, cellLabel, smoothCells, moonIcon } from '../src/energy/weather.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const H = 3600e3, D0 = new Date(2026, 10, 29).getTime(), DAY = 24 * H
 
@@ -43,7 +43,7 @@ const isNight = t => { const h = new Date(t).getHours(); return h < 6 || h >= 17
 const cells = dayCells([{ t: D0 + 2 * H, kind: null }, { t: D0 + 9 * H, kind: 'clear', isDay: true }], [{ t: D0 + 12 * H, kind: 'rain' }], D0, isNight)
 ok(cells.length === 24 && cells[2].src === 'night' && cells[9].src === 'obs' && cells[12].src === 'fc' && cells[14].src === 'fc' && cells[15].src === 'unknown' && cells[20].src === 'night',
   'every hour has a cell: dry night = night, observed, forecast slot (3 h), daytime without data = unknown, night without data = night')
-ok(cellIcon(cells[2]) === '🌙' && cellIcon(cells[15]) === '❔' && cellLabel(cells[12]) === 'Rain (forecast)', 'icons and labels')
+ok(cellIcon(cells[2]) === moonIcon(D0 + 2.5 * H) && cellIcon(cells[15]) === '❔' && cellLabel(cells[12]) === 'Rain (forecast)', 'icons and labels (a dry night: the moon of that hour, v1.32.0)')
 const runs = cellRuns(cells)
 ok(runs[0].src === 'night' && runs[0].m0 === 0 && runs[0].m1 === 360 && runs.at(-1).m1 === 1440 && runs.reduce((s, r) => s + r.m1 - r.m0, 0) === 1440, 'runs cover the whole day')
 

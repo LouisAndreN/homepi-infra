@@ -181,8 +181,8 @@ function RefreshButton({ label }){
   return (
     <button onClick={() => { setBusy(true); hardRefresh() }} className="hp-focus-visible" title="Reload the dashboard (latest version and data)"
       aria-label="Reload the dashboard" style={{ display:'flex', alignItems:'center', gap:6, border:'0.5px solid var(--border)', background:'var(--bg2)',
-        color:'var(--text2)', cursor:'pointer', borderRadius:'var(--r-sm)', padding:'6px 14px', fontSize:'var(--fs-sm)', fontWeight:600 }}>
-      <span aria-hidden="true" style={{ display:'inline-block', fontSize:'var(--fs-xl)', lineHeight:1, animation: busy ? 'spin 0.8s linear infinite' : 'none' }}>⟳</span>{label}
+        color:'var(--text2)', cursor:'pointer', borderRadius:'var(--r-sm)', padding:'4px 10px', fontSize:'var(--fs-xs)', fontWeight:600 }}>
+      <span aria-hidden="true" style={{ display:'inline-block', fontSize:'var(--fs-md)', lineHeight:1, animation: busy ? 'spin 0.8s linear infinite' : 'none' }}>⟳</span>{label}
     </button>
   )
 }

@@ -36,7 +36,19 @@ export function kindOf(code) {
   return null
 }
 
-export const iconOf = (kind, isDay = true) => !kind ? '' : (!isDay && WEATHER_KINDS[kind].night) || WEATHER_KINDS[kind].icon
+// Phase of the moon at time ms (v1.32.0): mean synodic month from the new moon of 2000-01-06 18:14 UTC (within
+// about a day, enough for 8 icons) -> 0 new, 0.5 full. Seen from the northern hemisphere (lit side on the right
+// while waxing), as from Japan.
+const SYNODIC_DAYS = 29.530588853, NEW_MOON_2000 = Date.UTC(2000, 0, 6, 18, 14)
+export const moonPhase = ms => ((((ms - NEW_MOON_2000) / 864e5 / SYNODIC_DAYS) % 1) + 1) % 1
+export const moonIcon = ms => ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'][Math.round(moonPhase(ms) * 8) % 8]
+
+// The icon of a kind; at night the clear sky shows the moon of that time (t, ms) when it is given
+export const iconOf = (kind, isDay = true, t) => {
+  if (!kind) return ''
+  const n = !isDay && WEATHER_KINDS[kind].night
+  return n ? (n === '🌙' && t != null ? moonIcon(t) : n) : WEATHER_KINDS[kind].icon
+}
 
 // Flux rows {_time, _measurement, _field, _value} (weather and weather_daily, any bucket, duplicates allowed:
 // iot-hot and iot-archives hold the same points) -> hours sorted by time, and sunrise/sunset per local day.
@@ -153,11 +165,11 @@ export function dayCells(hours, slots, dayMs, isNight) {
     const t = dayMs + i * 3600e3
     const h = hours.find(x => x.t === t)
     const night = isNight(t + 1800e3)
-    if (h?.kind) cells.push({ i, src: 'obs', kind: h.kind, isDay: h.isDay !== false && !night, hour: h })
+    if (h?.kind) cells.push({ i, t: t + 1800e3, src: 'obs', kind: h.kind, isDay: h.isDay !== false && !night, hour: h })
     else {
       const s = slotAt(slots || [], t)
-      if (s) cells.push({ i, src: 'fc', kind: s.kind, isDay: !night, slot: s, hour: h || null })
-      else cells.push({ i, src: night ? 'night' : 'unknown', kind: null, isDay: !night, hour: h || null })
+      if (s) cells.push({ i, t: t + 1800e3, src: 'fc', kind: s.kind, isDay: !night, slot: s, hour: h || null })
+      else cells.push({ i, t: t + 1800e3, src: night ? 'night' : 'unknown', kind: null, isDay: !night, hour: h || null })
     }
   }
   return cells
@@ -194,6 +206,6 @@ export function cellRuns(cells) {
   return runs
 }
 
-export const cellIcon = c => c.src === 'night' ? NIGHT_UNKNOWN.icon : c.src === 'unknown' ? UNKNOWN.icon : iconOf(c.kind, c.isDay)
+export const cellIcon = c => c.src === 'night' ? (c.t != null ? moonIcon(c.t) : NIGHT_UNKNOWN.icon) : c.src === 'unknown' ? UNKNOWN.icon : iconOf(c.kind, c.isDay, c.t)
 export const cellLabel = c => c.src === 'night' ? NIGHT_UNKNOWN.label : c.src === 'unknown' ? UNKNOWN.label
   : `${WEATHER_KINDS[c.kind].label}${c.src === 'fc' ? ' (forecast)' : ''}`

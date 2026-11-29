@@ -382,8 +382,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             </g>
           )
         })}
-        {/* under the best similar day (the limit): a faint green, the zone where today beats it (v1.30.0) */}
-        {yPts.length > 1 && <polygon points={`${mx(yPts[0].m)},${vy(0)} ${yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${mx(yPts.at(-1).m)},${vy(0)}`} fill="var(--ok)" opacity="0.07" />}
+        {/* under the best similar day (the limit): a faint light green, the zone where today beats it (v1.30.0; lighter v1.32.0) */}
+        {yPts.length > 1 && <polygon points={`${mx(yPts[0].m)},${vy(0)} ${yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${mx(yPts.at(-1).m)},${vy(0)}`} fill="#8EF0B4" opacity="0.07" />}
         {band && <polygon points={band} fill="var(--accent-soft)" opacity="0.6" />}
         {yPts.length > 1 && <polyline points={yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--text3)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.7" />}
         {todayPts.length > 1 && <polyline points={todayPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
@@ -398,8 +398,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* the time now, bold; under the point, larger (v1.29.0): the energy so far and the current load */}
         {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
         {isNum(curKwh) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place={nowMin > DAY_MIN * 0.7 ? 'below-left' : 'below-right'} lines={[
-          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-lg)' },
-          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-base)' },
+          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-md)' },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-sm)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
@@ -958,7 +958,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               <Legend items={[
               { label: 'Today', stroke: 'var(--accent)' },
               { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
-              { label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: 'var(--ok)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
+              { label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               { label: 'Range of similar days', band: true },
               { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
