@@ -16,6 +16,7 @@ import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
 import { dayCost, monthCost } from '../energy/tariff.js'
 import { expandRoutines } from '../energy/routines.js'
+import { PRED_CACHE_KEY, storePred, unpackPred } from '../energy/predCache.js'
 import { dayCells, cellRuns, smoothCells, cellIcon, cellLabel, iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { dayFeatures, nearest, similarPrediction, similarTotals } from '../energy/similar.js'
 import { monthCumulative } from '../energy/monthCumulative.js'
@@ -240,8 +241,6 @@ function TimeAxes({ H, yMax, unit, fmtTick, pad = CPAD, k = 1, labelY, xMarks = 
 // (shaded, between sunset and sunrise) and the declared routines (lane under the time axis, outlined: declared,
 // not measured). Context never changes the curves: it only explains them.
 const ROUTINE = '#9887ef'
-// [first hour, last hour + 1] of each stretch of forecast cells in a run
-const fcSegs = cells => { const out = []; for (const c of cells) { if (c.src !== 'fc') continue; const l = out.at(-1); if (l && l[1] === c.i) l[1] = c.i + 1; else out.push([c.i, c.i + 1]) } return out }
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
@@ -355,11 +354,11 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             <g key={i}>
               <title>{label}</title>
               {i > 0 && <line x1={x0} y1={2} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
-              {/* dashed outline over the forecast hours of the period only (v1.26.0: one period may hold observed then forecast hours) */}
-              {fcSegs(r.cells).map(([a, b]) => <rect key={a} x={mx(a * 60) + 1} y={1} width={Math.max(0, mx(b * 60) - mx(a * 60) - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />)}
+              {/* every period outlined alike (v1.27.0): past, running or to come, no distinction */}
+              <rect x={x0 + 1} y={1} width={Math.max(0, w - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />
               <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
               {w >= ICON && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle">
-                <tspan fontSize={ICON} opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>{cellIcon(c)}</tspan>
+                <tspan fontSize={ICON} opacity={r.src === 'unknown' ? 0.55 : 1}>{cellIcon(c)}</tspan>
                 {side && <tspan fontSize={SMALL} dx={2} dy={-3 * k} fill="var(--text2)" fontFamily="var(--mono)">{side}</tspan>}
               </text>}
             </g>
@@ -872,7 +871,22 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     }
     return nearest(todayF, todayKwh, cands, ENERGY.similarDays)
   }, [histDays, weather.hours, forecast.slots, routines, todayKey, nowBucket, todayKwh]) // eslint-disable-line react-hooks/exhaustive-deps
-  const pred = useMemo(() => similarPrediction(similar, todayKwh, nowMin, cumAt), [similar, nowMin, todayKwh])
+  const predFresh = useMemo(() => similarPrediction(similar, todayKwh, nowMin, cumAt), [similar, nowMin, todayKwh])
+  // The last prediction of the day is kept in the browser (energy/predCache.js, v1.27.0): after a reload it
+  // shows at once (prediction, best similar day, axis) until the history is loaded and it is computed again
+  const [predCache, setPredCache] = useState(() => { try { return JSON.parse(localStorage.getItem(PRED_CACHE_KEY)) || {} } catch { return {} } })
+  useEffect(() => {
+    if (!predFresh) return
+    setPredCache(c => { const n = storePred(c, todayKey, predFresh); try { localStorage.setItem(PRED_CACHE_KEY, JSON.stringify(n)) } catch { /* storage full or blocked: memory only */ } return n })
+  }, [predFresh, todayKey])
+  const pred = useMemo(() => {
+    if (predFresh) return predFresh
+    const c = unpackPred(predCache[todayKey]?.pred)
+    if (!c) return null
+    // the part of the cached curve still ahead
+    const curve = c.curve.filter(p => p.m >= nowMin)
+    return curve.length ? { ...c, curve } : { ...c, curve: c.curve.slice(-1) }
+  }, [predFresh, predCache, todayKey, nowMin])
   // Top of yesterday's prediction range as it stood at its start (v1.22.0): the largest total among its similar
   // days, compared on the whole of their weather. The day chart's axis goes up to it until today's prediction exists.
   const prevHi = useMemo(() => {
@@ -885,8 +899,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
       if (d && d.coverage >= ENERGY.minCoverage) cands.push({ day: d, soFar: 0, f: fOf(d.midnight) })
     }
     const near = nearest(fOf(yMs), 0, cands, ENERGY.similarDays)
-    return near.length ? Math.max(...near.map(c => c.day.total)) : null
-  }, [histDays, weather.hours, routines, todayKey]) // eslint-disable-line react-hooks/exhaustive-deps
+    // history not loaded yet: the top of yesterday's range as first computed yesterday, kept in the browser
+    return near.length ? Math.max(...near.map(c => c.day.total)) : (predCache[dayKeyOf(addDays(today, -1))]?.hi0 ?? null)
+  }, [histDays, weather.hours, routines, todayKey, predCache]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Month to date before a given day (tiers are monthly). partial = the month
   // starts before the oldest day still in iot-hot (720 h retention).
@@ -943,7 +958,6 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               { label: 'Range of similar days', band: true },
-              { label: 'Forecast (JMA)', swatch: <span style={{ width: 16, height: 8, border: '1px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Night', swatch: <span style={{ width: 16, height: 8, background: 'var(--text3)', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
               // JMA terms: the source is named wherever its data is shown
