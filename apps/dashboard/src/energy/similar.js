@@ -102,3 +102,22 @@ export function similarPrediction(similar, todayKwh, nowMin, cumAt, dayMin = 144
   const best = similar.reduce((b, s) => (!b || s.day.total < b.day.total) ? s : b, null)
   return { total: todayKwh + median(rem), lo: todayKwh + Math.min(...rem), hi: todayKwh + Math.max(...rem), n: similar.length, curve, best: best.day }
 }
+
+// Similar days on whole-day totals (month chart, v1.12.0). For each target day: the k nearest of the poolDays
+// days before it (before today for a day still to come) that have enough data, compared on weekday or
+// weekend, routines and that day's weather when it is known (no energy term: the total is what is compared).
+//   targets: [{key, ms}] (ms = local midnight); pool: [{key, ms, kwh}] eligible days (coverage ok, before today)
+//   featuresOf(day) -> dayFeatures(...) of that day (cache it: it is called for every pair)
+// -> Map key -> { best, bestKey, median, n } ; best = the lowest total among them (the day's limit)
+export function similarTotals({ targets, pool, featuresOf, todayMs, poolDays = 28, k = 5, dayMs = 24 * H }) {
+  const out = new Map()
+  for (const t of targets) {
+    const end = Math.min(t.ms, todayMs), start = end - poolDays * dayMs
+    const cands = pool.filter(p => p.ms >= start && p.ms < end).map(p => ({ day: p, f: featuresOf(p), soFar: null }))
+    if (!cands.length) continue
+    const near = nearest(featuresOf(t), null, cands, k)
+    const best = near.reduce((b, c) => (!b || c.day.kwh < b.day.kwh) ? c : b, null)
+    out.set(t.key, { best: best.day.kwh, bestKey: best.day.key, median: median(near.map(c => c.day.kwh)), n: near.length })
+  }
+  return out
+}

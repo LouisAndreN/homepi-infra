@@ -34,25 +34,26 @@ const CSS = `
   .hp-nav-mobile{ display:none; }
   .hp-topbar{ display:none; }
 
-  /* Mobile < 768 : bottom tabs, seul choix ergonomique (zone de pouce) */
-  @media (max-width: 767px){
-    .hp-nav-mobile{ display:flex; }
-    .hp-topbar{ display:flex; }
-    .hp-main{ padding-bottom: var(--bottomnav-h); }
-  }
-
-  /* Tablet 768–1023: compact icon sidebar; a full sidebar
-     would take ~25% of the usable width in portrait for redundant text */
-  @media (min-width: 768px) and (max-width: 1023px){
-    .hp-nav-compact{ display:flex; }
-    .hp-topbar{ display:flex; }
-  }
-
-  /* Desktop ≥ 1024 : sidebar pleine, labels visibles, persistante */
-  @media (min-width: 1024px){
-    .hp-nav-desktop{ display:flex; }
-  }
+  /* Navigation by the screen's orientation (v1.12.0), set by App as data-nav on the shell:
+     bottom  = portrait, any size: the tabs in a row at the bottom (thumb zone)
+     compact = landscape under 1024 px: icon sidebar
+     full    = landscape from 1024 px: sidebar with labels
+     The screen orientation is used, not the window's: an on-screen keyboard shrinks the window of a phone in
+     portrait into "landscape" and would flip the layout while typing. */
+  .hp-shell[data-nav="bottom"] .hp-nav-mobile{ display:flex; }
+  .hp-shell[data-nav="bottom"] .hp-topbar{ display:flex; }
+  .hp-shell[data-nav="bottom"] .hp-main{ padding-bottom: var(--bottomnav-h); }
+  .hp-shell[data-nav="compact"] .hp-nav-compact{ display:flex; }
+  .hp-shell[data-nav="compact"] .hp-topbar{ display:flex; }
+  .hp-shell[data-nav="full"] .hp-nav-desktop{ display:flex; }
 `
+
+// Navigation mode from the screen's orientation (not the window's: see the CSS above)
+function navModeNow(){
+  const t=window.screen?.orientation?.type
+  const portrait=t?t.startsWith('portrait'):window.innerHeight>window.innerWidth
+  return portrait?'bottom':window.innerWidth>=1024?'full':'compact'
+}
 
 const TABS_META=[
   // {id:'system',   icon:'▣',color:'#378ADD'},
@@ -276,15 +277,17 @@ function AppInner(){
   })
   const touch=useRef(null)
   const mainTrack=useRef(null)
-  // Main navigation orientation: a sidebar (≥768 px: tablet, phone in landscape, desktop) lists the tabs
-  // vertically, the bottom bar (<768 px) horizontally. Swipes follow it (v1.10.0):
-  //   vertical nav   -> vertical swipe = main tab, horizontal swipe = sub-tab (Energy)
-  //   horizontal nav -> horizontal swipe = sub-tab, then main tab past the first/last sub-tab
-  const[navVertical,setNavVertical]=useState(()=>window.matchMedia?.('(min-width: 768px)').matches??true)
+  // Main navigation (v1.12.0): in portrait the tabs are a row at the bottom, in landscape a sidebar lists them
+  // vertically. Swipes follow it:
+  //   sidebar    -> vertical swipe = main tab, horizontal swipe = sub-tab (Energy)
+  //   bottom bar -> horizontal swipe = sub-tab, then main tab past the first/last sub-tab
+  const[navMode,setNavMode]=useState(navModeNow)
   useEffect(()=>{
-    const mq=window.matchMedia?.('(min-width: 768px)'); if(!mq)return
-    const on=e=>setNavVertical(e.matches); mq.addEventListener('change',on); return()=>mq.removeEventListener('change',on)
+    const on=()=>setNavMode(navModeNow())
+    window.addEventListener('resize',on); screen.orientation?.addEventListener?.('change',on)
+    return()=>{ window.removeEventListener('resize',on); screen.orientation?.removeEventListener?.('change',on) }
   },[])
+  const navVertical=navMode!=='bottom'
 
   const theme=state.settings.theme==='auto'
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
@@ -391,7 +394,7 @@ function AppInner(){
   return(
     <>
       <style>{CSS}</style>
-      <div data-theme={theme} className="hp-shell">
+      <div data-theme={theme} data-nav={navMode} className="hp-shell">
 
         <SidebarDesktop tabs={TABS} active={tab} onSelect={setTab} collapsed={sidebarCollapsed} onToggleCollapse={()=>setSidebarCollapsed(c=>!c)}/>
         <SidebarCompact tabs={TABS} active={tab} onSelect={setTab}/>
@@ -403,7 +406,11 @@ function AppInner(){
             style={{flex:1,overflow:'hidden',position:'relative'}}>
             {/* the tabs slide along the axis of the navigation: up/down beside a sidebar, left/right above the bottom bar */}
             {/* page rail beside a sidebar: the tabs are stacked vertically, a vertical swipe moves between them */}
-            {navVertical&&<div className="hp-pager v" aria-hidden="true">{TABS.map((t2,i)=><i key={t2.id} className={i===tab?'on':''}/>)}</div>}
+            {/* rail of the main tabs beside a sidebar: their icons and colours, so it reads as "another subject",
+                unlike the plain dots of the sub-tabs of one subject (Energy) */}
+            {navVertical&&<div className="hp-pager v main" aria-hidden="true">{TABS.map((t2,i)=>(
+              <b key={t2.id} className={i===tab?'on':''} style={{color:i===tab?t2.color:'var(--text3)',...(i===tab?{background:`color-mix(in srgb, ${t2.color} 22%, transparent)`,borderColor:t2.color}:{})}}>{t2.icon}</b>
+            ))}</div>}
             <div ref={mainTrack} style={navVertical
               ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
               :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
