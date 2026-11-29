@@ -32,7 +32,7 @@ export function roomsFromPlan(db) {
       const deviceIds = Object.entries(sensorZone).filter(([, zid]) => zid === z.id).map(([id]) => id)
       rooms.push({
         key: zoneKey(f, i),
-        color: zoneColor(f, i),
+        color: zoneColor(f, i, deviceIds.length > 0),
         // the name given to the zone on the plan, else "Zone N" (v1.35.0: no more names from its appliances)
         label: (f.zoneNames?.[i] || '').trim() || `Zone ${i + 1}`,
         floor: f.name || '',

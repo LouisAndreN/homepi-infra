@@ -10,7 +10,7 @@ import {
 import { ComfortScoreCard } from '../components/ComfortScoreCard.jsx'
 import { ComfortMonthChart } from '../components/ComfortMonthChart.jsx'
 import { AnalysisPanel } from './AnalysisPanel.jsx'
-import { detectZones } from './zoneDetection.js'
+import { detectZones, assignSensorsToZones } from './zoneDetection.js'
 import { zoneColor, zoneKey } from '../energy/zoneColors.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -1539,11 +1539,14 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
   const zoneView=mode==='navigate'&&view==='zone'
   useEffect(()=>{onDb?.(db)},[db]) // eslint-disable-line react-hooks/exhaustive-deps
   // the floor's zones, from its walls (zoneDetection.js, the same as the Sensors charts), each with its colour
-  const zones=useMemo(()=>detectZones(floor,raySegIntersect,d2).map((z,i)=>{
+  const zones=useMemo(()=>{const zs=detectZones(floor,raySegIntersect,d2)
+    // zones holding a placed sensor (the others are black by default: nothing measured there)
+    const withSensor=new Set(Object.values(assignSensorsToZones((floor.sensors||[]).filter(s=>s.deviceId),zs)))
+    return zs.map((z,i)=>{
     const cells=new Set(z.cells.map(c=>`${c.i},${c.j}`))
-    return{...z,i,key:zoneKey(floor,i),color:zoneColor(floor,i),cells,step:z.cells.length>1?Math.abs(z.cells[1].x-z.cells[0].x)||24:24,
+    return{...z,i,key:zoneKey(floor,i),color:zoneColor(floor,i,withSensor.has(z.id)),cells,step:z.cells.length>1?Math.abs(z.cells[1].x-z.cells[0].x)||24:24,
       x0:Math.min(...z.cells.map(c=>c.x)),y0:Math.min(...z.cells.map(c=>c.y)),list:z.cells}
-  }),[floor.walls,floor.zoneColors,floor.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  })},[floor.walls,floor.zoneColors,floor.sensors,floor.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // the zone under a point of the world: the zone whose grid cell is closest, within one cell
   const zoneAt=useCallback((x,y)=>{
     let best=null,bd=Infinity

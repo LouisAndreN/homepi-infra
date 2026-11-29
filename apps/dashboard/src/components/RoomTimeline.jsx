@@ -29,15 +29,16 @@ const RANGES = [
   { key: 'd3', label: '3 days', ms: 72 * 3600e3, every: '15m', gapEvery: '1m', gapS: 150 },
   { key: 'd7', label: '7 days', ms: 168 * 3600e3, every: '30m', gapEvery: '2m', gapS: 300 },
 ]
+// v1.36.0: an icon beside each name; the light (lux) chart is gone (it told little), and with it the
+// "light switched" events drawn from its steps
 const METRICS = [
-  { field: 'temperature', label: 'Temperature', unit: '°C', digits: 1 },
-  { field: 'humidity', label: 'Humidity', unit: '%RH', digits: 0 },
-  { field: 'co2', label: 'CO₂', unit: 'ppm', digits: 0 },
-  { field: 'lux', label: 'Light', unit: 'lux', digits: 0, compact: true },
+  { field: 'temperature', label: 'Temperature', icon: '🌡️', unit: '°C', digits: 1 },
+  { field: 'humidity', label: 'Humidity', icon: '💧', unit: '%RH', digits: 0 },
+  { field: 'co2', label: 'CO₂', icon: '🫧', unit: 'ppm', digits: 0 },
 ]
 const EVENT_COLOR = { teensy_update: 'var(--warn)', ota: 'var(--accent)', capture: 'var(--ok)', appliance: 'var(--ok)', light: '#d28e05', routine: '#9887ef' }
 const W = 640, PAD = { l: 52, r: 12, t: 8, b: 6 }, PW = W - PAD.l - PAD.r
-const LEGEND_W = 190
+const LEGEND_W = 118   // names and values condensed (v1.36.0), more room for the charts
 const pad2 = n => String(n).padStart(2, '0')
 const fmtT = (ms, long) => { const d = new Date(ms); return long ? `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
@@ -80,7 +81,7 @@ function EventMarks({ events, x, H }) {
   })
 }
 
-function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H = 96, selKey = null }) {
+function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H = 96, selKey = null }) {
   // a zone picked on the floor plan (v1.34.0): its line stands out, the others fade
   const dim = s => selKey != null && s.key !== selKey
   const all = series.flatMap(s => s.pts.map(p => p.v))
@@ -103,20 +104,19 @@ function Panel({ id, title, unit, digits, series, from, to, cursor, gestures, ga
   const ct = cursor.t
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, borderBottom: '0.5px solid var(--border)' }}>
-      <div style={{ padding: 'var(--sp-2) var(--sp-3)', fontSize: 'var(--fs-xs)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-          <span><b style={{ color: 'var(--text)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
-          <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-2xs)' }}>{ct != null ? (cursor.pinned ? 'pinned · now' : 'cursor · now') : 'now'}</span>
+      <div style={{ padding: 'var(--sp-1) var(--sp-2)', fontSize: 'var(--fs-2xs)', minWidth: 0 }}>
+        <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: 'var(--fs-xs)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span>
         </div>
         {series.map(s => {
           const last = s.pts.length ? s.pts[s.pts.length - 1].v : null
           const atC = nearest(s.pts, ct, step)
           return (
-            <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1, fontWeight: selKey != null && !dim(s) ? 700 : undefined }}>
-              <span style={{ width: 10, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }} title={s.label}>{s.label}</span>
-              {ct != null && <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)', minWidth: 38, textAlign: 'right' }}>{atC != null ? atC.toFixed(digits) : '—'}</span>}
-              <span style={{ fontFamily: 'var(--mono)', color: ct != null ? 'var(--text3)' : 'var(--text)', minWidth: 38, textAlign: 'right' }}>{last != null ? last.toFixed(digits) : '—'}</span>
+            // one value per zone: under the cursor when there is one, else the latest (its full name in the tooltip)
+            <div key={s.label} title={`${s.label} · now ${last != null ? last.toFixed(digits) : '—'}`} style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text2)', marginTop: 1, opacity: dim(s) ? 0.3 : 1, fontWeight: selKey != null && !dim(s) ? 700 : undefined }}>
+              <span style={{ width: 8, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{s.label}</span>
+              <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)', textAlign: 'right' }}>{(ct != null ? atC : last) != null ? (ct != null ? atC : last).toFixed(digits) : '—'}</span>
             </div>
           )
         })}
@@ -162,7 +162,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr` }}>
       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)' }}>
-        {lanes.map(l => <div key={l.kind} style={{ height: LH, display: 'flex', alignItems: 'center', padding: '0 var(--sp-3)' }}>{l.label}</div>)}
+        {lanes.map(l => <div key={l.kind} style={{ height: LH, display: 'flex', alignItems: 'center', padding: '0 var(--sp-2)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={l.label}>{l.label}</div>)}
       </div>
       <div style={{ position: 'relative' }}>
         <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label="Event timeline"
@@ -246,7 +246,7 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
     return classifyGaps(findGaps(times, from, to, R.gapS), evs)
   }, [presence.data, evs]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const powerSeries = [{ key: 'power', label: 'Whole home', color: 'var(--accent)', pts: sumLegs(power.data, legs).map(p => ({ t: p.t, v: p.w })) }]
+  const powerSeries = [{ key: 'power', label: 'Whole home', color: 'var(--text)', pts: sumLegs(power.data, legs).map(p => ({ t: p.t, v: p.w })) }]
   const envPanels = env.map(({ m, q }) => {
     const byRoom = new Map()
     for (const r of q.data) {
@@ -308,16 +308,13 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
             📌 {fmtT(pinT, true)} ✕
           </button>
         )}
-        <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
-          {plan ? `${rooms.length} zone${rooms.length === 1 ? '' : 's'} from the floor plan` : 'floor plan unavailable: sensors shown individually'} · double tap to place or remove the cursor, hold it to move it
-        </span>
       </div>
 
       <div style={{ padding: '0 var(--sp-2)' }}>
         {/* no text under the power chart (v1.35.0) */}
-        <Panel id="power" title="Power" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor {...panelProps} />
+        <Panel id="power" title="Power" icon="⚡" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor {...panelProps} />
         {envPanels.map(({ m, series }) => (
-          <Panel key={m.field} id={m.field} title={m.label} unit={m.unit} digits={m.digits} series={series} gaps={gaps} events={allEvents}
+          <Panel key={m.field} id={m.field} title={m.label} icon={m.icon} unit={m.unit} digits={m.digits} series={series} gaps={gaps} events={allEvents}
             zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} selKey={selKey} {...panelProps} />
         ))}
         <div style={{ height: 'var(--sp-2)' }} />
@@ -327,10 +324,10 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
       <div style={{ ...overlay, bottom: 0, padding: 'var(--sp-1) var(--sp-2) 0', borderTop: '0.5px solid var(--border)' }}>
         <EventStrip lanes={lanes} long={long} {...panelProps} />
         <div style={{ display: 'flex', gap: 'var(--sp-3)', flexWrap: 'wrap', padding: '2px var(--sp-3) var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
-          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="url(#hatch-strip)" /></svg> no NILM readings (not filled)</span>
-          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="var(--warn)" opacity="0.5" /></svg> Teensy update (hatched while there are no readings): values around it may be wrong</span>
-          <span>Light: lux steps (switching), daylight drift ignored · coarse at {R.every} resolution</span>
-          <span><svg width="14" height="8" aria-hidden="true"><rect x="1" y="1" width="12" height="6" fill="none" stroke="#9887ef" strokeWidth="1.5" /></svg> routine (declared, not measured)</span>
+          {/* short (v1.36.0): the details are in each mark's tooltip */}
+          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="url(#hatch-strip)" /></svg> no data</span>
+          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="var(--warn)" opacity="0.5" /></svg> Teensy update</span>
+          <span><svg width="14" height="8" aria-hidden="true"><rect x="1" y="1" width="12" height="6" fill="none" stroke="#9887ef" strokeWidth="1.5" /></svg> routine</span>
         </div>
       </div>
 

@@ -214,7 +214,7 @@ function Topbar({ current, also }){
 </span>
       {/* landscape floor plan in navigation (v1.34.0): Sensors shares the screen; its name stands over its half
           (v1.35.0), where its charts start */}
-      {also&&<span style={{ position:'absolute', left:'calc(50% + var(--sp-4))', fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6, pointerEvents:'none' }}>
+      {also&&<span style={{ position:'absolute', left:'calc(var(--fp-split, 50%) + 12px + var(--sp-4))', fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6, pointerEvents:'none' }}>
         <span aria-hidden="true" style={{ color:also.color }}>{also.icon}</span>{also.label}</span>}
       {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
           and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}

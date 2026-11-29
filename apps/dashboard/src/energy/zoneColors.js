@@ -4,6 +4,8 @@
 // (floor.zoneColors, by the zone's index). A zone's index follows the wall geometry: redrawing walls can renumber
 // zones, and their custom colours then follow the numbers.
 export const ROOM_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
-export const zoneColor = (floor, i) => floor?.zoneColors?.[i] || ROOM_COLORS[i % ROOM_COLORS.length]
+// A zone without any sensor (no measure to show) is black by default (v1.36.0); a colour set by hand wins
+export const NO_SENSOR_COLOR = '#000000'
+export const zoneColor = (floor, i, hasSensor = true) => floor?.zoneColors?.[i] || (hasSensor ? ROOM_COLORS[i % ROOM_COLORS.length] : NO_SENSOR_COLOR)
 // Same key in the plan and in the charts: "<floor id>:<zone index>"
 export const zoneKey = (floor, i) => `${floor?.id || floor?.name}:${i}`
