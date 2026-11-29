@@ -30,6 +30,7 @@ const DEFAULT_EDITOR = {
 
 const DEFAULT_SETTINGS = {
   language:'en', theme:'dark', defaultTimeWindow:'h24', refreshInterval:15,
+  chartText:1.3,   // size of the text in the charts (v1.16.0): 1 small .. 2 extra large, kept per device
   editor:DEFAULT_EDITOR,
 }
 

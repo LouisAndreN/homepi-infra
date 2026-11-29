@@ -57,6 +57,12 @@ export function SettingsTab(){
           </select>
         </Row>
 
+        <Row label="Chart text size" sub="Text in the charts (values, axes, legends, weather); kept on this device">
+          <select style={S} value={draft.chartText ?? 1.3} onChange={e=>set('chartText',parseFloat(e.target.value))}>
+            {[[1,'Small'],[1.3,'Medium'],[1.6,'Large'],[2,'Extra large']].map(([k,v])=><option key={k} value={k}>{v}</option>)}
+          </select>
+        </Row>
+
         <Row label={t.settings.refreshInterval} sub="How often metrics refresh">
           <input type="number" min="5" max="300" style={{...S,minWidth:80}} value={draft.refreshInterval} onChange={e=>set('refreshInterval',parseInt(e.target.value)||15)}/>
         </Row>

@@ -56,6 +56,8 @@ export function parseWeather(rows) {
     if (r._field === 'code') { h.code = v; h.kind = kindOf(v) }
     else if (r._field === 'is_day') h.isDay = v === 1
     else if (r._field === 'temp') h.temp = v
+    else if (r._field === 'rh') h.rh = v           // outdoor relative humidity (v1.16.0)
+    else if (r._field === 'wind') h.wind = v       // m/s, 10-min mean at the hour end (v1.16.0)
     else if (r._field === 'precip') h.precip = v
     else if (r._field === 'sun') h.sun = v
     else if (r._field === 'dist_km') h.distKm = v

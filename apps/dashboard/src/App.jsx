@@ -338,7 +338,8 @@ function AppInner(){
   return(
     <>
       <style>{CSS}</style>
-      <div data-theme={theme} data-nav={navMode} className="hp-shell">
+      {/* --chart-k: the chart text size chosen in Settings, for the HTML labels over the charts (v1.16.0) */}
+      <div data-theme={theme} data-nav={navMode} className="hp-shell" style={{ '--chart-k': state.settings.chartText ?? 1.3 }}>
 
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current}/>

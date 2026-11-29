@@ -10,8 +10,10 @@ Sunrise and sunset are computed here (NOAA solar position), with no request at a
 
 Measurements (bucket iot-hot through Telegraf; the hourly Influx task copies them to iot-archives):
   weather        one point per hour, stamped at the hour start: precip (mm, the hour), sun (h of sunshine in
-                 the hour), temp (C, at the hour end), is_day, dist_km (farthest station used), and code (a WMO
-                 weather code derived from the observations, see derive_code) when one can be told
+                 the hour), temp (C, at the hour end), rh (relative humidity %, at the hour end; v1.16.0; not "humidity", the field of the indoor sensors in the same bucket), wind (m/s, the
+                 10-minute mean at the hour end, not a gust; v1.16.0), is_day, dist_km (farthest station used),
+                 and code (a WMO weather code derived from the observations, see derive_code) when one can be told
+                 Each element comes from the nearest station that measures it (fewer stations measure humidity).
   weather_daily  one point per local day (00:00 Asia/Tokyo): sunrise, sunset (Unix seconds)
 What cannot be observed is left out, never guessed: cloud cover is not measured, so a dry night hour has
 no code (the dashboard shows no icon for it).
@@ -34,7 +36,7 @@ JST = dt.timezone(dt.timedelta(hours=9))
 UA = {"User-Agent": "homepi-weather/2 (home energy dashboard; hourly)"}
 STATE = os.environ.get("HOMEPI_WEATHER_STATE", "/var/lib/homepi/weather/state.json")
 ARCHIVE = os.environ.get("HOMEPI_WEATHER_ARCHIVE", "/var/lib/homepi/weather/amedas")
-ELEMS = ("precipitation1h", "sun1h", "temp")
+ELEMS = ("precipitation1h", "sun1h", "temp", "humidity", "wind")
 
 
 HOME_FILE = os.environ.get("HOMEPI_LOCATION_FILE", "/var/lib/homepi/location/home.json")
@@ -198,7 +200,9 @@ def hour_line(obs, table, hour_end_s, lat, lon):
     precip = value(obs, picks["precipitation1h"][0], "precipitation1h") if picks["precipitation1h"] else None
     sun = value(obs, picks["sun1h"][0], "sun1h") if picks["sun1h"] else None
     temp = value(obs, picks["temp"][0], "temp") if picks["temp"] else None
-    if precip is None and sun is None and temp is None:
+    hum = value(obs, picks["humidity"][0], "humidity") if picks["humidity"] else None
+    wind = value(obs, picks["wind"][0], "wind") if picks["wind"] else None
+    if precip is None and sun is None and temp is None and hum is None and wind is None:
         return None
     day_min = daylight_minutes(start, lat, lon)
     code = derive_code(precip, temp, sun, day_min)
@@ -207,6 +211,8 @@ def hour_line(obs, table, hour_end_s, lat, lon):
     if precip is not None: f.append(f"precip={precip:.1f}")
     if sun is not None: f.append(f"sun={sun:.2f}")
     if temp is not None: f.append(f"temp={temp:.1f}")
+    if hum is not None: f.append(f"rh={hum:.0f}")
+    if wind is not None: f.append(f"wind={wind:.1f}")
     f.append(f"is_day={1 if day_min >= 30 else 0}i")
     f.append(f"dist_km={max(p[1] for p in picks.values() if p):.1f}")
     return f"weather,source=jma-amedas {','.join(f)} {int(start)}000000000"

@@ -19,6 +19,7 @@ import { expandRoutines } from '../energy/routines.js'
 import { dayCells, cellRuns, cellIcon, cellLabel, iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { dayFeatures, nearest, similarPrediction, similarTotals } from '../energy/similar.js'
 import { monthCumulative } from '../energy/monthCumulative.js'
+import { hourBadges, periodSummary, badgeText, NOTABLE } from '../energy/notable.js'
 import { WEEKDAYS } from '../energy/week.js'
 
 // Sub-tabs of Energy, in swipe order (App.jsx swipes through them before moving to the next tab)
@@ -164,7 +165,7 @@ function ChartTooltip({ x, rows, title }) {
   return (
     <div style={{ position: 'absolute', top: 4, left, transform: flip ? 'translateX(calc(-100% - 10px))' : 'translateX(10px)',
       pointerEvents: 'none', background: 'var(--bg2)', border: '0.5px solid var(--border)', borderRadius: 'var(--r-sm)',
-      padding: '6px 8px', fontSize: 'var(--fs-2xs)', color: 'var(--text)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 2 }}>
+      padding: '6px 8px', fontSize: 'calc(var(--fs-2xs) * var(--chart-k, 1))', color: 'var(--text)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 2 }}>
       <div style={{ fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 3 }}>{title}</div>
       {rows.map(r => (
         <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: 6, lineHeight: 1.6 }}>
@@ -176,6 +177,10 @@ function ChartTooltip({ x, rows, title }) {
     </div>
   )
 }
+
+// Size of the text in the charts, from Settings (v1.16.0): SVG text is multiplied by it, and the paddings
+// that hold text grow with it; the HTML labels over the charts read it as the CSS variable --chart-k
+const useChartK = () => useStore().state.settings.chartText ?? 1.3
 
 // Minutes of the day <-> pointer, for the charts with a 0..24 h axis (padding P)
 function minuteBinding(P) {
@@ -198,7 +203,7 @@ function CursorLine({ x, y0, y1 }) {
   )
 }
 
-function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD }) {
+function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD, k = 1, labelY }) {
   const pw = CW - pad.left - pad.right, ph = H - pad.top - pad.bottom
   const mx = m => pad.left + (m / DAY_MIN) * pw
   const vy = v => pad.top + (1 - v / yMax) * ph
@@ -207,12 +212,12 @@ function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD }) {
       {ticks.map((v, i) => (
         <g key={i}>
           <line x1={pad.left} y1={vy(v)} x2={pad.left + pw} y2={vy(v)} stroke="var(--border)" strokeWidth=".5" />
-          <text x={pad.left - 5} y={vy(v) + 3} textAnchor="end" fontSize="9" fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
+          <text x={pad.left - 5} y={vy(v) + 3 * k} textAnchor="end" fontSize={9 * k} fill="var(--text3)" fontFamily="monospace">{fmtTick(v)}</text>
         </g>
       ))}
-      <text x={10} y={pad.top + ph / 2} textAnchor="middle" fontSize="9" fill="var(--text3)" transform={`rotate(-90,10,${pad.top + ph / 2})`}>{unit}</text>
+      <text x={4 + 5 * k} y={pad.top + ph / 2} textAnchor="middle" fontSize={9 * k} fill="var(--text3)" transform={`rotate(-90,${4 + 5 * k},${pad.top + ph / 2})`}>{unit}</text>
       {[0, 6, 12, 18, 24].map(h => (
-        <text key={h} x={mx(h * 60)} y={H - pad.bottom + 18} textAnchor="middle" fontSize="9" fill="var(--text3)" fontFamily="monospace">{h}:00</text>
+        <text key={h} x={mx(h * 60)} y={labelY ?? H - pad.bottom + 18} textAnchor={h === 24 ? 'end' : h === 0 ? 'start' : 'middle'} fontSize={9 * k} fill="var(--text3)" fontFamily="monospace">{h}:00</text>
       ))}
     </g>
   )
@@ -221,12 +226,15 @@ function TimeAxes({ H, yMax, ticks, unit, fmtTick, pad = CPAD }) {
 // Cumulative energy of the day, with its context: the weather hour by hour (strip above the plot), the night
 // (shaded, between sunset and sunrise) and the declared routines (lane under the time axis, outlined: declared,
 // not measured). Context never changes the curves: it only explains them.
-const KPAD = { top: 30, right: 14, bottom: 42, left: 50 }
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, liveW, costToday, costPred, coverage, H = 236 }) {
-  const P = KPAD
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, H = 236 }) {
+  // paddings that hold text grow with its size: the weather strip (icon, then the period's values and notable
+  // icons), the y labels on the left, the time labels and the routine lane under the plot
+  const k = useChartK()
+  const laneH = Math.round(6 + 3 * k), STRIP = Math.round(30 * k)
+  const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 10 + 10 * k), left: Math.round(26 + 20 * k) }
   const { value: hm, pinned, bind, active } = useChartCursor()
   const gestures = bind(...minuteBinding(P))
   const pw = CW - P.left - P.right, ph = H - P.top - P.bottom
@@ -252,7 +260,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const predLine = pred?.curve?.map(p => `${mx(p.m)},${vy(p.mid)}`).join(' ')
   const curKwh = todayPts.at(-1)?.v
   const rise = sun?.sunrise != null ? toM(sun.sunrise) : null, set = sun?.sunset != null ? toM(sun.sunset) : null
-  const laneY = H - 16
+  const laneY = H - laneH - 2, axisY = laneY - 5
   // Weather of the whole day, an icon for every hour: observed, else the JMA forecast (dashed), else a
   // moon for a night hour (sky not observed) or a question mark (no data). Day or night from the sun.
   const isNight = t => { const m = toM(t); return rise != null && set != null ? (m < rise || m >= set) : (m < 360 || m >= 1080) }
@@ -265,7 +273,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     hm > nowMin && pred && { label: 'Prediction', value: fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
     best && { label: bestLabel, value: fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
     hc && { label: `${cellIcon(hc)} ${cellLabel(hc)}`, stroke: 'transparent',
-      value: [hc.hour && isNum(hc.hour.temp) && `${hc.hour.temp.toFixed(1)} °C`, hc.hour?.precip > 0 && `${hc.hour.precip.toFixed(1)} mm`, hc.slot?.pop != null && `rain ${hc.slot.pop}%`].filter(Boolean).join(' · ') },
+      value: [hc.hour && isNum(hc.hour.temp) && `${hc.hour.temp.toFixed(1)} °C`, hc.hour && isNum(hc.hour.rh) && `${Math.round(hc.hour.rh)} %RH`,
+        hc.hour && isNum(hc.hour.wind) && `${hc.hour.wind.toFixed(1)} m/s`, hc.hour?.precip > 0 && `${hc.hour.precip.toFixed(1)} mm`, hc.slot?.pop != null && `rain ${hc.slot.pop}%`].filter(Boolean).join(' · ') },
+    ...(hm == null ? [] : (badges?.get(dayMs + Math.floor(hm / 60) * 3600e3) || []).map(b => ({ label: badgeText(b), value: '', stroke: 'transparent' }))),
     ...activeRoutines.map(r => ({ label: `${r.detail} (routine)`, value: r.instant ? fmtClock(r.start) : `${fmtClock(r.start)}–${fmtClock(r.end)}`, stroke: ROUTINE })),
   ].filter(Boolean)
 
@@ -276,28 +286,42 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* Night: before sunrise and after sunset */}
         {rise != null && rise > 0 && <rect x={mx(0)} y={P.top} width={mx(rise) - mx(0)} height={ph} fill="var(--text3)" opacity="0.08" />}
         {set != null && set < DAY_MIN && <rect x={mx(set)} y={P.top} width={mx(DAY_MIN) - mx(set)} height={ph} fill="var(--text3)" opacity="0.08" />}
-        <TimeAxes H={H} yMax={yMax} ticks={ticks} unit="kWh" fmtTick={v => v.toFixed(yMax < 5 ? 1 : 0)} pad={P} />
+        <TimeAxes H={H} yMax={yMax} ticks={ticks} unit="kWh" fmtTick={v => v.toFixed(yMax < 5 ? 1 : 0)} pad={P} k={k} labelY={axisY} />
         {[[rise, '🌅', sun?.sunrise, 'Sunrise'], [set, '🌇', sun?.sunset, 'Sunset']].map(([m, icon, t, label]) => m != null && m >= 0 && m <= DAY_MIN && (
           <g key={label}>
             <line x1={mx(m)} y1={P.top} x2={mx(m)} y2={P.top + ph} stroke="#d28e05" strokeWidth="0.8" strokeDasharray="2 3" opacity="0.7" />
             {/* the icon in the middle of the line, its time just under it, on the line */}
-            <rect x={mx(m) - 15} y={P.top + ph / 2 - 13} width={30} height={30} rx="6" fill="var(--bg)" opacity="0.85" />
-            <text x={mx(m)} y={P.top + ph / 2 + 2} textAnchor="middle" fontSize="13">{icon}<title>{`${label} ${fmtClock(t)}`}</title></text>
-            <text x={mx(m)} y={P.top + ph / 2 + 14} textAnchor="middle" fontSize="8" fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</text>
+            <rect x={mx(m) - 16 * k} y={P.top + ph / 2 - 14 * k} width={32 * k} height={32 * k} rx="6" fill="var(--bg)" opacity="0.85" />
+            <text x={mx(m)} y={P.top + ph / 2 + 2 * k} textAnchor="middle" fontSize={13 * k}>{icon}<title>{`${label} ${fmtClock(t)}`}</title></text>
+            <text x={mx(m)} y={P.top + ph / 2 + 14 * k} textAnchor="middle" fontSize={8 * k} fill="var(--text2)" fontFamily="monospace">{fmtClock(t)}</text>
           </g>
         ))}
         {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
             night or unknown runs dimmed. */}
-        <line x1={P.left} y1={P.top - 4} x2={P.left + pw} y2={P.top - 4} stroke="var(--border)" strokeWidth=".5" />
+        <line x1={P.left} y1={P.top - 3} x2={P.left + pw} y2={P.top - 3} stroke="var(--border)" strokeWidth=".5" />
         {runs.map((r, i) => {
-          const x0 = mx(r.m0), x1 = mx(r.m1), c = r.cells[0]
-          const label = `${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}${r.src === 'fc' ? ` · rain ${[...new Set(r.cells.map(x => x.slot?.pop ?? '–'))].join('/')}% (JMA)` : ''}`
+          const x0 = mx(r.m0), x1 = mx(r.m1), c = r.cells[0], w = x1 - x0
+          // the period's values: mean outdoor temperature and humidity (observed), or the forecast's rain chance
+          const sm = periodSummary(dayMs, r.m0, r.m1, weather || [], badges || new Map())
+          const pops = r.cells.map(x => x.slot?.pop).filter(isNum)
+          const vals = [isNum(sm.temp) && `${Math.round(sm.temp)}°`, isNum(sm.rh) && `${Math.round(sm.rh)}%`, !isNum(sm.temp) && pops.length && `☂${Math.max(...pops)}%`].filter(Boolean).join(' ')
+          const icons = sm.badges.map(b => NOTABLE[b.key].icon)
+          // second line: the notable icons first (they matter most), then the values when there is room
+          const fits = (nIcons, text) => nIcons * 11 * k + (text ? text.length * 4.9 * k + 3 : 0) <= w - 2
+          const line2 = fits(icons.length, vals) ? [icons.join(''), vals].filter(Boolean).join(' ')
+            : fits(icons.length, '') ? icons.join('') : icons.length ? icons[0] : fits(0, vals) ? vals : ''
+          const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
+            isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`,
+            r.src === 'fc' && pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
+          const y1 = 4 + 13 * k, y2 = y1 + 11 * k
           return (
             <g key={i}>
-              {i > 0 && <line x1={x0} y1={P.top - 24} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
-              {r.src === 'fc' && <rect x={x0 + 1} y={P.top - 25} width={Math.max(0, x1 - x0 - 2)} height={20} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />}
-              {x1 - x0 >= 14 && <text x={(x0 + x1) / 2} y={P.top - 10} textAnchor="middle" fontSize="12" opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>
-                {cellIcon(c)}<title>{label}</title></text>}
+              <title>{label}</title>
+              {i > 0 && <line x1={x0} y1={2} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
+              {r.src === 'fc' && <rect x={x0 + 1} y={1} width={Math.max(0, w - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />}
+              <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
+              {w >= 12 * k && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle" fontSize={12 * k} opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>{cellIcon(c)}</text>}
+              {line2 && <text x={(x0 + x1) / 2} y={y2} textAnchor="middle" fontSize={8.5 * k} fill="var(--text2)" fontFamily="var(--mono)">{line2}</text>}
             </g>
           )
         })}
@@ -307,15 +331,15 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           if (m1 < 0 || m0 > DAY_MIN) return null
           if (r.instant) return (
             <g key={r.id}>
-              <path d={`M${mx(m0)},${laneY} l4,4 l-4,4 l-4,-4 z`} fill={ROUTINE}><title>{`${r.detail} ${fmtClock(r.start)} (declared)`}</title></path>
+              <path d={`M${mx(m0)},${laneY} l${laneH / 2},${laneH / 2} l-${laneH / 2},${laneH / 2} l-${laneH / 2},-${laneH / 2} z`} fill={ROUTINE}><title>{`${r.detail} ${fmtClock(r.start)} (declared)`}</title></path>
             </g>
           )
           const x0 = mx(m0), x1 = mx(m1)
           return (
             <g key={r.id}>
-              <rect x={x0} y={laneY} width={Math.max(2, x1 - x0)} height={8} rx="2" fill={ROUTINE} fillOpacity="0.15" stroke={ROUTINE} strokeWidth="1.2">
+              <rect x={x0} y={laneY} width={Math.max(2, x1 - x0)} height={laneH} rx="2" fill={ROUTINE} fillOpacity="0.15" stroke={ROUTINE} strokeWidth="1.2">
                 <title>{`${r.detail} ${fmtClock(r.start)}–${fmtClock(r.end)} (declared)`}</title></rect>
-              {x1 - x0 > 46 && <text x={x0 + 4} y={laneY + 6.5} fontSize="7" fill="var(--text2)">{r.detail.slice(0, Math.floor((x1 - x0 - 8) / 4))}</text>}
+              {x1 - x0 > 46 * k && <text x={x0 + 4} y={laneY + laneH - 2} fontSize={laneH - 2} fill="var(--text2)">{r.detail.slice(0, Math.floor((x1 - x0 - 8) / ((laneH - 2) * 0.55)))}</text>}
             </g>
           )
         })}
@@ -355,7 +379,7 @@ function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
       fontFamily: 'var(--mono)', lineHeight: 1.25, whiteSpace: 'nowrap',
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
       {lines.map((l, i) => (
-        <div key={i} style={{ fontSize: i === 0 ? 'var(--fs-sm)' : 'var(--fs-xs)', fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>{l.text}</div>
+        <div key={i} style={{ fontSize: i === 0 ? 'calc(var(--fs-sm) * var(--chart-k, 1))' : 'calc(var(--fs-xs) * var(--chart-k, 1))', fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>{l.text}</div>
       ))}
     </div>
   )
@@ -486,7 +510,7 @@ function ContractModal({contract,onSave,onCancel}){
 // ─── UI atoms ──────────────────────────────────────────────────────────────────
 function Legend({ items }) {
   return (
-    <div style={{ display: 'flex', gap: 'var(--sp-3)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)', flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 'var(--sp-3)', fontSize: 'calc(var(--fs-2xs) * (1 + (var(--chart-k, 1) - 1) / 2))', color: 'var(--text3)', flexWrap: 'wrap' }}>
       {items.map(it => (
         <span key={it.label} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           {it.swatch ? it.swatch : it.band
@@ -588,7 +612,8 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
   const costSoFar = monthCost(soFar, elapsed, contract), costEnd = monthCost(monthTotal, nDays, contract)
 
-  const P = MPAD, pw = CW - P.left - P.right, ph = H - P.top - P.bottom, slot = pw / nDays
+  const k = useChartK()
+  const P = { ...MPAD, bottom: Math.round(14 + 22 * k), left: Math.round(26 + 20 * k) }, pw = CW - P.left - P.right, ph = H - P.top - P.bottom, slot = pw / nDays
   const { max: yMax, ticks } = niceScale(Math.max(...acc.flatMap(r => [r.cum || 0, r.cumLim || 0, r.cumProj || 0]), 1))
   const vy = v => P.top + (1 - v / yMax) * ph, base = P.top + ph
   const cx = i => P.left + (i + 0.5) * slot
@@ -601,6 +626,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   const navBtn = on => ({ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)',
     color: on ? 'var(--text)' : 'var(--text3)', cursor: on ? 'pointer' : 'default', fontSize: 'var(--fs-sm)', opacity: on ? 1 : 0.4 })
   const todayRow = acc.find(r => r.today)
+  const nearEnd = isCurrent && elapsed >= nDays - 4
   const lastI = nDays - 1
 
   return (
@@ -624,7 +650,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
       )}
       <FillChart min={100} render={Hc => {
         // the bars are drawn in a viewBox of height Hc (FillChart); the geometry above used H: rescale
-        const k = (Hc - P.top - P.bottom) / ph, Y = v => P.top + (vy(v) - P.top) * k, B = P.top + ph * k
+        const kk = (Hc - P.top - P.bottom) / ph, Y = v => P.top + (vy(v) - P.top) * kk, B = P.top + ph * kk
         return (
           <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
             <svg width="100%" viewBox={`0 0 ${CW} ${Hc}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img"
@@ -632,10 +658,10 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
               {ticks.map(v => (
                 <g key={v}>
                   <line x1={P.left} y1={Y(v)} x2={CW - P.right} y2={Y(v)} stroke="var(--border)" strokeWidth=".5" />
-                  <text x={P.left - 5} y={Y(v) + 3} textAnchor="end" fontSize="9" fill="var(--text3)" fontFamily="monospace">{v}</text>
+                  <text x={P.left - 5} y={Y(v) + 3 * k} textAnchor="end" fontSize={9 * k} fill="var(--text3)" fontFamily="monospace">{v}</text>
                 </g>
               ))}
-              <text x={12} y={P.top + ph * k / 2} fontSize="9" fill="var(--text3)" transform={`rotate(-90 12 ${P.top + ph * k / 2})`} textAnchor="middle">kWh</text>
+              <text x={4 + 5 * k} y={P.top + ph * kk / 2} fontSize={9 * k} fill="var(--text3)" transform={`rotate(-90 ${4 + 5 * k} ${P.top + ph * kk / 2})`} textAnchor="middle">kWh</text>
               {acc.map((r, i) => {
                 const fw = slot * 0.84, bw = slot * 0.56
                 return (
@@ -647,9 +673,9 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
                       fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />}
                     {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(r.cumLim)} width={fw} height={Math.max(0, B - Y(r.cumLim))} rx={Math.min(3, fw / 3)}
                       fill="none" stroke="var(--text3)" strokeWidth="1.1" strokeDasharray="3 2" />}
-                    {r.kinds[0] && slot >= 12 && <text x={cx(i)} y={B + 12} textAnchor="middle" fontSize="9">{iconOf(r.kinds[0])}</text>}
-                    {(r.d === 1 || r.d % 5 === 0) && <text x={cx(i)} y={B + 26} textAnchor="middle" fontSize="9" fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
-                    {r.today && r.d % 5 !== 0 && r.d !== 1 && <text x={cx(i)} y={B + 26} textAnchor="middle" fontSize="9" fill="var(--text)" fontWeight="700" fontFamily="monospace">{r.d}</text>}
+                    {r.kinds[0] && slot >= 10 * k && <text x={cx(i)} y={B + 11 * k} textAnchor="middle" fontSize={9 * k}>{iconOf(r.kinds[0])}</text>}
+                    {(r.d === 1 || r.d % 5 === 0) && !(isCurrent && Math.abs(r.d - elapsed) === 1) && <text x={cx(i)} y={B + 22 * k} textAnchor="middle" fontSize={9 * k} fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
+                    {r.today && r.d % 5 !== 0 && r.d !== 1 && <text x={cx(i)} y={B + 22 * k} textAnchor="middle" fontSize={9 * k} fill="var(--text)" fontWeight="700" fontFamily="monospace">{r.d}</text>}
                   </g>
                 )
               })}
@@ -657,11 +683,13 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
               {hi != null && <CursorLine x={cx(hi)} y0={P.top} y1={B} />}
             </svg>
             {/* figures on the bars: the month so far on today's, the month's end and its gap to the limit on the last */}
-            {isCurrent && todayRow && hi == null && <PointLabel x={cx(todayRow.d - 1)} y={Y(Math.max(todayRow.cum || 0, todayRow.cumLim || 0))} W={CW} H={Hc}
+            {isCurrent && todayRow && hi == null && !nearEnd && <PointLabel x={cx(todayRow.d - 1)} y={Y(Math.max(todayRow.cum || 0, todayRow.cumLim || 0))} W={CW} H={Hc}
               place={todayRow.d > nDays * 0.6 ? 'above-left' : 'above-right'} lines={[
                 { text: `${fmtKwh(soFar, 1)} · ${costSoFar ? fmtYen(costSoFar.total) : '—'}`, bold: true },
                 { text: 'month so far', fill: 'var(--text2)' }]} />}
-            {hi == null && monthTotal > 0 && (!isCurrent || lastI !== (todayRow?.d ?? 0) - 1) && <PointLabel x={cx(lastI)} y={P.top} W={CW} H={Hc} place="below-left" lines={[
+            {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={P.top} W={CW} H={Hc} place="below-left" lines={[
+              // today close to the end of the month: one label, the month so far first (the two would collide)
+              ...(isCurrent && nearEnd ? [{ text: `${fmtKwh(soFar, 1)} · ${costSoFar ? fmtYen(costSoFar.total) : '—'} so far`, bold: true }] : []),
               { text: `${isCurrent ? 'Projected ' : ''}${fmtKwh(monthTotal, 1)} · ${costEnd ? fmtYen(costEnd.total) : '—'}`, bold: true },
               ...(isNum(gap) ? [{ text: `${gap > 0 ? '+' : ''}${Math.round(gap * 100)}% vs limit ${fmtKwh(limit, 1)}`, fill: gap > 0.05 ? 'var(--warn)' : 'var(--ok)' }] : []),
             ]} />}
@@ -801,6 +829,16 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
+  // Notable conditions of the day (energy/notable.js): outdoor wind and temperature (AMeDAS), indoor CO2, IAQ and
+  // humidity (the home's sensors, every room, 10-minute means)
+  const qCo2 = useMemo(() => FLUX.metricHistory('co2', fluxTime(todayMs), '10m'), [todayMs])
+  const qIaq = useMemo(() => FLUX.metricHistory('iaq', fluxTime(todayMs), '10m'), [todayMs])
+  const qRh = useMemo(() => FLUX.metricHistory('humidity', fluxTime(todayMs), '10m'), [todayMs])
+  const inCo2 = useFlux(qCo2, 5 * 60000), inIaq = useFlux(qIaq, 5 * 60000), inRh = useFlux(qRh, 5 * 60000)
+  const badges = useMemo(() => {
+    const pts = rows => (rows || []).map(r => ({ t: Date.parse(r._time), v: parseFloat(r._value) })).filter(p => Number.isFinite(p.t))
+    return hourBadges(weather.hours.filter(h => h.t >= todayMs), { co2: pts(inCo2.data), iaq: pts(inIaq.data), rh: pts(inRh.data) })
+  }, [weather.hours, inCo2.data, inIaq.data, inRh.data, todayMs])
   const routinesToday = useMemo(() => expandRoutines(routines, todayMs, todayMs + DAY_MIN * 60000 - 1), [routines, todayMs])
 
 
@@ -830,7 +868,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last title="Cumulative energy today">
-            <FillChart min={100} render={H => <CumulativeChart H={H} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
+            <FillChart min={100} render={H => <CumulativeChart H={H} badges={badges} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>

@@ -30,9 +30,9 @@ TABLE = {"44132": {"lat": [35, 41.5], "lon": [139, 45.0], "kjName": "東京"},  
          "bad": {"kjName": "no position"}}
 ok(abs(w.deg([35, 41.5]) - 35.691667) < 1e-5, "degrees + minutes")
 ok(abs(w.dist_km(35.68, 139.77, 35.69, 139.77) - 1.11) < 0.01, "distance")
-OBS = {"44132": {"temp": [8.4, 0], "precipitation1h": [0.0, 0], "sun1h": [None, 5]},
-       "44136": {"temp": [8.1, 0], "precipitation1h": [0.0, 0], "sun1h": [0.8, 0]},
-       "46106": {"temp": [9.0, 0], "precipitation1h": [2.0, 0], "sun1h": [0.0, 0]}}
+OBS = {"44132": {"temp": [8.4, 0], "precipitation1h": [0.0, 0], "sun1h": [None, 5], "humidity": [62, 0], "wind": [3.4, 0]},
+       "44136": {"temp": [8.1, 0], "precipitation1h": [0.0, 0], "sun1h": [0.8, 0], "wind": [2.1, 0]},
+       "46106": {"temp": [9.0, 0], "precipitation1h": [2.0, 0], "sun1h": [0.0, 0], "humidity": [80, 0]}}
 ok(w.nearest(TABLE, OBS, *HOME, "temp")[0] == "44132", "nearest station with a temperature")
 ok(w.nearest(TABLE, OBS, *HOME, "sun1h")[0] == "44136", "sunshine: nearest station that has a value this hour")
 ok(w.nearest(TABLE, {"46106": OBS["46106"]}, *HOME, "temp", max_km=20) is None, "no station within range: none")
@@ -53,7 +53,11 @@ ok(w.daylight_minutes(H(12), *HOME) == 60 and w.daylight_minutes(H(2), *HOME) ==
 
 # One hour: totals of the 12:00 file describe 11:00-12:00, stamped at 11:00
 line = w.hour_line(OBS, TABLE, H(12), *HOME)
-ok(line == f"weather,source=jma-amedas code=0i,precip=0.0,sun=0.80,temp=8.4,is_day=1i,dist_km={w.nearest(TABLE, OBS, *HOME, 'sun1h')[1]:.1f} {int(H(11))}000000000", line)
+ok(line == f"weather,source=jma-amedas code=0i,precip=0.0,sun=0.80,temp=8.4,rh=62,wind=3.4,is_day=1i,dist_km={w.nearest(TABLE, OBS, *HOME, 'sun1h')[1]:.1f} {int(H(11))}000000000", line)
+# humidity and wind (v1.16.0): each from the nearest station that measures it this hour
+hw = w.hour_line({"44136": OBS["44136"], "46106": OBS["46106"]}, TABLE, H(12), *HOME)
+ok("rh=80" in hw and "wind=2.1" in hw, "humidity from the far station when the near one has none; wind from the near one")
+ok(w.hour_line({"44132": {"humidity": [55, 0]}}, TABLE, H(12), *HOME).count("rh=55") == 1, "an hour with only humidity is still written")
 night = w.hour_line(OBS, TABLE, H(3), *HOME)
 ok("code=" not in night and "is_day=0i" in night, "dry night hour: no code (cloud cover not observed)")
 ok(w.hour_line({}, TABLE, H(12), *HOME) is None, "empty file: no point")

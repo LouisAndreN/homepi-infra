@@ -28,7 +28,7 @@ to `iot-hot`; the hourly task `downsample_iot_hot_to_archives` (part 3) copies t
 
 | Measurement | Point | Fields |
 |---|---|---|
-| `weather` (tag `source=jma-amedas`) | one per hour, stamped at the hour start | `precip` (mm in the hour), `sun` (hours of sunshine in the hour), `temp` (°C at the hour end), `is_day` (≥ 30 min of daylight), `dist_km` (farthest station used), `code` (WMO, derived) |
+| `weather` (tag `source=jma-amedas`) | one per hour, stamped at the hour start | `precip` (mm in the hour), `sun` (hours of sunshine in the hour), `temp` (°C at the hour end), `rh` (relative humidity % at the hour end, v1.16.0; not `humidity`, the field of the indoor sensors in the same bucket), `wind` (m/s, 10-minute mean at the hour end, v1.16.0), `is_day` (≥ 30 min of daylight), `dist_km` (farthest station used), `code` (WMO, derived) |
 | `weather_daily` (tag `source=local`) | one per local day, 00:00 Asia/Tokyo | `sunrise`, `sunset` (Unix seconds) |
 
 Each element comes from the nearest station that measured it that hour (within 40 km): about 1,300
@@ -171,5 +171,19 @@ Running it twice is harmless (same points).
 ## Limits
 
 - Stations are 5 to 20 km away: a local shower can be missed or seen where it did not fall at home.
+- Humidity is measured by far fewer stations than temperature: it can come from a station farther away
+  (`dist_km` is the farthest station used), or be missing (beyond 40 km).
+- Wind is the 10-minute mean at the end of each hour, not the strongest gust of the hour: a squall between
+  two hours is missed. The dashboard marks 10 m/s and more (JMA: やや強い風).
+- Humidity and wind before v1.16.0: recompute them from the local archive (no request), then write the
+  points to both buckets (same points, the new fields added):
+
+```bash
+sudo env $(sudo grep '^HOMEPI_WEATHER_' /var/lib/secrets/telegraf.env | xargs) \
+  /usr/local/sbin/homepi-weather --reprocess 2026-11-28 "$(date -d '-1 day' +%F)" > /tmp/weather-reprocess.lp
+wc -l /tmp/weather-reprocess.lp; grep -c rh= /tmp/weather-reprocess.lp
+for b in iot-hot iot-archives; do sudo bash -c "INFLUX_TOKEN=\$(cat /var/lib/secrets/influx-admin.token) influx write --host http://127.0.0.1:8086 \
+  --org iot-org --bucket $b --precision ns --file /tmp/weather-reprocess.lp"; done && rm /tmp/weather-reprocess.lp
+```
 - Sunshine-based kinds exist in daytime only; the night shows rain or snow, nothing else.
 - Backups: the nightly line-protocol export covers both measurements.

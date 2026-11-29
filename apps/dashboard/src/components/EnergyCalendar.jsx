@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { calendarGrid } from '../energy/calendar.js'
 import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
+import { useStore } from '../store/index.jsx'
 
 // GitHub-style calendar of daily whole-home energy over a year: one cell per day, columns are weeks
 // (Monday first). Colour = quartile of the complete days (sequential, one hue, brighter = more). Partial
@@ -9,7 +10,7 @@ import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
 // v1.14.0: the grid fits the width it is given (no sideways scrolling, so a swipe over it changes tab).
 
 export const SEQ = ['var(--bg3)', '#173a61', '#1f5a9c', '#2f7fd8', '#7fb8ff']   // level 0..4, validated hue (blue)
-const CELL = 11, GAP = 3, LEFT = 26, TOP = 14
+const CELL = 11, GAP = 3
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAYS = ['Mon', '', 'Wed', '', 'Fri', '', '']
 
@@ -17,6 +18,8 @@ export function EnergyCalendar({ energy, weatherKinds }) {
   const { days, byKey, lv, ww } = energy
   const grid = useMemo(() => calendarGrid(Date.now()), [days.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const [tip, setTip] = useState(null)
+  // labels grow with the chart text size of Settings (v1.16.0)
+  const k = useStore().state.settings.chartText ?? 1.3, LEFT = Math.round(10 + 14 * k), TOP = Math.round(4 + 9 * k)
 
   const W = LEFT + grid.length * (CELL + GAP), H = TOP + 7 * (CELL + GAP)
   const monthLabels = []
@@ -28,8 +31,8 @@ export function EnergyCalendar({ energy, weatherKinds }) {
       <div style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: '40vh' }} role="img"
           aria-label={`Daily energy calendar, ${days.length} days with data`} onPointerLeave={() => setTip(null)}>
-          {monthLabels.map(({ i, m }) => <text key={i} x={LEFT + i * (CELL + GAP)} y={9} fontSize="8" fill="var(--text3)">{MONTHS[m]}</text>)}
-          {DAYS.map((d, r) => d && <text key={r} x={0} y={TOP + r * (CELL + GAP) + CELL - 2} fontSize="8" fill="var(--text3)">{d}</text>)}
+          {monthLabels.map(({ i, m }) => <text key={i} x={LEFT + i * (CELL + GAP)} y={TOP - 4} fontSize={7 * k} fill="var(--text3)">{MONTHS[m]}</text>)}
+          {DAYS.map((d, r) => d && <text key={r} x={0} y={TOP + r * (CELL + GAP) + CELL - 2} fontSize={7 * k} fill="var(--text3)">{d}</text>)}
           {grid.map((col, i) => col.map((c, r) => {
             if (!c) return null
             const d = byKey.get(c.key)

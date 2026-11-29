@@ -6,7 +6,7 @@ import { parseWeather, dayKinds, parseForecast } from '../energy/weather.js'
 // (one year, copied hourly) plus the last 3 days of iot-hot, so the current hour is never an hour late.
 // fields: the hourly fields to read (the calendars only need the code: 4x fewer rows over a year).
 // enabled=false: no query (the views that need it are not shown yet)
-export function useWeather(days, { fields = ['code', 'is_day', 'temp', 'precip', 'sun', 'dist_km'], interval = 15 * 60000, enabled = true } = {}) {
+export function useWeather(days, { fields = ['code', 'is_day', 'temp', 'rh', 'wind', 'precip', 'sun', 'dist_km'], interval = 15 * 60000, enabled = true } = {}) {
   const long = days > 25
   const key = fields.join(',')
   const qHot = useMemo(() => enabled ? FLUX.weather(`-${long ? 3 : days}d`, 'now()', fields) : null, [days, long, key, enabled]) // eslint-disable-line react-hooks/exhaustive-deps
