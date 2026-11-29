@@ -230,10 +230,10 @@ const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, H = 236 }) {
-  // paddings that hold text grow with its size: the weather strip (icon, then the period's values and notable
-  // icons), the y labels on the left, the time labels and the routine lane under the plot
+  // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
+  // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
-  const laneH = Math.round(6 + 3 * k), STRIP = Math.round(30 * k)
+  const laneH = Math.round(6 + 3 * k), STRIP = Math.round(20 * k)
   const P = { top: STRIP + 8, right: 14, bottom: Math.round(laneH + 10 + 10 * k), left: Math.round(26 + 20 * k) }
   const { value: hm, pinned, bind, active } = useChartCursor()
   const gestures = bind(...minuteBinding(P))
@@ -306,22 +306,27 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           const pops = r.cells.map(x => x.slot?.pop).filter(isNum)
           const vals = [isNum(sm.temp) && `${Math.round(sm.temp)}°`, isNum(sm.rh) && `${Math.round(sm.rh)}%`, !isNum(sm.temp) && pops.length && `☂${Math.max(...pops)}%`].filter(Boolean).join(' ')
           const icons = sm.badges.map(b => NOTABLE[b.key].icon)
-          // second line: the notable icons first (they matter most), then the values when there is room
-          const fits = (nIcons, text) => nIcons * 11 * k + (text ? text.length * 4.9 * k + 3 : 0) <= w - 2
-          const line2 = fits(icons.length, vals) ? [icons.join(''), vals].filter(Boolean).join(' ')
-            : fits(icons.length, '') ? icons.join('') : icons.length ? icons[0] : fits(0, vals) ? vals : ''
+          // beside the weather icon, smaller (v1.18.0): the notable icons first (they matter most), then the values
+          // when there is room; a narrow period keeps the weather icon and as many notable icons as fit
+          const ICON = 13 * k, SMALL = 8.5 * k
+          const fits = (nIcons, text) => ICON + (nIcons || text ? 3 : 0) + nIcons * SMALL * 1.15 + (text ? text.length * SMALL * 0.6 + (nIcons ? 3 : 0) : 0) <= w - 4
+          const side = fits(icons.length, vals) ? [icons.join(''), vals].filter(Boolean).join(' ')
+            : fits(icons.length, '') ? icons.join('')
+            : icons.length && fits(1, '') ? icons[0] : ''
           const label = [`${cellLabel(c)} ${fmtHM(r.m0)}–${fmtHM(r.m1)}`,
             isNum(sm.temp) && `${sm.temp.toFixed(1)} °C`, isNum(sm.rh) && `${Math.round(sm.rh)} %RH`,
             r.src === 'fc' && pops.length && `rain ${[...new Set(pops)].join('/')}% (JMA)`, ...sm.badges.map(badgeText)].filter(Boolean).join('\n')
-          const y1 = 4 + 13 * k, y2 = y1 + 11 * k
+          const y1 = 3 + 14 * k
           return (
             <g key={i}>
               <title>{label}</title>
               {i > 0 && <line x1={x0} y1={2} x2={x0} y2={P.top + ph} stroke="var(--text3)" strokeWidth=".6" strokeDasharray="1 3" opacity="0.6" />}
               {r.src === 'fc' && <rect x={x0 + 1} y={1} width={Math.max(0, w - 2)} height={STRIP + 2} rx="4" fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />}
               <rect x={x0} y={0} width={w} height={STRIP + 4} fill="transparent" />
-              {w >= 12 * k && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle" fontSize={12 * k} opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>{cellIcon(c)}</text>}
-              {line2 && <text x={(x0 + x1) / 2} y={y2} textAnchor="middle" fontSize={8.5 * k} fill="var(--text2)" fontFamily="var(--mono)">{line2}</text>}
+              {w >= ICON && <text x={(x0 + x1) / 2} y={y1} textAnchor="middle">
+                <tspan fontSize={ICON} opacity={r.src === 'obs' ? 1 : r.src === 'fc' ? 0.85 : 0.55}>{cellIcon(c)}</tspan>
+                {side && <tspan fontSize={SMALL} dx={3} dy={-2 * k} fill="var(--text2)" fontFamily="var(--mono)">{side}</tspan>}
+              </text>}
             </g>
           )
         })}
