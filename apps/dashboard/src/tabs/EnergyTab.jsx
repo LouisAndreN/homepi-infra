@@ -14,6 +14,7 @@ import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
 import { dayCost, monthCost } from '../energy/tariff.js'
+import { isOffDay } from '../energy/jpHolidays.js'
 import { expandRoutines } from '../energy/routines.js'
 import { PRED_CACHE_KEY, storePred, unpackPred } from '../energy/predCache.js'
 import { dayCells, cellRuns, smoothCells, cellIcon, cellLabel, iconOf, WEATHER_KINDS } from '../energy/weather.js'
@@ -102,6 +103,13 @@ function buildDays(points, stepMin, nowMs = Infinity) {
     day.coverage = day.filled / slots
   }
   return days
+}
+
+// Energy hour by hour from midnight up to minute m (the last hour partial): the shape of a day so far (v1.49.0)
+function profileOf(day, m) {
+  const out = []
+  for (let h = 0; h * 60 < m; h++) out.push(cumAt(day, Math.min(m, (h + 1) * 60)) - cumAt(day, h * 60))
+  return out
 }
 
 // Cumulative kWh of a day at minute m (linear inside the slot containing m)
@@ -259,7 +267,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // Reference: the similar day that used the least (what was achieved under similar conditions)
   const best = pred?.best || null
   const yPts = useMemo(() => best ? best.cum.map((v, i) => ({ m: i * best.step, v })) : [], [best])
-  const bestLabel = best ? `Best similar day (${best.key.slice(5).replace('-', '/')})` : null
+  // its date, weekday and whether it was a day off (v1.49.0): the kind of day shows, it is not imposed
+  const bestLabel = best ? (() => { const ms = msOfKey(best.key); return `Best similar day (${WEEKDAYS[(new Date(ms).getDay() + 6) % 7]} ${best.key.slice(5).replace('-', '/')}${isOffDay(ms) ? ', day off' : ''})` })() : null
   const toM = t => (t - dayMs) / 60000
 
   // y axis in whole kWh: up to the prediction's range and the best similar day; with no prediction yet, up to the
@@ -716,7 +725,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
 
   // Similar days for every day of the month
   const totals = useMemo(() => {
-    const isWeekend = ms => [0, 6].includes(new Date(ms).getDay())
+    const isWeekend = isOffDay   // kept for the labels only (v1.49.0): the kind of day is not a matching term
     const routineIdsOn = ms => [...new Set(expandRoutines(routines || [], ms, ms + DAY_MIN * 60000 - 1)
       .filter(o => o.start >= ms && o.start < ms + DAY_MIN * 60000).map(o => o.id.split('@')[0]))]
     const cache = new Map()
@@ -925,7 +934,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // ── History (5 min windows): yesterday, reference days, month to date
   const histDays = useMemo(() => buildDays(sumLegs(hist.data, legs), 5), [hist.data, legs])
   const yesterday = histDays.get(dayKeyOf(addDays(today, -1))) || null
-  // Prediction from the most similar past days (energy/similar.js): weekday or weekend, declared routines,
+  // Prediction from the most similar past days (energy/similar.js): the shape of the day so far, declared routines,
   // rain, sunshine and temperature (observed; the JMA forecast for the rest of today) and the energy used
   // so far. Today so far + the median of what those days still used; band = their min..max; reference
   // curve = the one of them that used the least.
@@ -936,17 +945,19 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     .filter(o => o.start >= dayMs && o.start < dayMs + DAY_MIN * 60000).map(o => o.id.split('@')[0]))]
   const nowBucket = Math.floor(nowMin / 5)
   const similar = useMemo(() => {
-    const isWeekend = ms => [0, 6].includes(new Date(ms).getDay())
+    const isWeekend = isOffDay   // kept for the labels only (v1.49.0): the kind of day is not a matching term
     const todayF = dayFeatures({ dayMs: todayMs, weekend: isWeekend(todayMs), routineIds: routineIdsOn(todayMs), hours: weather.hours,
       slots: forecast.slots, nowMs: now, tempUptoMs: now, daylight: daylightOf(todayKey) })
     const cands = []
     for (let i = 1; i <= ENERGY.similarPoolDays; i++) {
       const d = histDays.get(dayKeyOf(addDays(today, -i)))
       if (!d || d.coverage < ENERGY.minCoverage) continue
-      cands.push({ day: d, soFar: cumAt(d, nowMin), f: dayFeatures({ dayMs: d.midnight, weekend: isWeekend(d.midnight), routineIds: routineIdsOn(d.midnight),
+      cands.push({ day: d, soFar: todayDay ? profileOf(d, nowMin) : cumAt(d, nowMin), f: dayFeatures({ dayMs: d.midnight, weekend: isWeekend(d.midnight), routineIds: routineIdsOn(d.midnight),
         hours: weather.hours, tempUptoMs: d.midnight + nowMin * 60000 }) })
     }
-    return nearest(todayF, todayKwh, cands, ENERGY.similarDays)
+    // v1.49.0: compared on the shape of the day so far, hour by hour (who was home when), with the weather
+    // (rain, sunshine, temperature, humidity) and the routines; a working day and a day off differ in that data
+    return nearest(todayF, todayDay ? profileOf(todayDay, nowMin) : todayKwh, cands, ENERGY.similarDays)
   }, [histDays, weather.hours, forecast.slots, routines, todayKey, nowBucket, todayKwh]) // eslint-disable-line react-hooks/exhaustive-deps
   const predFresh = useMemo(() => similarPrediction(similar, todayKwh, nowMin, cumAt), [similar, nowMin, todayKwh])
   // The last prediction of the day is kept in the browser (energy/predCache.js, v1.27.0): after a reload it
@@ -967,7 +978,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // Top of yesterday's prediction range as it stood at its start (v1.22.0): the largest total among its similar
   // days, compared on the whole of their weather. The day chart's axis goes up to it until today's prediction exists.
   const prevHi = useMemo(() => {
-    const isWeekend = ms => [0, 6].includes(new Date(ms).getDay())
+    const isWeekend = isOffDay   // kept for the labels only (v1.49.0): the kind of day is not a matching term
     const yMs = addDays(today, -1).getTime()
     const fOf = ms => dayFeatures({ dayMs: ms, weekend: isWeekend(ms), routineIds: routineIdsOn(ms), hours: weather.hours, tempUptoMs: ms + DAY_MIN * 60000 })
     const cands = []
@@ -1127,8 +1138,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', lineHeight: 1.7 }}>
           Energy: NILM daily totals (live readings for 30 days, then the daily archive). Weather: observed by JMA AMeDAS (出典: 気象庁),
           nearest stations picked on the Pi (the location is never sent), hourly, archived one year{yearWeather.hours.length ? ` · ${yearWeather.kinds.size} day${yearWeather.kinds.size === 1 ? '' : 's'} with weather` : ' · no weather data yet'}.
-          Limit of a day: the lowest of its {ENERGY.similarDays} most similar days among the {ENERGY.similarPoolDays} before it (weekday, routines, rain, sunshine, temperature);
-          a day to come is matched on weekday and routines only. Projection: each day to come at its similar days' median.
+          Limit of a day: the lowest of its {ENERGY.similarDays} most similar days among the {ENERGY.similarPoolDays} before it (routines, rain, sunshine, temperature, humidity; the kind of day only through them);
+          a day to come is matched on its routines only. Projection: each day to come at its similar days' median.
         </div>
       </Section>
   </>)

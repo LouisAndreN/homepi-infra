@@ -1,5 +1,6 @@
 import { dayFeatures, distance, nearest, similarPrediction } from '../src/energy/similar.js'
 import { dayCells, cellRuns, cellIcon, cellLabel, smoothCells, moonIcon } from '../src/energy/weather.js'
+import { nearest as nearest2 } from '../src/energy/similar.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const H = 3600e3, D0 = new Date(2026, 10, 29).getTime(), DAY = 24 * H
 
@@ -19,10 +20,10 @@ ok(fNone.rain === null && fNone.sun === null, 'a day without weather: no rain or
 
 // Distance: the terms that cannot be computed are left out, not counted as zero
 const d1 = distance(ft, fNone, 3, 3)
-ok(d1.d === 0 && !('rain' in d1.terms) && d1.terms.soFar === 0, 'same type, routines and energy so far, weather unknown: distance 0 on what is known')
+ok(d1.d === 0 && !('rain' in d1.terms) && d1.terms.soFar === 0, 'same routines and energy so far, weather unknown: distance 0 on what is known')
 const fWeekday = dayFeatures({ dayMs: D0 - 2 * DAY, weekend: false, routineIds: ['work'], hours: [{ t: D0 - 2 * DAY + 8 * H, kind: 'clear', sun: 1, temp: 15 }, { t: D0 - 2 * DAY + 9 * H, kind: 'clear', sun: 1, temp: 15 }, { t: D0 - 2 * DAY + 10 * H, kind: 'clear', sun: 1, temp: 15 }] })
 const d2 = distance(ft, fWeekday, 3, 6)
-ok(d2.terms.type === 1 && d2.terms.routines === 1 && d2.terms.temp === 1 && d2.d > 0.7, `weekday, other routines, 6 °C warmer: far (${d2.d.toFixed(2)})`)
+ok(!('type' in d2.terms) && d2.terms.routines === 1 && d2.terms.temp === 1 && d2.d > 0.7, `other routines, 6 °C warmer: far, the kind of day not counted itself (${d2.d.toFixed(2)})`)
 
 // Nearest days and the prediction from them
 const days = [mkDay('a', () => 0.04), mkDay('b', () => 0.03), mkDay('c', () => 0.05), mkDay('far', () => 0.2)]
@@ -58,6 +59,17 @@ console.log(f ? `${f} FAILED` : 'all ok');
   ok(cellRuns(sm).filter(r => r.kind === 'clear' && r.src === 'obs')[0].m1 - cellRuns(sm).filter(r => r.kind === 'clear' && r.src === 'obs')[0].m0 === 240, '10:00-14:00 one clear period')
   const sm2 = smoothCells([c(1, 'clear'), c(2, 'partly'), c(3, 'clear', 'fc')])
   ok(sm2[1].kind === 'partly', 'a forecast neighbour does not count')
+}
+
+// v1.49.0: no kind-of-day rule; the day's shape decides: a day at home all morning matches the day at home,
+// not the day out with the same total; humidity counts like temperature
+{
+  const f0 = { weekend: false, routines: new Set(), rain: null, sun: null, tempHours: new Map(), rhHours: new Map() }
+  const home = [0.3, 0.4, 0.5, 0.4], out = [0.8, 0.1, 0.1, 0.6], today = [0.3, 0.45, 0.45, 0.4]
+  const n = nearest2(f0, today, [{ day: 'out', f: { ...f0, weekend: true }, soFar: out }, { day: 'home', f: f0, soFar: home }], 5)
+  ok(n[0].day === 'home' && n[0].terms.profile < 0.1 && n[1].terms.profile > 0.3, 'the closest hour-by-hour profile comes first, whatever the kind of day')
+  const rh = v => ({ ...f0, rhHours: new Map([[8, v], [9, v], [10, v]]) })
+  ok(Math.abs(distance(rh(50), rh(75), null, null).terms.rh - 1) < 1e-9 && distance(rh(50), rh(50), null, null).terms.rh === 0, 'outdoor humidity: 25 points apart = as far as it gets')
 }
 console.log(f ? `${f} FAILED` : 'all ok');
 process.exit(f ? 1 : 0)

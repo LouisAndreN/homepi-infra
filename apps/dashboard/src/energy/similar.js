@@ -1,19 +1,21 @@
 // Prediction from similar days (v1.9.0). Pure functions, unit-tested with node (tests/similar.test.mjs).
 //
 // Today is compared with each past day that has enough data (coverage), on what shapes consumption:
-//   type      weekday or weekend
+//   (v1.49.0: no weekday / day-off term: what kind of day it was shows in the data, the routines and the profile)
 //   routines  the declared routines that day (Jaccard distance of their ids)
 //   rain      hours of rain or snow in the day (today: observed so far + JMA forecast for the rest)
 //   sun       hours of sunshine (today: observed + forecast, approximated per forecast kind)
 //   temp      mean temperature over the hours observed today, against the same hours of that day
-//   soFar     energy used up to now, against the same time of that day
+//   rh        the same for the outdoor humidity (v1.49.0)
+//   profile   energy hour by hour up to now, against the same hours of that day (v1.49.0: the shape of the day,
+//             who was home when, not only the total); soFar (the total) when only that is given
 // Each term is in 0..1; a term that cannot be computed for a pair (no weather yet) is left out and the
 // others are reweighted, so a day without weather is judged on the rest, not discarded.
 // The prediction is today so far + the median of what the k nearest days still used after now; the band
 // is their min..max; the reference curve is the one of them that used the least (what was achieved
 // under similar conditions).
 
-export const WEIGHTS = { type: 1, routines: 1, rain: 1, sun: 0.7, temp: 1, soFar: 1.5 }
+export const WEIGHTS = { routines: 1, rain: 1, sun: 0.7, temp: 1, rh: 0.7, soFar: 1.5, profile: 2 }
 const FC_SUN = { clear: 0.8, partly: 0.4, cloudy: 0.05 }     // sunshine per daylight hour for a forecast kind
 const WET = new Set(['drizzle', 'rain', 'snow', 'sleet', 'thunder'])
 const H = 3600e3
@@ -44,12 +46,14 @@ export function dayFeatures({ dayMs, weekend, routineIds, hours, slots = [], now
     }
   }
   const temps = obs.filter(h => isNum(h.temp) && h.t < (tempUptoMs ?? end))
+  const rhs = obs.filter(h => isNum(h.rh) && h.t < (tempUptoMs ?? end))
   return {
     weekend: !!weekend,
     routines: new Set(routineIds || []),
     rain: rainKnown ? rain : null,
     sun: sunKnown ? sun : null,
     tempHours: new Map(temps.map(h => [(h.t - dayMs) / H, h.temp])),   // hour of day -> temperature
+    rhHours: new Map(rhs.map(h => [(h.t - dayMs) / H, h.rh])),        // hour of day -> outdoor humidity (%)
   }
 }
 
@@ -63,7 +67,6 @@ function jaccard(a, b) {
 // Distance in 0..1 and the terms that were used (for the explanation)
 export function distance(today, day, soFarToday, soFarDay, w = WEIGHTS) {
   const terms = {}
-  terms.type = today.weekend === day.weekend ? 0 : 1
   terms.routines = jaccard(today.routines, day.routines)
   if (isNum(today.rain) && isNum(day.rain)) terms.rain = clamp01(Math.abs(today.rain - day.rain) / 4)
   if (isNum(today.sun) && isNum(day.sun)) terms.sun = clamp01(Math.abs(today.sun - day.sun) / 4)
@@ -72,13 +75,25 @@ export function distance(today, day, soFarToday, soFarDay, w = WEIGHTS) {
     const d = common.reduce((s, h) => s + today.tempHours.get(h) - day.tempHours.get(h), 0) / common.length
     terms.temp = clamp01(Math.abs(d) / 5)
   }
-  if (isNum(soFarToday) && isNum(soFarDay)) terms.soFar = clamp01(Math.abs(soFarToday - soFarDay) / Math.max(0.5, soFarToday, soFarDay))
+  const rhCommon = [...(today.rhHours || new Map()).keys()].filter(h => day.rhHours?.has(h))
+  if (rhCommon.length >= 3) {
+    const d = rhCommon.reduce((s, h) => s + today.rhHours.get(h) - day.rhHours.get(h), 0) / rhCommon.length
+    terms.rh = clamp01(Math.abs(d) / 25)
+  }
+  // the day's shape: energy per hour up to now (arrays), else the total so far (numbers)
+  if (Array.isArray(soFarToday) && Array.isArray(soFarDay) && soFarToday.length) {
+    const n = Math.min(soFarToday.length, soFarDay.length)
+    let diff = 0, scale = 0
+    for (let i = 0; i < n; i++) { diff += Math.abs(soFarToday[i] - soFarDay[i]); scale += Math.max(soFarToday[i], soFarDay[i]) }
+    terms.profile = clamp01(diff / Math.max(0.5, scale))
+  } else if (isNum(soFarToday) && isNum(soFarDay)) terms.soFar = clamp01(Math.abs(soFarToday - soFarDay) / Math.max(0.5, soFarToday, soFarDay))
   let s = 0, ws = 0
   for (const [k, v] of Object.entries(terms)) { s += (w[k] ?? 0) * v; ws += w[k] ?? 0 }
   return { d: ws ? s / ws : 1, terms }
 }
 
-// candidates: [{day, f, soFar}] -> the k nearest, sorted by distance
+// candidates: [{day, f, soFar}] -> the k nearest, sorted by distance. soFar: the energy so far, a number, or
+// its hour-by-hour profile, an array (v1.49.0)
 export function nearest(today, soFarToday, candidates, k = 5) {
   return candidates
     .map(c => ({ ...c, ...distance(today, c.f, soFarToday, c.soFar) }))
@@ -105,7 +120,7 @@ export function similarPrediction(similar, todayKwh, nowMin, cumAt, dayMin = 144
 
 // Similar days on whole-day totals (month chart, v1.12.0). For each target day: the k nearest of the poolDays
 // days before it (before today for a day still to come) that have enough data, compared on weekday or
-// weekend, routines and that day's weather when it is known (no energy term: the total is what is compared).
+// routines and that day's weather when it is known (no energy term: the total is what is compared).
 //   targets: [{key, ms}] (ms = local midnight); pool: [{key, ms, kwh}] eligible days (coverage ok, before today)
 //   featuresOf(day) -> dayFeatures(...) of that day (cache it: it is called for every pair)
 // -> Map key -> { best, bestKey, median, n } ; best = the lowest total among them (the day's limit)
