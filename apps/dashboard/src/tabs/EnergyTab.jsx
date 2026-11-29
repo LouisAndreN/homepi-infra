@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useStore, DEFAULT_CONTRACT } from '../store/index.jsx'
 import { Modal } from '../components/Modal.jsx'
 import { CtPolarityGuide } from '../components/CtPolarityGuide.jsx'
@@ -185,14 +186,14 @@ function minuteBinding(P) {
   ]
 }
 
-// The cursor line: solid, with a grip at the top that says it can be held and moved
+// The cursor line: solid, with a grip at the bottom (v1.15.0) that says it can be held and moved
 function CursorLine({ x, y0, y1 }) {
   return (
     <g pointerEvents="none">
       <line x1={x} y1={y0} x2={x} y2={y1} stroke="var(--text)" strokeWidth="1.2" opacity="0.85" />
-      <rect x={x - 5} y={y0 - 2} width={10} height={12} rx="3" fill="var(--bg2)" stroke="var(--text)" strokeWidth="1" />
-      <line x1={x - 2} y1={y0 + 2} x2={x - 2} y2={y0 + 6} stroke="var(--text2)" strokeWidth="0.8" />
-      <line x1={x + 2} y1={y0 + 2} x2={x + 2} y2={y0 + 6} stroke="var(--text2)" strokeWidth="0.8" />
+      <rect x={x - 6} y={y1 - 8} width={12} height={16} rx="4" fill="var(--bg2)" stroke="var(--text)" strokeWidth="1" />
+      <line x1={x - 2} y1={y1 - 4} x2={x - 2} y2={y1 + 4} stroke="var(--text2)" strokeWidth="0.9" />
+      <line x1={x + 2} y1={y1 - 4} x2={x + 2} y2={y1 + 4} stroke="var(--text2)" strokeWidth="0.9" />
     </g>
   )
 }
@@ -683,8 +684,11 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
 // sub / onSub: the sub-tab index lives in App.jsx, which swipes through the sub-tabs before changing tab
 // layout: 'tabs' (landscape: one sub-tab per chart, swiped sideways) or 'stack' (portrait: the day, the month
 // and the year one under the other on a page that scrolls, no sub-tabs)
-export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs' }) {
+export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active = true }) {
   const stacked = layout === 'stack'
+  // the app's top bar keeps two places for the tab shown (App.jsx Topbar): its status and its actions
+  const [slots, setSlots] = useState({})
+  useEffect(() => { setSlots({ status: document.getElementById('hp-topbar-status'), actions: document.getElementById('hp-topbar-actions') }) }, [])
   const { activeContract, addContract, updateContract } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
@@ -809,14 +813,14 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs' }) {
   const excluded = legs.filter(l => !l.inTotal).map(l => l.label)
 
   const actionButtons = (<>
-        <button onClick={() => setEditRoutines(true)} className="hp-focus-visible"
+        <button onClick={() => setEditRoutines(true)} className="hp-focus-visible" aria-label="Routines"
       style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
-      Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}</button>
+      <span aria-hidden="true">⏱</span><span className="hp-act-label"> Routines{routines.length ? ` (${routines.filter(r => r.enabled !== false).length})` : ''}</span></button>
     <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
-      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>⚙ Contract</button>
-    <button onClick={() => setShowDevices(true)} className="hp-focus-visible" title="Circuits, NILM calibration, CT orientation, data sources"
+      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">⚙</span><span className="hp-act-label"> Contract</span></button>
+    <button onClick={() => setShowDevices(true)} className="hp-focus-visible" aria-label="NILM" title="Circuits, NILM calibration, CT orientation, data sources"
       style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: `0.5px solid ${reversedLegs.length || excluded.length ? 'var(--warn)' : 'var(--border)'}`, background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
-      {reversedLegs.length || excluded.length ? '⚠ ' : ''}NILM</button>
+      <span aria-hidden="true">{reversedLegs.length || excluded.length ? '⚠' : '⚡'}</span><span className="hp-act-label"> NILM</span></button>
   </>)
 
   // ── The views, laid out as sub-tabs (landscape) or stacked (portrait)
@@ -825,8 +829,12 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs' }) {
   const dayView = (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-          <Section fill last title="Cumulative energy today" right={
-            <Legend items={[
+          <Section fill last title="Cumulative energy today">
+            <FillChart min={100} render={H => <CumulativeChart H={H} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
+              dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
+            {/* legend under the chart, on the right (v1.15.0) */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
+              <Legend items={[
               { label: 'Today', stroke: 'var(--accent)' },
               { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
@@ -836,9 +844,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs' }) {
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
               // JMA terms: the source is named wherever its data is shown
               { label: weather.error ? `⚠ weather: ${weather.error}` : '出典: 気象庁 (JMA)', swatch: <span /> },
-            ]} />}>
-            <FillChart min={100} render={H => <CumulativeChart H={H} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
-              dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
+            ]} />
+            </div>
           </Section>
 
         </div>
@@ -935,17 +942,16 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs' }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
 
-      {/* Top bar */}
-      <div style={{ padding: 'var(--sp-2) var(--sp-4)', borderBottom: '0.5px solid var(--border)', display: 'flex', gap: 'var(--sp-2)', alignItems: 'center', flexShrink: 0, background: 'var(--bg)', flexWrap: 'wrap' }}>
-        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>⚡ Electricity</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-xs)', color: 'var(--text2)', fontFamily: 'var(--mono)' }}>
+      {/* Live status and Routines / Contract / NILM: in the app's top bar, beside the tab name and beside the
+          release and Reload (v1.15.0), only while Energy is the tab shown */}
+      {active && slots.status && createPortal(
+        <div title={stale ? 'No recent NILM sample' : `Live · ${Math.round(ageS)} s ago`} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-xs)', color: 'var(--text2)', fontFamily: 'var(--mono)', whiteSpace: 'nowrap' }}>
           <LiveDot stale={stale} />
-          {stale
-            ? (ageS == null ? 'No NILM data in the last 2 min' : `Stale · last sample ${Math.round(ageS)} s ago`)
-            : `Live · ${Math.round(ageS)} s ago`}
-        </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>
-      </div>
+          <span className="hp-status-text">{stale
+            ? (ageS == null ? 'No NILM data' : `Stale · ${Math.round(ageS)} s`)
+            : `Live · ${Math.round(ageS)} s ago`}</span>
+        </div>, slots.status)}
+      {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 
       {errors.length > 0 && (

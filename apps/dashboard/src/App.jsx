@@ -33,6 +33,10 @@ const CSS = `
   /* v1.13.0: no sidebar nor bottom bar. The top bar shows the tab you are on; the main-tab pager
      (MainPager) sits along the axis that changes it: data-nav = bottom (portrait) or compact/full (landscape) */
   .hp-topbar{ display:flex; }
+  /* narrow screens: the brand and the release go, the tab's buttons keep their icon only, the live status
+     its coloured dot (its text stays in the tooltip) */
+  @media (max-width: 640px){ .hp-topbar-brand, .hp-topbar-version{ display:none; } .hp-act-label{ display:none; } }
+  @media (max-width: 480px){ .hp-status-text{ display:none; } }
   .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; }
   .hp-mainpager.v{ flex-direction:column; width:44px; }
   .hp-mainpager.h{ height:48px; padding-bottom:env(safe-area-inset-bottom); }
@@ -41,11 +45,18 @@ const CSS = `
   .hp-mainpager button i{ display:block; width:10px; height:10px; border-radius:5px; background:var(--text3); opacity:.55; }
   .hp-mainpager button:hover i{ opacity:1; }
   .hp-mainpager button.on{ width:38px; height:38px; border-radius:19px; font-size:20px; }
-  .hp-tabtoast{ position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); z-index:30; pointer-events:none;
-    display:flex; align-items:center; gap:10px; padding:10px 18px; border-radius:14px; border:1px solid; font-weight:700;
-    font-size:var(--fs-md); background:color-mix(in srgb, var(--bg2) 92%, transparent); box-shadow:var(--shadow-3);
-    animation:hp-toast .9s var(--ease) both; }
-  @keyframes hp-toast{ 0%{opacity:0; transform:translate(-50%,-40%) scale(.96)} 15%,70%{opacity:1; transform:translate(-50%,-50%) scale(1)} 100%{opacity:0} }
+  /* the tab reached: its name opens beside its icon in the pager, stays a moment, then folds back into the
+     icon, towards the right (landscape column) or into its centre (portrait row) */
+  .hp-mainpager button.on{ position:relative; overflow:visible; }
+  .hp-mainpager .pill{ position:absolute; top:-1.5px; height:38px; display:flex; align-items:center; border-radius:19px; border:1.5px solid;
+    background:inherit; white-space:nowrap; z-index:5; }
+  .hp-mainpager.v .pill{ right:-1.5px; }
+  .hp-mainpager.h .pill{ left:50%; transform:translateX(-50%); }
+  .hp-mainpager .pill .name{ max-width:0; opacity:0; overflow:hidden; font-size:var(--fs-sm); font-weight:700; color:var(--text);
+    transition:max-width .45s var(--ease), opacity .3s var(--ease), padding .45s var(--ease); }
+  .hp-mainpager .pill.named .name, .hp-mainpager button.on:hover .pill .name{ max-width:180px; opacity:1; padding:0 4px 0 14px; }
+  .hp-mainpager.h .pill.named .name, .hp-mainpager.h button.on:hover .pill .name{ padding:0 4px 0 14px; }
+  .hp-mainpager .pill .ic{ width:35px; display:flex; justify-content:center; flex-shrink:0; }
 `
 
 // Navigation mode from the screen's orientation (not the window's: see the CSS above)
@@ -71,36 +82,33 @@ const TABS_META=[
 // Along the axis that changes the main tab: a column on the right in landscape (vertical swipe), a row at
 // the bottom in portrait (horizontal swipe). Every tab is a dot; the one shown is its icon in its colour,
 // so it reads as "the subject you are on", unlike the neutral named dots of a tab's own pages (Energy).
+// On a change of tab its name opens beside the icon for a moment, then folds back into it (v1.15.0).
 // The dots are buttons: with a mouse, where there is no swipe, a click goes to the tab.
 function MainPager({ tabs, active, onSelect, vertical }) {
+  // after a change of tab, its name shows for a moment (not on the first load)
+  const [named, setNamed] = useState(false)
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) { first.current = false; return }
+    setNamed(true); const id = setTimeout(() => setNamed(false), 1400); return () => clearTimeout(id)
+  }, [active])
   return (
     <nav aria-label="Main tabs" className={`hp-mainpager ${vertical ? 'v' : 'h'}`}>
       {tabs.map((t, i) => (
         <button key={t.id} onClick={() => onSelect(i)} aria-label={t.label} aria-current={i === active ? 'page' : undefined} title={t.label}
           className={`hp-focus-visible${i === active ? ' on' : ''}`}
-          style={i === active ? { color: t.color, borderColor: t.color, background: `color-mix(in srgb, ${t.color} 20%, transparent)` } : undefined}>
-          {i === active ? t.icon : <i />}
+          style={i === active ? { color: t.color, borderColor: 'transparent' } : undefined}>
+          {i === active
+            ? <span className={`pill${named ? ' named' : ''}`} style={{ borderColor: t.color, background: `color-mix(in srgb, ${t.color} 18%, var(--bg))` }}>
+                <span className="name">{t.label}</span><span className="ic">{t.icon}</span>
+              </span>
+            : <i />}
         </button>
       ))}
     </nav>
   )
 }
 
-// The tab reached, shown for a moment in the middle of the page after each change
-function TabToast({ tab }) {
-  const [shown, setShown] = useState(null)
-  const first = useRef(true)
-  useEffect(() => {
-    if (first.current) { first.current = false; return }
-    setShown(tab); const id = setTimeout(() => setShown(null), 900); return () => clearTimeout(id)
-  }, [tab.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shown) return null
-  return (
-    <div aria-hidden="true" key={shown.id} className="hp-tabtoast" style={{ color: shown.color, borderColor: shown.color }}>
-      <span style={{ fontSize: 22 }}>{shown.icon}</span><span style={{ color: 'var(--text)' }}>{shown.label}</span>
-    </div>
-  )
-}
 
 // ─── Logo: plain badge, no decorative gradient ────────────────────────
 function Logo(){
@@ -188,11 +196,15 @@ function Topbar({ current }){
       background:'var(--bg)', position:'sticky', top:0, zIndex:20,
     }}>
       <Logo/>
-      <span style={{ fontSize:'var(--fs-md)', fontWeight:700, letterSpacing:'-.02em' }}>HomePi</span>
-      <div style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
+      <span className="hp-topbar-brand" style={{ fontSize:'var(--fs-md)', fontWeight:700, letterSpacing:'-.02em' }}>HomePi</span>
+      <div className="hp-topbar-brand" style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
       <span style={{ fontSize:'var(--fs-base)', color:'var(--text2)', display:'flex', alignItems:'center', gap:6 }}>
         <span aria-hidden="true" style={{ color:current.color }}>{current.icon}</span>{current.label}</span>
-      <span style={{ marginLeft:'auto', fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)' }} title="Dashboard release · loaded bundle">{versionLabel()}</span>
+      {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
+          and Reload; the tab fills them through a portal (EnergyTab: Live, Routines, Contract, NILM) */}
+      <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>
+      <div id="hp-topbar-actions" style={{ marginLeft:'auto', display:'flex', alignItems:'center', flexShrink:0 }}/>
+      <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title="Dashboard release · loaded bundle">{versionLabel()}</span>
       <RefreshButton/>
     </div>
   )
@@ -347,7 +359,7 @@ function AppInner(){
                     {seen.has(i)&&<>
                     {/* {t2.id==='system'    &&<SystemTab/>} */}
                     {t2.id==='security'  &&<SecurityTab/>}
-                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={navVertical?'tabs':'stack'}/>}
+                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={navVertical?'tabs':'stack'} active={i===tab}/>}
                     {t2.id==='sensors'   &&<SensorsTab/>}
                     {t2.id==='floorPlan' &&<FloorPlanTab/>}
                     {t2.id==='led'       &&<LedTab/>}
@@ -357,7 +369,6 @@ function AppInner(){
                   </div>
                 ))}
               </div>
-              <TabToast tab={current}/>
             </div>
             <MainPager tabs={TABS} active={tab} onSelect={setTab} vertical={navVertical}/>
           </div>
