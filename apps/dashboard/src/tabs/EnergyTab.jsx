@@ -247,7 +247,7 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, dayCostOf, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, dayCostOf, monthCostOf, monthDays, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
@@ -333,7 +333,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     // what the day so far weighs on the day's bill against the best similar day (v1.44.0): the energy used beyond it
     // up to the cursor (today's, or the prediction's ahead of now), priced at today's tier, as a share of that best
     // day's whole bill; colour as the prediction's gap
-    (() => {
+    ...((() => {
       if (!best || !(best.total > 0) || !dayCostOf) return null
       const b = cumAt(best, hm), v = hm <= nowMin ? (todayDay ? cumAt(todayDay, hm) : null) : (pred ? interpPred(pred.curve, hm) : null)
       if (!isNum(v)) return null
@@ -342,8 +342,16 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       const d = extra / base
       // v1.45.0: the direct consequences, energy and money, no percentage (its share still sets the colour)
       const dk = v - b, sg = x => x >= 0 ? '+' : '−'
-      return { label: 'vs best', value: `${sg(dk)}${Math.abs(dk).toFixed(Math.abs(dk) < 1 ? 2 : 1)}kWh · ${sg(extra)}${fmtYen(Math.abs(extra))}`, valueColor: gapColor(d), stroke: 'transparent' }
-    })(),
+      const kwh = x => `${sg(x)}${Math.abs(x).toFixed(Math.abs(x) < 1 ? 2 : Math.abs(x) < 10 ? 1 : 0)}kWh`
+      const rowsOut = [{ label: 'vs best', value: `${kwh(dk)} · ${sg(extra)}${fmtYen(Math.abs(extra))}`, valueColor: gapColor(d), stroke: 'transparent' }]
+      // the same every day of the month (v1.46.0): what it adds to the monthly bill, priced through the month's tiers
+      // against a month of best days
+      if (monthCostOf && monthDays) {
+        const mBase = monthCostOf(best.total * monthDays), mWith = monthCostOf((best.total + dk) * monthDays)
+        if (isNum(mBase) && isNum(mWith)) rowsOut.push({ label: `Every day for ${monthDays} days`, value: `${kwh(dk * monthDays)} · ${sg(mWith - mBase)}${fmtYen(Math.abs(mWith - mBase))}/month`, valueColor: gapColor(d), stroke: 'transparent' })
+      }
+      return rowsOut
+    })() || []),
     hc && { label: `${cellIcon(hc)} ${cellLabel(hc)}`, stroke: 'transparent',
       value: [hc.hour && isNum(hc.hour.temp) && `${hc.hour.temp.toFixed(1)} °C`, hc.hour && isNum(hc.hour.rh) && `${Math.round(hc.hour.rh)} %RH`,
         hc.hour && isNum(hc.hour.wind) && `${hc.hour.wind.toFixed(1)} m/s`, hc.hour?.precip > 0 && `${hc.hour.precip.toFixed(1)} mm`, hc.slot?.pop != null && `rain ${hc.slot.pop}%`].filter(Boolean).join(' · ') },
@@ -989,6 +997,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
   const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract)
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
+  const monthDaysNow = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()   // days in this month
   const costBest = pred?.best ? dayCost(pred.best.total, mtdToday.kwh, activeContract) : null   // the best similar day at today's tier
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
@@ -1023,7 +1032,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last center title={stacked ? 'Cumulative Energy・Today' : null}>
-            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract)} coverage={todayCoverage}
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract)?.total} monthDays={monthDaysNow} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
