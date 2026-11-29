@@ -387,7 +387,7 @@ export function weightedSample(wx,wy,sd,walls){
   return{value:vS/wS,conf:Math.min(1,wS*2)}
 }
 const HM_MAX_SPAN=6000
-function useHeatmap(sensors,deviceReadings,metric,walls,enabled,pan,zoom,containerRef,mode='single'){
+function useHeatmap(sensors,deviceReadings,metric,walls,enabled,pan,zoom,containerRef,mode='single',rot=0){
   const[colorUrl,setColorUrl]=useState(null)
   const[confUrl,setConfUrl]=useState(null)
   const[bounds,setBounds]=useState({x0:-1000,y0:-1000,imgW:4000,imgH:3000})
@@ -445,10 +445,13 @@ function useHeatmap(sensors,deviceReadings,metric,walls,enabled,pan,zoom,contain
   const viewportRect=useCallback(()=>{
     const rect=containerRef.current?.getBoundingClientRect()
     if(!rect||!rect.width)return null
-    const vw=Math.min(rect.width/zoom,HM_MAX_SPAN/3),vh=Math.min(rect.height/zoom,HM_MAX_SPAN/3)
-    const cx=(-pan.x+rect.width/2)/zoom,cy=(-pan.y+rect.height/2)/zoom
+    // the view turned a quarter (v1.33.0): the screen's width spans the world's height
+    const sw=rot?rect.height:rect.width, sh=rot?rect.width:rect.height
+    const vw=Math.min(sw/zoom,HM_MAX_SPAN/3),vh=Math.min(sh/zoom,HM_MAX_SPAN/3)
+    const rx=(-pan.x+rect.width/2)/zoom,ry=(-pan.y+rect.height/2)/zoom
+    const cx=rot?ry:rx,cy=rot?-rx:ry
     return{x0:cx-vw*1.5,y0:cy-vh*1.5,x1:cx+vw*1.5,y1:cy+vh*1.5}
-  },[pan,zoom,containerRef])
+  },[pan,zoom,containerRef,rot])
 
   useEffect(()=>{
     if(!enabled){setColorUrl(null);setConfUrl(null);sdRef.current=[];computedRectRef.current=null;return}
@@ -1489,14 +1492,20 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   }
   const selInitialized=useRef(false)
   useEffect(()=>{
-    if(selInitialized.current||!db.buildings.length)return
+    if(!db.buildings.length)return
+    // once chosen, kept while it exists; chosen again when the plans arrive from the Pi (the first render has
+    // only the empty default plan, whose ids the real ones do not share) or when it is deleted
+    const ok=db.buildings.find(b=>b.id===sel.bId)?.apartments.find(a=>a.id===sel.aId)?.floors.find(f=>f.id===sel.fId)
+    if(ok&&selInitialized.current)return
     selInitialized.current=true
     let saved=null
     try{saved=JSON.parse(localStorage.getItem('homepi_fp_lastsel')||'null')}catch{}
-    const isValid=saved&&db.buildings.find(b=>b.id===saved.bId)?.apartments.find(a=>a.id===saved.aId)?.floors.find(f=>f.id===saved.fId)
-    if(isValid){setSel(saved);return}
-    const firstB=db.buildings[0],firstA=firstB?.apartments[0],firstF=firstA?.floors[0]
-    if(firstB)setSel({bId:firstB.id,aId:firstA?.id,fId:firstF?.id})
+    // the last building and apartment, and always their ground floor (v1.33.0): level 0, else named so, else the first
+    const b=db.buildings.find(b=>b.id===saved?.bId)||db.buildings[0]
+    const a=b?.apartments.find(a=>a.id===saved?.aId)||b?.apartments[0]
+    const fl=a?.floors||[]
+    const g=fl.find(f=>f.level===0)||fl.find(f=>/ground|rdc|rez|1f|1階/i.test(f.name||''))||fl[0]
+    if(b)setSel({bId:b.id,aId:a?.id,fId:g?.id})
   },[db])
   useEffect(()=>{
     if(sel.bId&&sel.aId&&sel.fId)try{localStorage.setItem('homepi_fp_lastsel',JSON.stringify(sel))}catch{}
@@ -1510,7 +1519,14 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   },[db,deviceReadings])
   const updateFloor=useCallback(fn=>{save(db=>({...db,buildings:db.buildings.map(b=>b.id===sel.bId?{...b,apartments:b.apartments.map(a=>a.id===sel.aId?{...a,floors:a.floors.map(f=>f.id===sel.fId?fn(f):f)}:a)}:b)}))},[save,sel])
 
-  const[mode,setMode]=useState('edit')
+  // opens in navigation (v1.33.0): editing is a choice, and the grid belongs to it
+  const[mode,setMode]=useState(()=>{setEditorMode('navigate');return 'navigate'})
+  // the whole plan turned a quarter (v1.33.0), per device: 0 or 90 degrees
+  const[rot,setRot]=useState(()=>{try{return localStorage.getItem('homepi_fp_rot')==='90'?90:0}catch{return 0}})
+  useEffect(()=>{try{localStorage.setItem('homepi_fp_rot',String(rot))}catch{}},[rot])
+  // world -> view turned by rot, and back (SVG rotate(90): (x, y) -> (-y, x))
+  const rotW=useCallback((x,y)=>rot?{x:-y,y:x}:{x,y},[rot])
+  const unrotW=useCallback((x,y)=>rot?{x:y,y:-x}:{x,y},[rot])
   const[tool,setTool]=useState('select')
   const[openMenu,setOpenMenu]=useState(null)
   const[showSidebar,setShowSidebar]=useState(true)
@@ -1536,7 +1552,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   const[iaqMet,setIaqMet]=useState('co2')
   const[gridCm,setGridCm]=useState(edSet.defaultGridCm||20)
 
-  const showGrid=edSet.showGrid
+  const showGrid=edSet.showGrid&&mode==='edit'   // the grid in edit mode only (v1.33.0)
   const showMeas=edSet.showMeasurements
   const snapOn  =edSet.snapEnabled
 
@@ -1609,7 +1625,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[histByDevice,scrubTs,isLiveScrub,iaqMet])
 
-  const{colorUrl,confUrl,x0:hmX0,y0:hmY0,imgW:hmW,imgH:hmH,sampleAt}=useHeatmap(floor.sensors||[],scrubReadings,iaqMet,floor.walls||[],showIAQ,pan,zoom,canvasWrapRef,heatmapMode)
+  const{colorUrl,confUrl,x0:hmX0,y0:hmY0,imgW:hmW,imgH:hmH,sampleAt}=useHeatmap(floor.sensors||[],scrubReadings,iaqMet,floor.walls||[],showIAQ,pan,zoom,canvasWrapRef,heatmapMode,rot)
 
   useEffect(()=>{
     if(!sampleAt)return
@@ -1628,28 +1644,44 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
 
   const getWorld=useCallback((cx,cy,doSnap=true)=>{
     const rect=svgRef.current?.getBoundingClientRect();if(!rect)return{x:0,y:0}
-    let x=(cx-rect.left-pan.x)/zoom,y=(cy-rect.top-pan.y)/zoom
+    let{x,y}=unrotW((cx-rect.left-pan.x)/zoom,(cy-rect.top-pan.y)/zoom)
     if(doSnap){
       if(snapOn){x=snapG(x,GRID_PX);y=snapG(y,GRID_PX)}
       else{const all=[...(floor.appliances||[]),(floor.furniture||[])].flat();const s=snapObstacles(x,y,floor.walls||[],all,edSet.snapDist/zoom);x=s.x;y=s.y}
     }
     return{x,y}
-  },[pan,zoom,snapOn,GRID_PX,floor,edSet.snapDist])
+  },[pan,zoom,snapOn,GRID_PX,floor,edSet.snapDist,unrotW])
 
   const getCenter=useCallback(()=>{
     const rect=svgRef.current?.getBoundingClientRect();if(!rect)return{x:300,y:250}
-    return{x:snapG((rect.width/2-pan.x)/zoom,GRID_PX),y:snapG((rect.height/2-pan.y)/zoom,GRID_PX)}
-  },[pan,zoom,GRID_PX])
+    const c=unrotW((rect.width/2-pan.x)/zoom,(rect.height/2-pan.y)/zoom)
+    return{x:snapG(c.x,GRID_PX),y:snapG(c.y,GRID_PX)}
+  },[pan,zoom,GRID_PX,unrotW])
 
   const fitToContent=useCallback(()=>{
-    const pts=[...(floor.walls||[]).flatMap(w=>[{x:w.x1,y:w.y1},{x:w.x2,y:w.y2}]),...(floor.appliances||[]).map(a=>({x:a.x+a.w/2,y:a.y+a.h/2})),...(floor.furniture||[]).map(f=>({x:f.x+f.w/2,y:f.y+f.h/2}))]
+    const pts=[...(floor.walls||[]).flatMap(w=>[{x:w.x1,y:w.y1},{x:w.x2,y:w.y2}]),...(floor.appliances||[]).map(a=>({x:a.x+a.w/2,y:a.y+a.h/2})),...(floor.furniture||[]).map(f=>({x:f.x+f.w/2,y:f.y+f.h/2}))].map(p=>rotW(p.x,p.y))
     if(!pts.length){setZoom(1.5);setPan({x:200,y:80});return}
     const minX=Math.min(...pts.map(p=>p.x))-80,maxX=Math.max(...pts.map(p=>p.x))+80
     const minY=Math.min(...pts.map(p=>p.y))-80,maxY=Math.max(...pts.map(p=>p.y))+80
     const rect=svgRef.current?.getBoundingClientRect();if(!rect)return
     const nz=Math.min(5,Math.max(0.2,Math.min(rect.width/(maxX-minX),rect.height/(maxY-minY))*0.88))
     setZoom(nz);setPan({x:rect.width/2-(minX+maxX)/2*nz,y:rect.height/2-(minY+maxY)/2*nz})
-  },[floor])
+  },[floor,rotW])
+
+  // the plan fitted to the space it has (v1.33.0): when the floor shown changes, when it is turned, and when the
+  // canvas changes size (rotation of the device, portrait <-> landscape, the split with Sensors)
+  const fitRef=useRef(fitToContent); fitRef.current=fitToContent
+  useEffect(()=>{ const t=setTimeout(()=>fitRef.current(),0); return()=>clearTimeout(t) },[sel.fId,rot,floor.walls?.length])
+  useEffect(()=>{
+    const el=canvasWrapRef.current; if(!el||!window.ResizeObserver)return
+    let last=null
+    const ro=new ResizeObserver(([e])=>{
+      const{width,height}=e.contentRect; if(!width||!height)return
+      if(last&&Math.abs(last.w-width)<2&&Math.abs(last.h-height)<2)return
+      last={w:width,h:height}; requestAnimationFrame(()=>fitRef.current())
+    })
+    ro.observe(el); return()=>ro.disconnect()
+  },[])
 
   const findEl=useCallback(id=>[...(floor.appliances||[]),(floor.furniture||[]),(floor.sensors||[]),(floor.stairs||[])].flat().find(e=>e.id===id)||(floor.walls||[]).find(w=>w.id===id)||(floor.openings||[]).find(o=>o.id===id),[floor])
   const primaryEl=useMemo(()=>selectedIds.size===1?findEl([...selectedIds][0]):null,[selectedIds,findEl])
@@ -2069,7 +2101,6 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
           </div>
         </>}
 
-        {mode==='navigate'&&<span style={{fontSize:'var(--fs-xs)',color:'var(--text3)',marginLeft:4}}>Click elements to view details · Two fingers to zoom/pan</span>}
 
         {mode==='navigate'&&(
           <button onClick={()=>{setDrawingAnalysis(d=>d===null?{}:null)}} className="hp-focus-visible" style={{
@@ -2084,6 +2115,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
         <div style={{display:'flex',gap:4,alignItems:'center',marginLeft:'auto'}}>
           <button onClick={undo} disabled={!canUndoNow} title="Annuler (Ctrl+Z)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canUndoNow?'var(--text2)':'var(--text3)',cursor:canUndoNow?'pointer':'default',opacity:canUndoNow?1:.45}}>↶</button>
           <button onClick={redo} disabled={!canRedoNow} title="Rétablir (Ctrl+Y)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canRedoNow?'var(--text2)':'var(--text3)',cursor:canRedoNow?'pointer':'default',opacity:canRedoNow?1:.45}}>↷</button>
+          <button onClick={()=>setRot(r=>r?0:90)} title="Turn the plan a quarter (0° / 90°)" aria-label={`Plan turned ${rot}°, switch to ${rot?0:90}°`} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:rot?'none':'0.5px solid var(--border)',background:rot?'var(--accent-soft)':'var(--bg2)',color:rot?'var(--accent-vivid)':'var(--text2)',cursor:'pointer',fontFamily:'var(--mono)'}}>⟳ {rot}°</button>
           <button onClick={fitToContent} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer'}}>⊡ Fit</button>
           <button onClick={()=>setZoom(z=>Math.max(0.1,z-0.25))} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-md)'}}>−</button>
           <span style={{fontSize:'var(--fs-xs)',fontFamily:'var(--mono)',color:'var(--text3)',minWidth:42,textAlign:'center'}}>{Math.round(zoom*100)}%</span>
@@ -2097,14 +2129,14 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
         </div>
       </div>
 
-      <div style={{padding:'3px var(--sp-3)',fontSize:'var(--fs-xs)',color:'var(--text3)',borderBottom:'0.5px solid var(--border)',flexShrink:0,background:'var(--bg)'}}>
-        {mode==='navigate'?(drawingAnalysis!==null?'Dessine un rectangle sur le plan pour analyser cette zone':'Navigate — tap elements for details · Two fingers to pan/zoom')
+      {(mode==='edit'||drawingAnalysis!==null)&&<div style={{padding:'3px var(--sp-3)',fontSize:'var(--fs-xs)',color:'var(--text3)',borderBottom:'0.5px solid var(--border)',flexShrink:0,background:'var(--bg)'}}>
+        {mode==='navigate'?'Dessine un rectangle sur le plan pour analyser cette zone'
         :tool==='select'?'Select · Shift+click multi-select · Drag empty area = box select · Del to erase · Alt+drag corner = rotate'
         :tool==='wall'  ?`Drag to draw wall · Shift = angle snap · ${gridCm}cm grid`
         :['door-hinged','door-sliding'].includes(tool)?'Click wall, drag to set door width'
         :['window-fixed','window-sliding','window-casement'].includes(tool)?'Click wall, drag to set window width'
         :tool==='erase' ?'Click any element to erase (openings delete independently from wall)':''}
-      </div>
+      </div>}
 
       <div style={{flex:1,display:'flex',overflow:'hidden'}}>
 
@@ -2195,7 +2227,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
               <rect data-bg="1" width="100%" height="100%" fill="url(#fp-mg)"/>
             </>}
 
-            <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})`}>
+            <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})${rot?` rotate(${rot})`:''}`}>
               <rect data-bg="1" x={-99999} y={-99999} width={199998} height={199998} fill="transparent"/>
 
               {showIAQ&&colorUrl&&<>
@@ -2323,7 +2355,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
           })()}
 
           {showIAQ&&staticCursor&&(()=>{
-            const sx=staticCursor.x*zoom+pan.x,sy=staticCursor.y*zoom+pan.y
+            const r=rotW(staticCursor.x,staticCursor.y),sx=r.x*zoom+pan.x,sy=r.y*zoom+pan.y
             const unit={temperature:'°C',humidity:'%',co2:'ppm',lux:'lx',iaq:'',pressure:'hPa'}[iaqMet]||''
             const c=staticCursor.value!=null?statusColorForValue(iaqMet,staticCursor.value):'var(--text3)'
             const timeLabel=isLiveScrub?'LIVE':fmtScrubTs(scrubTs,timelineRange)
@@ -2365,7 +2397,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange}){
             const isPointEl=hoverDetail.w==null
             const anchorWx=isPointEl?hoverDetail.x:hoverDetail.x+hoverDetail.w/2
             const anchorWy=isPointEl?hoverDetail.y:hoverDetail.y
-            const sx=anchorWx*zoom+pan.x,sy=anchorWy*zoom+pan.y
+            const r=rotW(anchorWx,anchorWy),sx=r.x*zoom+pan.x,sy=r.y*zoom+pan.y
             const lines=[
               hoverDetail.label||hoverDetail.deviceId?.slice(-8)||'sensor',
               !isPointEl?`${pxToCm(hoverDetail.w)}×${pxToCm(hoverDetail.h)}cm`:null,

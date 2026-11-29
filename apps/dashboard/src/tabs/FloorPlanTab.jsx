@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { FloorPlanEditor } from '../editor/FloorPlanEditor.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useT } from '../store/index.jsx'
+import { SensorsTab } from './SensorsTab.jsx'
 
 // Mirrors TIMELINE_RANGES of FloorPlanEditor.jsx; duplicated here because this file cannot
 // import an internal, non-exported const of the editor. If you change the ranges
@@ -12,7 +13,8 @@ const RANGE_QUERY = {
   d30: { start: '-30d', every: '6h' },
 }
 
-export function FloorPlanTab() {
+// split (landscape, v1.33.0): the plan on the left, Sensors (the timeline) on the right
+export function FloorPlanTab({ split = false }) {
   const t = useT()
   const [rangeKey, setRangeKey] = useState('h24')
   const { start, every } = RANGE_QUERY[rangeKey] || RANGE_QUERY.h24
@@ -31,8 +33,13 @@ export function FloorPlanTab() {
   }
 
   return (
-    <div style={{ display:'flex', flexDirection:'column', height:'100%', overflow:'hidden' }}>
-      <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey}/>
+    <div style={{ display:'flex', flexDirection: split ? 'row' : 'column', height:'100%', overflow:'hidden' }}>
+      <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
+        <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey}/>
+      </div>
+      {split && <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden', borderLeft:'0.5px solid var(--border)' }}>
+        <SensorsTab/>
+      </div>}
     </div>
   )
 }

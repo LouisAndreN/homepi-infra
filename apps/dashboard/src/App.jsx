@@ -249,8 +249,6 @@ function AppInner(){
   const[energySub,setEnergySub]=useState(0)
   // A tab is mounted the first time it or a neighbour is shown, then kept: the neighbours must be there
   // for the page to show under the finger during a swipe (its queries do not run before)
-  const[seen,setSeen]=useState(()=>new Set([0,1]))
-  useEffect(()=>{ setSeen(s=>[tab-1,tab,tab+1].every(i=>i<0||i>=TABS_META.length||s.has(i))?s:new Set([...s,tab-1,tab,tab+1].filter(i=>i>=0&&i<TABS_META.length))) },[tab])
   const touch=useRef(null)
   const mainTrack=useRef(null)
   // Orientation of the screen (navModeNow: the screen's, not the window's): 'bottom' = portrait
@@ -268,8 +266,22 @@ function AppInner(){
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
     :state.settings.theme
 
-  const TABS=TABS_META.map(m=>({...m,label:t.tabs[m.id]}))
-  const current=TABS[tab]
+  // landscape (v1.33.0): the floor plan holds Sensors on its right, so Sensors is not a tab of its own there
+  const TABS=TABS_META.filter(m=>!(landscape&&m.id==='sensors')).map(m=>({...m,label:t.tabs[m.id]}))
+  const current=TABS[tab]||TABS[0]
+  // the tab shown stays the same across a rotation (Sensors in portrait -> the floor plan in landscape)
+  const lastId=useRef(TABS[tab]?.id)
+  useEffect(()=>{
+    const i=TABS.findIndex(x=>x.id===lastId.current)
+    const j=i>=0?i:TABS.findIndex(x=>x.id==='floorPlan')
+    if(j>=0&&j!==tab)setTab(j)
+  },[landscape]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ if(TABS[tab])lastId.current=TABS[tab].id },[tab,landscape]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A tab is mounted the first time it or a neighbour is shown, then kept: the neighbours must be there
+  // for the page to show under the finger during a swipe (its queries do not run before). Kept by id (v1.33.0).
+  const[seen,setSeen]=useState(()=>new Set(['energy','floorPlan']))
+  useEffect(()=>{ const ids=[tab-1,tab,tab+1].map(i=>TABS[i]?.id).filter(Boolean)
+    setSeen(s=>ids.every(id=>s.has(id))?s:new Set([...s,...ids])) },[tab,landscape]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
 
@@ -384,12 +396,12 @@ function AppInner(){
                   <div key={t2.id} aria-hidden={i!==tab} style={mainY
                     ?{width:'100%',height:`${100/TABS.length}%`,overflow:'hidden',flexShrink:0}
                     :{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
-                    {seen.has(i)&&<>
+                    {seen.has(t2.id)&&<>
                     {/* {t2.id==='system'    &&<SystemTab/>} */}
                     {t2.id==='security'  &&<SecurityTab/>}
                     {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={landscape?'tabs':'stack'} active={i===tab}/>}
                     {t2.id==='sensors'   &&<SensorsTab/>}
-                    {t2.id==='floorPlan' &&<FloorPlanTab/>}
+                    {t2.id==='floorPlan' &&<FloorPlanTab split={landscape}/>}
                     {t2.id==='led'       &&<LedTab/>}
                     {t2.id==='devices'   &&<FleetTab/>}
                     {t2.id==='settings'  &&<SettingsTab/>}
