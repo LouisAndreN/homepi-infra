@@ -245,7 +245,7 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
 const ROUTINE = '#9887ef'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
@@ -272,7 +272,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
   P.top += Math.round(Math.max(headroom(((14 + 11) * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
-    pred ? headroom(labelPx(best?.total > 0 ? 2 : 1, k) / px, fracOf(pred.total), ph0) : 0))
+    pred ? headroom(labelPx(best?.total > 0 ? 3 : 1, k) / px, fracOf(pred.total), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown (v1.40.0: it always ends at
   // 24:00), the mouse wheel zooms too; the y axis keeps its bounds and the text its size
@@ -417,9 +417,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {isNum(curKwh) && <circle cx={mx(nowMin)} cy={vy(curKwh)} r="4" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />}
         {pred && <circle cx={mx(DAY_MIN)} cy={vy(pred.total)} r="4" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />}
         {/* Sunrise and sunset (v1.40.0): a thin ring on the day's curve at that time (today's line once passed, the
-            prediction before), the size of today's point, over the curves, in the moment's colour; sunrise with its
-            icon and time above, sunset below */}
-        {[[rise, '🌅', sun?.sunrise, 'Sunrise', '#F5A623', -1], [set, '🌇', sun?.sunset, 'Sunset', '#E8590C', 1]].map(([m, icon, t, label, col, dir]) => {
+            prediction before), the size of today's point, over the curves, in the moment's colour, its time and icon
+            above (v1.41.0: sunset too) */}
+        {[[rise, '🌅', sun?.sunrise, 'Sunrise', '#F5A623', -1], [set, '🌇', sun?.sunset, 'Sunset', '#E8590C', -1]].map(([m, icon, t, label, col, dir]) => {
           if (m == null || m < 0 || m > DAY_MIN) return null
           const v = m <= nowMin ? (todayDay ? cumAt(todayDay, m) : null) : (pred ? interpPred(pred.curve, m) : null)
           if (!isNum(v)) return null
@@ -430,7 +430,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           return (
             <g key={label} pointerEvents="none">
               <title>{`${label} ${fmtClock(t)}`}</title>
-              <circle cx={x} cy={y} r="4" fill="var(--bg)" stroke={col} strokeWidth="1.2" />
+              {/* outer diameter = today's point's (r 4 + half its 2-unit outline) */}
+              <circle cx={x} cy={y} r="4.4" fill="var(--bg)" stroke={col} strokeWidth="1.2" />
               <text x={x} y={yTime} textAnchor="middle" fontSize={ft} fill={col} fontFamily="monospace" fontWeight="700"
                 stroke="var(--bg)" strokeWidth="2.5" paintOrder="stroke">{fmtClock(t)}</text>
               <text x={x} y={yIcon} textAnchor="middle" fontSize={fi}>{icon}</text>
@@ -456,12 +457,15 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
         {/* always above its point (v1.22.0): the plot makes room for it (headroom above) */}
-        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place="above-left" lines={[
-          { text: `${pred.total.toFixed(2)}kWh ・ ${fmtYen(costPred)}`, bold: true },
-          ...(best?.total > 0 ? [(() => { const d = pred.total / best.total - 1
-            return { parts: [{ text: `vs best : ${best.total.toFixed(1)}kWh ` },
-              { text: `(${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true }] } })()] : []),
-        ]} />}
+        {/* the day's prediction beside its best similar day (v1.41.0): "3.0kWh・3.79kWh" / "¥135・¥163" / "(+25%)",
+            the best day's figures first, grey and smaller (a reference, not today), the gap coloured by gapColor */}
+        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place="above-left" lines={best?.total > 0 ? (() => {
+          const d = pred.total / best.total - 1, ref = { fill: 'var(--text3)', size: 'var(--fs-xs)' }
+          return [
+            { parts: [{ text: `${best.total.toFixed(1)}kWh`, ...ref }, { text: '・', ...ref }, { text: `${pred.total.toFixed(2)}kWh`, bold: true }] },
+            { parts: [{ text: fmtYen(costBest), ...ref }, { text: '・', ...ref }, { text: fmtYen(costPred), bold: true }], size: 'var(--fs-sm)' },
+            { text: `(${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true },
+          ] })() : [{ text: `${pred.total.toFixed(2)}kWh・${fmtYen(costPred)}`, bold: true }]} />}
       {hm != null && <ChartTooltip x={mx(hm)} title={fmtHM(hm)} rows={rows} />}
     </div>
   )
@@ -489,7 +493,7 @@ function PointLabel({ x, y, W, H, lines, place = 'above-left' }) {
       textShadow: '0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg)' }}>
       {lines.map((l, i) => (
         <div key={i} style={{ fontSize: `calc(${l.size || (i === 0 ? 'var(--fs-sm)' : 'var(--fs-xs)')} * var(--chart-k, 1))`, fontWeight: l.bold ? 700 : 500, color: l.fill || 'var(--text)' }}>
-          {l.parts ? l.parts.map((p, j) => <span key={j} style={{ color: p.fill || 'inherit', fontWeight: p.bold ? 700 : undefined }}>{p.text}</span>) : l.text}</div>
+          {l.parts ? l.parts.map((p, j) => <span key={j} style={{ color: p.fill || 'inherit', fontWeight: p.bold ? 700 : p.fill ? 500 : undefined, fontSize: p.size ? `calc(${p.size} * var(--chart-k, 1))` : undefined }}>{p.text}</span>) : l.text}</div>
       ))}
     </div>
   )
@@ -970,6 +974,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
   const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract)
   const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
+  const costBest = pred?.best ? dayCost(pred.best.total, mtdToday.kwh, activeContract) : null   // the best similar day at today's tier
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
   // Notable outdoor conditions of the day (energy/notable.js): wind and temperature observed by JMA AMeDAS
@@ -1003,7 +1008,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last center title={stacked ? 'Cumulative Energy・Today' : null}>
-            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} coverage={todayCoverage}
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
