@@ -1020,25 +1020,27 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           <div style={{ flex: '0 0 auto', borderTop: '0.5px solid var(--border)' }}>{yearView}</div>
         </div>
       ) : (<>
-        {/* Landscape: one sub-tab per chart, side by side, slid like the main tabs (swipe handled in App.jsx) */}
-        <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-          <div data-subtrack style={{ display: 'flex', width: `${ENERGY_SUB_TABS.length * 100}%`, height: '100%',
-            transform: `translateX(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
-      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'day'}>
-        {dayView}
-      </div>
-      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'month'}>
-        {monthView}
-      </div>
-      <div style={{ width: `${100 / ENERGY_SUB_TABS.length}%`, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'year'}>
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>{yearView}</div>
-      </div>
+        {/* Landscape (v1.17.0): one page per chart, stacked: a vertical swipe moves between them (App.jsx), a
+            horizontal one changes the main tab. Their dots stand in a column on the right, the current page named. */}
+        <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+          <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative' }}>
+            <div data-subtrack style={{ display: 'flex', flexDirection: 'column', width: '100%', height: `${ENERGY_SUB_TABS.length * 100}%`,
+              transform: `translateY(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
+          <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'day'}>
+            {dayView}
           </div>
-        </div>
-        {/* page dots in their own strip: the sub-tabs of one subject, a horizontal swipe moves between them */}
-        <div aria-hidden="true" style={{ flexShrink: 0, height: 30, position: 'relative' }}>
-          <div className="hp-pager big" style={{ left: '50%', top: 4, transform: 'translateX(-50%)' }}>
-            {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className="on lbl">{t.label}</i> : <i key={t.key} />)}
+          <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'month'}>
+            {monthView}
+          </div>
+          <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'year'}>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>{yearView}</div>
+          </div>
+            </div>
+          </div>
+          <div aria-hidden="true" style={{ flexShrink: 0, width: 30, position: 'relative' }}>
+            <div className="hp-pager big v" style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}>
+              {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className="on lbl">{t.label}</i> : <i key={t.key} />)}
+            </div>
           </div>
         </div>
       </>)}

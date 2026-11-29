@@ -9,7 +9,7 @@ import { FleetTab }     from './tabs/FleetTab.jsx'
 import { LedTab }       from './tabs/LedTab.jsx'
 import { SettingsTab }  from './tabs/SettingsTab.jsx'
 import { currentEditorMode } from './editorMode.js'
-import { swipeIntent, applySwipe } from './swipe.js'
+import { swipeIntent, applySwipe, mainAxisOf } from './swipe.js'
 import { APP_VERSION } from './version.js'
 import './styles/tokens.css'
 import { createPortal } from 'react-dom'
@@ -222,17 +222,16 @@ function AppInner(){
   useEffect(()=>{ setSeen(s=>[tab-1,tab,tab+1].every(i=>i<0||i>=TABS_META.length||s.has(i))?s:new Set([...s,tab-1,tab,tab+1].filter(i=>i>=0&&i<TABS_META.length))) },[tab])
   const touch=useRef(null)
   const mainTrack=useRef(null)
-  // Main navigation (v1.12.0): in portrait the tabs are a row at the bottom, in landscape a sidebar lists them
-  // vertically. Swipes follow it:
-  //   sidebar    -> vertical swipe = main tab, horizontal swipe = sub-tab (Energy)
-  //   bottom bar -> horizontal swipe = sub-tab, then main tab past the first/last sub-tab
+  // Orientation of the screen (navModeNow: the screen's, not the window's): 'bottom' = portrait
   const[navMode,setNavMode]=useState(navModeNow)
   useEffect(()=>{
     const on=()=>setNavMode(navModeNow())
     window.addEventListener('resize',on); screen.orientation?.addEventListener?.('change',on)
     return()=>{ window.removeEventListener('resize',on); screen.orientation?.removeEventListener?.('change',on) }
   },[])
-  const navVertical=navMode!=='bottom'
+  // v1.17.0: in landscape a horizontal swipe changes the main tab and a vertical one the tab's own pages;
+  // in portrait the other way round (swipe.js). The main tabs slide, and their pager sits, along mainAxis.
+  const landscape=navMode!=='bottom', mainAxis=mainAxisOf(landscape), mainY=mainAxis==='y'
 
   const theme=state.settings.theme==='auto'
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
@@ -243,30 +242,31 @@ function AppInner(){
 
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
 
-  // First visit on a layout: the pages nudge once along their axis, then the Energy sub-tabs sideways,
-  // to show that they can be swiped (remembered per layout on this device)
+  // First visit on an orientation: the pages nudge once along the axis that changes the main tab, then the
+  // Energy pages along theirs, to show that they can be swiped (remembered per orientation on this device;
+  // a new key in v1.17.0, the axes changed)
   useEffect(()=>{
-    const key='homepi_swipe_hint', want=navVertical?'v':'h'
+    const key='homepi_swipe_hint2', want=landscape?'l':'p'
     let seenHint=''; try{ seenHint=localStorage.getItem(key)||'' }catch{}
     if(seenHint.includes(want))return
     const id=setTimeout(()=>{
       const el=mainTrack.current; if(!el?.animate)return
-      const b=el.style.transform, ax=navVertical?'Y':'X'
+      const b=el.style.transform, ax=mainY?'Y':'X'
       el.animate([{transform:b},{transform:`${b} translate${ax}(-40px)`},{transform:b}],{duration:900,easing:'ease-in-out'})
       try{ localStorage.setItem(key, seenHint+want) }catch{}
     },1500)
     return()=>clearTimeout(id)
-  },[navVertical])
+  },[landscape]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(()=>{
     if(TABS[tab]?.id!=='energy')return
-    let h=''; try{ h=localStorage.getItem('homepi_swipe_hint')||'' }catch{}
+    let h=''; try{ h=localStorage.getItem('homepi_swipe_hint2')||'' }catch{}
     if(h.includes('s'))return
     const id=setTimeout(()=>{
       const el=mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'); if(!el?.animate)return
       const b=el.style.transform
-      el.animate([{transform:b},{transform:`${b} translateX(-40px)`},{transform:b}],{duration:900,easing:'ease-in-out'})
-      try{ localStorage.setItem('homepi_swipe_hint', h+'s') }catch{}
+      el.animate([{transform:b},{transform:`${b} translateY(-40px)`},{transform:b}],{duration:900,easing:'ease-in-out'})
+      try{ localStorage.setItem('homepi_swipe_hint2', h+'s') }catch{}
     },700)
     return()=>clearTimeout(id)
   },[tab]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -292,15 +292,12 @@ function AppInner(){
   // The page follows the finger while it moves (v1.11.0): that is what tells a swipe is possible. Past the
   // first or last page it resists (rubber band). The transform is set on the element directly, then put back.
   function dragTarget(t0, axis, dir){
-    const isEnergy=TABS[tab].id==='energy'
-    if(axis==='x'){
-      const sub=isEnergy?mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'):null
-      if(sub&&navVertical&&energySub+dir>=0&&energySub+dir<ENERGY_SUB_TABS.length)return { el:sub, axis, free:true }
-      if(!navVertical)return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
-      return sub?{ el:sub, axis, free:false }:null
-    }
-    if(!navVertical||!(dir>0?t0.atBottom:t0.atTop))return null
-    return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
+    // a vertical move counts only from the top or bottom of a page that scrolls (as swipeIntent)
+    if(axis==='y'&&!(dir>0?t0.atBottom:t0.atTop))return null
+    if(axis===mainAxis)return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
+    // the other axis: the tab's own pages (Energy in landscape), resisting past the first or last
+    const sub=TABS[tab].id==='energy'?mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'):null
+    return sub?{ el:sub, axis, free:energySub+dir>=0&&energySub+dir<ENERGY_SUB_TABS.length }:null
   }
   function onTouchMove(e){
     const t0=touch.current; if(!t0)return
@@ -326,13 +323,12 @@ function AppInner(){
     endDrag(t0)
     const dx=e.changedTouches[0].clientX-t0.x, dy=e.changedTouches[0].clientY-t0.y
     const isEnergy=TABS[tab].id==='energy'
-    const r=applySwipe(swipeIntent({ dx, dy, navVertical, atTop:t0.atTop, atBottom:t0.atBottom }),
-      { tab, sub:isEnergy&&navVertical?energySub:0, nTabs:TABS.length, nSubs:isEnergy&&navVertical?ENERGY_SUB_TABS.length:1, navVertical })
-    if(r.tab===tab){ if(isEnergy&&r.sub!==energySub)setEnergySub(r.sub); return }
-    // Entering Energy forwards lands on its first sub-tab, backwards on its last
-    // (beside a sidebar the tabs move vertically: Energy keeps the sub-tab it was left on)
-    if(TABS[r.tab].id==='energy'&&!navVertical)setEnergySub(r.tab>tab?0:ENERGY_SUB_TABS.length-1)
-    setTab(r.tab)
+    // Energy has pages of its own in landscape only (in portrait its charts share one screen)
+    const pages=isEnergy&&landscape
+    const r=applySwipe(swipeIntent({ dx, dy, atTop:t0.atTop, atBottom:t0.atBottom }),
+      { tab, sub:pages?energySub:0, nTabs:TABS.length, nSubs:pages?ENERGY_SUB_TABS.length:1, mainAxis })
+    if(r.tab===tab){ if(pages&&r.sub!==energySub)setEnergySub(r.sub); return }
+    setTab(r.tab)   // a tab keeps the page it was left on
   }
 
   return(
@@ -344,23 +340,23 @@ function AppInner(){
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current}/>
 
-          {/* the page and, along the axis that changes the main tab, its pager: a column on the right in
-              landscape, a row at the bottom in portrait */}
+          {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in
+              landscape (horizontal swipe), a column on the right in portrait (vertical swipe) */}
           <div className="hp-main" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={()=>{ endDrag(touch.current); touch.current=null }}
-            style={{flex:1,overflow:'hidden',display:'flex',flexDirection:navVertical?'row':'column',minHeight:0}}>
+            style={{flex:1,overflow:'hidden',display:'flex',flexDirection:mainY?'row':'column',minHeight:0}}>
             <div style={{flex:1,overflow:'hidden',position:'relative',minWidth:0,minHeight:0}}>
-              {/* the tabs slide along the same axis: up/down in landscape, left/right in portrait */}
-              <div ref={mainTrack} style={navVertical
+              {/* the tabs slide along the same axis: left/right in landscape, up/down in portrait */}
+              <div ref={mainTrack} style={mainY
                 ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
                 :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
                 {TABS.map((t2,i)=>(
-                  <div key={t2.id} aria-hidden={i!==tab} style={navVertical
+                  <div key={t2.id} aria-hidden={i!==tab} style={mainY
                     ?{width:'100%',height:`${100/TABS.length}%`,overflow:'hidden',flexShrink:0}
                     :{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
                     {seen.has(i)&&<>
                     {/* {t2.id==='system'    &&<SystemTab/>} */}
                     {t2.id==='security'  &&<SecurityTab/>}
-                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={navVertical?'tabs':'stack'} active={i===tab}/>}
+                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={landscape?'tabs':'stack'} active={i===tab}/>}
                     {t2.id==='sensors'   &&<SensorsTab/>}
                     {t2.id==='floorPlan' &&<FloorPlanTab/>}
                     {t2.id==='led'       &&<LedTab/>}
@@ -371,7 +367,7 @@ function AppInner(){
                 ))}
               </div>
             </div>
-            <MainPager tabs={TABS} active={tab} onSelect={setTab} vertical={navVertical}/>
+            <MainPager tabs={TABS} active={tab} onSelect={setTab} vertical={mainY}/>
           </div>
         </div>
 
