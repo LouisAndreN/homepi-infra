@@ -44,11 +44,21 @@ jobs:
         with:
           persist-credentials: false
 
-      # setup-terraform checks the HashiCorp signature of the release it downloads
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
-        with:
-          terraform_version: 1.17.0
-          terraform_wrapper: false
+      # Only GitHub-owned actions are allowed in this repository: Terraform is downloaded from HashiCorp
+      # and checked against the SHA-256 pinned here (terraform_1.17.0_SHA256SUMS, linux_amd64.zip)
+      - name: Terraform 1.17.0 (pinned SHA-256)
+        working-directory: ${{ runner.temp }}
+        env:
+          TF_VERSION: 1.17.0
+          TF_SHA256: c168cab7c637a8769fdb90089ddd19de701bc6ff8aca64dc2e2185fe46f59f67
+        run: |
+          set -eu
+          zip="terraform_${TF_VERSION}_linux_amd64.zip"
+          curl -fsSLo "$zip" "https://releases.hashicorp.com/terraform/${TF_VERSION}/${zip}"
+          echo "$TF_SHA256  $zip" | sha256sum -c -
+          mkdir -p tfbin && unzip -q -o "$zip" terraform -d tfbin && rm -f "$zip"
+          echo "$PWD/tfbin" >> "$GITHUB_PATH"
+          tfbin/terraform version | head -1
 
       - name: terraform fmt
         run: terraform fmt -check -diff
