@@ -1,0 +1,152 @@
+# Terraform plan of terraform/aws/homepi on pull requests (roadmap D1, ADR 0002). The job runs in the
+# GitHub environment aws-plan: it waits for my approval, then gets one hour of the read-only role
+# homepi-ci-plan through OIDC. No AWS key is stored in GitHub. The repository is public, so the log
+# and the summary show only what would change (actions and resource addresses), never values; the
+# secrets are masked by the runner. Apply stays on the laptop.
+name: terraform-plan
+
+on:
+  pull_request:
+    paths:
+      - 'terraform/aws/homepi/**'
+      - '.github/workflows/terraform-plan.yml'
+  workflow_dispatch:
+    inputs:
+      trust_test:
+        description: 'Also prove that a job outside aws-plan is refused by AWS'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-plan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    # Pull requests from forks get no secret and no OIDC token: they are not planned
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    environment: aws-plan
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: terraform/aws/homepi
+    env:
+      TF_IN_AUTOMATION: '1'
+      TF_INPUT: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+
+      # setup-terraform checks the HashiCorp signature of the release it downloads
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
+        with:
+          terraform_version: 1.17.0
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -diff
+
+      - name: Variables from the secrets
+        env:
+          ACCOUNT_ID: ${{ secrets.HOMEPI_ACCOUNT_ID }}
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          VAULT_ID: ${{ secrets.BACKUP_VAULT_ACCOUNT_ID }}
+          LOGS_ID: ${{ secrets.LOG_ARCHIVE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "STOPPED: repository secret HOMEPI_ACCOUNT_ID is missing"; exit 1; }
+          [ -n "$ALERT_EMAIL" ] || { echo "STOPPED: environment secret ALERT_EMAIL is missing in aws-plan"; exit 1; }
+          {
+            echo "TF_VAR_homepi_account_id=$ACCOUNT_ID"
+            echo "TF_VAR_alert_email=$ALERT_EMAIL"
+            echo "TF_VAR_backup_vault_account_id=$VAULT_ID"
+            echo "TF_VAR_log_archive_account_id=$LOGS_ID"
+          } >> "$GITHUB_ENV"
+
+      # The OIDC token goes to a file: never on a command line. Terraform and the AWS CLI read
+      # AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE and call AssumeRoleWithWebIdentity themselves.
+      - name: One hour of homepi-ci-plan through OIDC
+        run: |
+          set -eu
+          umask 077
+          printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" > "$RUNNER_TEMP/oidc-header"
+          curl -fsS -H @"$RUNNER_TEMP/oidc-header" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | jq -r .value > "$RUNNER_TEMP/oidc-token"
+          rm -f "$RUNNER_TEMP/oidc-header"
+          grep -q '^ey' "$RUNNER_TEMP/oidc-token" || { echo "STOPPED: no OIDC token from GitHub"; exit 1; }
+          {
+            echo "AWS_ROLE_ARN=arn:aws:iam::${TF_VAR_homepi_account_id}:role/homepi-ci-plan"
+            echo "AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token"
+            echo "AWS_ROLE_SESSION_NAME=github-plan-${GITHUB_RUN_ID}"
+            echo "AWS_REGION=ap-northeast-1"
+          } >> "$GITHUB_ENV"
+
+      - name: Identity
+        run: aws sts get-caller-identity --query Arn --output text
+
+      - name: terraform init (providers from the lock file)
+        run: |
+          set -eu
+          terraform init -input=false -no-color -lockfile=readonly \
+            -backend-config="bucket=homepi-tfstate-${TF_VAR_homepi_account_id}" > "$RUNNER_TEMP/init.log" 2>&1 \
+            || { cat "$RUNNER_TEMP/init.log"; exit 1; }
+
+      # -lock=false: the role cannot write the lock file, and a plan changes nothing. The plan file
+      # holds values, so it stays on the runner and is deleted; only actions and addresses are shown.
+      - name: terraform plan
+        run: |
+          set -eu
+          if ! terraform plan -input=false -no-color -lock=false -out="$RUNNER_TEMP/plan" > "$RUNNER_TEMP/plan.log" 2>&1; then
+            cat "$RUNNER_TEMP/plan.log"
+            exit 1
+          fi
+          terraform show -json "$RUNNER_TEMP/plan" > "$RUNNER_TEMP/plan.json"
+          rm -f "$RUNNER_TEMP/plan"
+          filter='.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])'
+          changes=$(jq "[$filter] | length" "$RUNNER_TEMP/plan.json")
+          destroys=$(jq '[.resource_changes[]? | select(.change.actions | index("delete"))] | length' "$RUNNER_TEMP/plan.json")
+          {
+            echo "### terraform/aws/homepi: $changes change(s), $destroys destroy(s)"
+            echo
+            jq -r "$filter | \"- \" + (.change.actions | join(\"/\")) + \" \" + .address" "$RUNNER_TEMP/plan.json"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/plan.json"
+          if [ "$destroys" -gt 0 ]; then
+            echo "::warning::the plan destroys $destroys resource(s); apply is a decision taken on the laptop"
+          fi
+
+  # Proof for D1: the same repository, without the aws-plan environment, is refused by AWS
+  trust-denied:
+    if: github.event_name == 'workflow_dispatch' && inputs.trust_test
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: A job outside aws-plan must not get homepi-ci-plan
+        env:
+          ACCOUNT_ID: ${{ secrets.HOMEPI_ACCOUNT_ID }}
+        run: |
+          set -u
+          umask 077
+          printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" > "$RUNNER_TEMP/oidc-header"
+          curl -fsS -H @"$RUNNER_TEMP/oidc-header" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | jq -r .value > "$RUNNER_TEMP/oidc-token"
+          rm -f "$RUNNER_TEMP/oidc-header"
+          grep -q '^ey' "$RUNNER_TEMP/oidc-token" || { echo "FAIL: no OIDC token from GitHub"; exit 1; }
+          if out=$(aws sts assume-role-with-web-identity --region ap-northeast-1 \
+                 --role-arn "arn:aws:iam::${ACCOUNT_ID}:role/homepi-ci-plan" --role-session-name trust-test \
+                 --web-identity-token "file://$RUNNER_TEMP/oidc-token" --query AssumedRoleUser.Arn --output text 2>&1); then
+            echo "FAIL: a job outside aws-plan got the role"
+            exit 1
+          fi
+          case "$out" in
+            *AccessDenied*) echo "PASS: refused outside aws-plan (AccessDenied)" ;;
+            *) echo "FAIL: unexpected error"; echo "$out"; exit 1 ;;
+          esac
