@@ -37,7 +37,10 @@ protected environment. Two facts of this repository weigh against the apply half
   GitHub.
 - Approving an `aws-plan` job runs the code of that pull request with read access to the account
   configuration. I approve only after reading the diff, workflow files included.
-- Merged code and AWS can differ until I apply. The plan of the next pull request shows it; a
-  scheduled plan (drift check) is not in place yet.
+- Merged code and AWS can differ until I apply. Since v1.51.0 a daily plan of main (environment
+  `aws-drift`, main only, no approval, role `homepi-ci-drift`) publishes the number of planned changes
+  to CloudWatch; the alarm `homepi-terraform-drift` mails me when it is above 0, and
+  `homepi-terraform-drift-check-silent` when no check ran for two days. The drift role may write that
+  one metric and nothing else.
 - Accepted: applying stays a manual step and the AWS changes are as fast as I am. That is a few changes
   a month.
