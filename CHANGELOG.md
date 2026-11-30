@@ -12,6 +12,7 @@ this repository and this environment, data is denied (other objects, logs, secre
 action and address of each change are printed, since the repository is public. Apply stays on the
 laptop: GitHub carries the code but is not trusted to change AWS (ADR 0002).
 
+- `v1.50.1` 2026-11-30: terraform-plan downloads Terraform with a pinned SHA-256 (GitHub-owned actions only)
 - `v1.50.0` 2026-11-30: Terraform plan in GitHub Actions through OIDC, apply stays on the laptop (D1, ADR 0002)
 
 ## 1.49
