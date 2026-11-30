@@ -4,8 +4,11 @@
 # approval before the job starts. Apply stays on the laptop (SSO); no role here can change anything.
 
 locals {
-  github_repository = "LouisAndreN/homepi-infra"
-  # The subject GitHub puts in the token of a job that runs in the aws-plan environment
+  # GitHub puts the immutable IDs of the owner and of the repository in the subject (seen in
+  # CloudTrail on 2026-11-30). A repository deleted and created again under the same name, or a
+  # renamed account, gets other IDs and no longer matches.
+  github_repository = "LouisAndreN@98156736/homepi-infra@1436961429"
+  # The subject of a job that runs in the aws-plan environment
   ci_plan_subject = "repo:${local.github_repository}:environment:aws-plan"
   state_bucket    = "homepi-tfstate-${var.homepi_account_id}"
 }

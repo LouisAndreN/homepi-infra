@@ -22,7 +22,7 @@ protected environment. Two facts of this repository weigh against the apply half
 1. Pull requests that touch `terraform/aws/homepi` are planned by GitHub Actions
    (`.github/workflows/terraform-plan.yml`). The job runs in the environment `aws-plan`, which waits
    for my approval, and gets one hour of the role `homepi-ci-plan` through OIDC: no AWS key in GitHub.
-2. `homepi-ci-plan` trusts one subject, `repo:LouisAndreN/homepi-infra:environment:aws-plan`. It reads
+2. `homepi-ci-plan` trusts one subject, `repo:LouisAndreN@98156736/homepi-infra@1436961429:environment:aws-plan` (GitHub puts the immutable owner and repository IDs in the subject). It reads
    configuration (`ReadOnlyAccess`) and the state of this root, and is denied data: objects of any
    other bucket or key, log events, parameters, secrets, decryption. It cannot write the state lock
    (`-lock=false`).
