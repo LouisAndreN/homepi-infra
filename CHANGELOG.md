@@ -24,7 +24,7 @@ The kind of day shows instead of being imposed: the best similar day is named wi
 it was a weekend, a national holiday (energy/jpHolidays.js: the 祝日 rules with 振替休日 and 国民の休日, checked
 against the 2026 list) or the year-end break. Replaces the hard working-day rule prepared as v1.48.0 (not shipped).
 
-- `v1.49.0` 2026-11-29: Similar days from the data: hour-by-hour shape, routines and weather with humidity; the kind of day shown, not imposed
+- `v1.49.0` 2026-11-29: similar days from the data
 
 ## 1.47
 
