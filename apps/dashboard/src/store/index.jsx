@@ -1,5 +1,6 @@
-import { createContext, useContext, useReducer, useCallback, useEffect } from 'react'
+import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState } from 'react'
 import { getTranslations } from '../i18n/index.js'
+import { API_BASE } from '../config.js'
 
 const STORE_KEY = 'homepi_store_v3'
 
@@ -45,7 +46,6 @@ const initialState={
   contracts:{
     activeId: saved?.contracts?.activeId||'default',
     list:     saved?.contracts?.list?.length ? saved.contracts.list : [DEFAULT_CONTRACT],
-    snapshots:saved?.contracts?.snapshots||[],
   },
 }
 
@@ -61,17 +61,16 @@ function reducer(state,action){
       const c={...action.contract,id:`c-${Date.now()}`}
       return {...state,contracts:{...state.contracts,list:[...state.contracts.list,c]}}
     }
-    case 'UPDATE_CONTRACT':{
-      const old=state.contracts.list.find(c=>c.id===action.contract.id)
-      const snap=old?{...old,archivedAt:new Date().toISOString()}:null
-      return {...state,contracts:{...state.contracts,list:state.contracts.list.map(c=>c.id===action.contract.id?action.contract:c),snapshots:snap?[...state.contracts.snapshots,snap]:state.contracts.snapshots}}
-    }
+    case 'UPDATE_CONTRACT':
+      return {...state,contracts:{...state.contracts,list:state.contracts.list.map(c=>c.id===action.contract.id?action.contract:c)}}
     case 'DELETE_CONTRACT':{
       const rest=state.contracts.list.filter(c=>c.id!==action.id)
       return {...state,contracts:{...state.contracts,list:rest,activeId:state.contracts.activeId===action.id?(rest[0]?.id||null):state.contracts.activeId}}
     }
     case 'SET_ACTIVE_CONTRACT':
       return {...state,contracts:{...state.contracts,activeId:action.id}}
+    case 'SET_CONTRACTS':   // the Pi's copy (v1.54.0)
+      return {...state,contracts:{activeId:action.contracts.activeId||action.contracts.list[0]?.id||null,list:action.contracts.list}}
     default: return state
   }
 }
@@ -82,17 +81,44 @@ export function StoreProvider({children}){
   const [state,dispatch]=useReducer(reducer,initialState)
   useEffect(()=>{ persist(state) },[state])
 
+  // Contracts live on the Pi (v1.54.0, /api/admin/contracts), one copy for every device; localStorage keeps a
+  // copy only for the first paint. On load the Pi's copy wins. If the Pi has none yet, this browser's contract
+  // is sent once (it was the only copy), unless it is the untouched example (DEFAULT_CONTRACT), which is never
+  // stored as if it were yours. Every change is then saved on the Pi; sync says where the shown copy comes from.
+  const [sync,setSync]=useState({state:'loading',error:null})
+  const pushNext=useRef(false)
+  const putContracts=useCallback(c=>{
+    setSync(s=>({...s,state:'saving'}))
+    return fetch(`${API_BASE}/api/admin/contracts`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({activeId:c.activeId,list:c.list})})
+      .then(async r=>{ if(!r.ok) throw new Error(`HTTP ${r.status}${r.status===422?': '+((await r.json().catch(()=>null))?.detail?.[0]?.msg||'invalid'):''}`)
+        const d=await r.json(); dispatch({type:'SET_CONTRACTS',contracts:d}); setSync({state:'pi',error:null}) })
+      .catch(e=>setSync({state:'error',error:e.message}))
+  },[])
+  useEffect(()=>{
+    let gone=false
+    fetch(`${API_BASE}/api/admin/contracts`).then(r=>{ if(!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() }).then(d=>{
+      if(gone) return
+      if(d?.list?.length){ dispatch({type:'SET_CONTRACTS',contracts:d}); setSync({state:'pi',error:null}); return }
+      const local=initialState.contracts
+      if(JSON.stringify(local.list)!==JSON.stringify([DEFAULT_CONTRACT])) putContracts(local)
+      else setSync({state:'example',error:null})
+    }).catch(e=>{ if(!gone) setSync({state:'error',error:e.message}) })
+    return ()=>{ gone=true }
+  },[putContracts])
+  useEffect(()=>{ if(pushNext.current){ pushNext.current=false; putContracts(state.contracts) } },[state.contracts,putContracts])
+  const mutate=a=>{ pushNext.current=true; dispatch(a) }
+
   const setSettingsBulk   = useCallback(s=>dispatch({type:'SET_SETTINGS_BULK',settings:s}),[])
   const setSetting        = useCallback((k,v)=>dispatch({type:'SET_SETTING',key:k,value:v}),[])
   const setEditorSetting  = useCallback((k,v)=>dispatch({type:'SET_EDITOR_SETTING',key:k,value:v}),[])
-  const addContract       = useCallback(c=>dispatch({type:'ADD_CONTRACT',contract:c}),[])
-  const updateContract    = useCallback(c=>dispatch({type:'UPDATE_CONTRACT',contract:c}),[])
-  const deleteContract    = useCallback(id=>dispatch({type:'DELETE_CONTRACT',id}),[])
-  const setActiveContract = useCallback(id=>dispatch({type:'SET_ACTIVE_CONTRACT',id}),[])
+  const addContract       = useCallback(c=>mutate({type:'ADD_CONTRACT',contract:c}),[])          // eslint-disable-line react-hooks/exhaustive-deps
+  const updateContract    = useCallback(c=>mutate({type:'UPDATE_CONTRACT',contract:c}),[])       // eslint-disable-line react-hooks/exhaustive-deps
+  const deleteContract    = useCallback(id=>mutate({type:'DELETE_CONTRACT',id}),[])              // eslint-disable-line react-hooks/exhaustive-deps
+  const setActiveContract = useCallback(id=>mutate({type:'SET_ACTIVE_CONTRACT',id}),[])          // eslint-disable-line react-hooks/exhaustive-deps
   const activeContract    = state.contracts.list.find(c=>c.id===state.contracts.activeId)||state.contracts.list[0]||DEFAULT_CONTRACT
 
   return(
-    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract}}>
+    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync}}>
       {children}
     </StoreContext.Provider>
   )

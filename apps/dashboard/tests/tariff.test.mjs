@@ -1,4 +1,4 @@
-import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn } from '../src/energy/tariff.js'
+import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen } from '../src/energy/tariff.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6
 const ms = (y, m, d) => new Date(y, m - 1, d).getTime()
@@ -41,5 +41,12 @@ const dc = dailyCosts(days, C())
 ok(near(dc.get('2026-12-02').elec, 20 * 30 + 10 * 40 + 50), `12/2 priced above the 100 kWh of 12/1 (new month, 11/30 not counted): ${dc.get('2026-12-02').elec}`)
 ok(near(dc.get('2026-12-01').total, 100 * 30 + 50 + 6100 / 61), 'total = electricity + water')
 ok(dailyCosts(days, C({}, { startDate: '2026-12-01' })).get('2026-11-30').total === null, 'a day before the electricity start: no total')
+
+// the day accumulated in yen (day chart): standing charge and water spread over the day, the bill at 24:00
+const c0 = cumulativeYen(0, 0, 50, C(), ms(2026, 12, 1)), c12 = cumulativeYen(720, 4, 50, C(), ms(2026, 12, 1)), c24 = cumulativeYen(1440, 10, 50, C(), ms(2026, 12, 1))
+ok(c0.total === 0, 'midnight: nothing yet')
+ok(near(c12.water, 50) && near(c12.elec, 4 * 30 + 25), `noon: half the water and standing charge, ¥${c12.total}`)
+ok(near(c24.total, dayCost(10, 50, C(), ms(2026, 12, 1))), `24:00 = the day's bill ¥${c24.total.toFixed(0)}`)
+ok(cumulativeYen(600, 3, 0, C({}, { enabled: false }), ms(2026, 12, 1)) === null, 'no electricity contract: not in yen')
 
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

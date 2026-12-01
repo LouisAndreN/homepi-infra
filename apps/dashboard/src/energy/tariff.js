@@ -107,6 +107,18 @@ export function dailyCosts(days, contract) {
   return out
 }
 
+// The day's bill accumulated up to minute m (0..1440) with kwh used by then (v1.54.0, the day chart in ¥): the
+// energy priced on top of the month so far, the standing charge and the day's water spread evenly over the
+// day. At 1440 it equals dayCost(kwh, monthBefore, contract, dayMs). Null when electricity is not priced.
+export function cumulativeYen(m, kwh, monthBefore, contract, dayMs) {
+  const el = contract?.utilities?.electricity
+  if (!el?.enabled || !isNum(kwh) || !isNum(monthBefore) || !started(el, dayMs)) return null
+  const f = Math.max(0, Math.min(1, m / 1440))
+  const elec = energyCost(monthBefore, monthBefore + kwh, contract) + (el.standingChargePerDay || 0) * f
+  const water = waterOfDay(dayMs, contract) * f
+  return { elec, water, total: elec + water }
+}
+
 export function tierAt(kwh, contract) {
   const tiers = contract?.utilities?.electricity?.tiers || []
   return tiers.find(t => kwh >= (t.from || 0) && kwh < (t.to ?? Infinity)) || tiers.at(-1) || null

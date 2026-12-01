@@ -13,7 +13,7 @@ import { useWeather, useForecast } from '../hooks/useWeather.js'
 import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
-import { dayCost, monthCost, waterOfDay, waterPeriodOf } from '../energy/tariff.js'
+import { dayCost, monthCost, waterOfDay, waterPeriodOf, cumulativeYen } from '../energy/tariff.js'
 import { isOffDay } from '../energy/jpHolidays.js'
 import { expandRoutines } from '../energy/routines.js'
 import { PRED_CACHE_KEY, storePred, unpackPred } from '../energy/predCache.js'
@@ -250,23 +250,30 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
 // (shaded, between sunset and sunrise) and the declared routines (lane under the time axis, outlined: declared,
 // not measured). Context never changes the curves: it only explains them.
 const ROUTINE = '#9887ef'
+// the two parts of the bill on the day chart in yen (v1.54.0): water blue-green, electricity amber
+export const WATER_C = '#2BB3C0', ELEC_C = '#E8A33D'
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, dayCostOf, monthCostOf, monthDays, coverage, lastDayKwh, prevHi, H = 236, px = 1 }) {
+// yenOf(m, kwh) -> { elec, water, total } (v1.54.0): with a priced contract the chart is in yen, the bill so far,
+// water (spread evenly over the day) and electricity stacked as two areas under today's line and the prediction;
+// every curve is priced at today's tier, as the figures were. Without it (null) the chart stays in kWh.
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, dayCostOf, monthCostOf, monthDays, coverage, lastDayKwh, prevHi, yenOf = null, H = 236, px = 1 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
   const laneH = Math.round(6 + 3 * k), STRIP = Math.round(14 * k)   // weather strip, smaller (v1.31.0)
   const P = { top: STRIP + 8, right: Math.round(8 + 10 * k), bottom: Math.round(laneH + 8 + 8 * k), left: Math.round(8 + 10 * k) }   // same margin both sides: the plot in the middle (v1.31.0)
 
+  const yen = !!yenOf
+  const Y = (m, kwh) => !isNum(kwh) ? kwh : yen ? yenOf(m, kwh).total : kwh   // the value drawn: ¥ so far, or kWh
   const todayPts = useMemo(() => {
     if (!todayDay) return []
     const end = Math.min(DAY_MIN, Math.floor(nowMin) + 1)
-    return Array.from({ length: end + 1 }, (_, m) => ({ m, v: todayDay.cum[m] }))
-  }, [todayDay, nowMin])
+    return Array.from({ length: end + 1 }, (_, m) => ({ m, kwh: todayDay.cum[m], v: Y(m, todayDay.cum[m]) }))
+  }, [todayDay, nowMin, yenOf]) // eslint-disable-line react-hooks/exhaustive-deps
   // Reference: the similar day that used the least (what was achieved under similar conditions)
   const best = pred?.best || null
-  const yPts = useMemo(() => best ? best.cum.map((v, i) => ({ m: i * best.step, v })) : [], [best])
+  const yPts = useMemo(() => best ? best.cum.map((v, i) => ({ m: i * best.step, v: Y(i * best.step, v) })) : [], [best, yenOf]) // eslint-disable-line react-hooks/exhaustive-deps
   // its date, weekday and whether it was a day off (v1.49.0): the kind of day shows, it is not imposed
   const bestLabel = best ? (() => { const ms = msOfKey(best.key); return `Best similar day (${WEEKDAYS[(new Date(ms).getDay() + 6) % 7]} ${best.key.slice(5).replace('-', '/')}${isOffDay(ms) ? ', day off' : ''})` })() : null
   const toM = t => (t - dayMs) / 60000
@@ -274,13 +281,13 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // y axis in whole kWh: up to the prediction's range and the best similar day; with no prediction yet, up to the
   // top of the previous day's prediction range (v1.22.0; its total when that cannot be computed), so the scale
   // does not jump when the prediction arrives
-  const { max: yMax } = intScale(Math.max(best?.total || 0, pred?.hi || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (prevHi || lastDayKwh || 0), 1))
+  const { max: yMax } = intScale(Math.max(Y(DAY_MIN, best?.total) || 0, Y(DAY_MIN, pred?.hi) || 0, todayPts.at(-1)?.v || 0, pred ? 0 : (Y(DAY_MIN, prevHi || lastDayKwh) || 0), 1))
   // Room above the points for their labels (v1.22.0): the time over today's point, the prediction over the last
   // one. The plot starts lower when a point is too close to the top, never the label under its point.
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
-  P.top += Math.round(Math.max(headroom(((14 + 11) * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
-    pred ? headroom(labelPx(best?.total > 0 ? 3 : 1, k) / px, fracOf(pred.total), ph0) : 0))
+  P.top += Math.round(Math.max(headroom(((14 + 11 * (yen ? 2 : 1)) * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
+    pred ? headroom(labelPx((best?.total > 0 ? 3 : 1) + (yen ? 1 : 0), k) / px, fracOf(Y(DAY_MIN, pred.total)), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown (v1.40.0: it always ends at
   // 24:00), the mouse wheel zooms too; the y axis keeps its bounds and the text its size
@@ -319,10 +326,27 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const vy = v => P.top + (1 - v / yMax) * ph
 
   const band = pred?.curve?.length > 1
-    ? `${pred.curve.map(p => `${mx(p.m)},${vy(p.hi)}`).join(' ')} ${[...pred.curve].reverse().map(p => `${mx(p.m)},${vy(p.lo)}`).join(' ')}`
+    ? `${pred.curve.map(p => `${mx(p.m)},${vy(Y(p.m, p.hi))}`).join(' ')} ${[...pred.curve].reverse().map(p => `${mx(p.m)},${vy(Y(p.m, p.lo))}`).join(' ')}`
     : null
-  const predLine = pred?.curve?.map(p => `${mx(p.m)},${vy(p.mid)}`).join(' ')
-  const curKwh = todayPts.at(-1)?.v
+  const predLine = pred?.curve?.map(p => `${mx(p.m)},${vy(Y(p.m, p.mid))}`).join(' ')
+  const curKwh = todayPts.at(-1)?.kwh, curV = todayPts.at(-1)?.v
+  // the stacked areas (yen): water from 0, electricity from the water up to the line; measured up to now, then
+  // fainter under the prediction
+  const waterAt = m => yen ? yenOf(m, 0).water : 0
+  const stack = yen && todayPts.length > 1 ? (() => {
+    const fut = (pred?.curve || []).filter(p => p.m >= nowMin)
+    const area = (top, bot) => `${top.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${[...bot].reverse().map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')}`
+    const wLine = ms => ms.map(m => ({ m, v: waterAt(m) })), zero = ms => ms.map(m => ({ m, v: 0 }))
+    const nowM = todayPts.at(-1).m, pastMs = todayPts.map(p => p.m)
+    const futTop = fut.length ? [{ m: nowM, v: curV }, ...fut.map(p => ({ m: p.m, v: Y(p.m, p.mid) }))] : []
+    const futMs = futTop.map(p => p.m)
+    return {
+      waterPast: area(wLine(pastMs), zero(pastMs)), elecPast: area(todayPts, wLine(pastMs)),
+      waterFut: futTop.length > 1 ? area(wLine(futMs), zero(futMs)) : null, elecFut: futTop.length > 1 ? area(futTop, wLine(futMs)) : null,
+    }
+  })() : null
+  const split = (m, kwh) => { const c = yenOf(m, kwh); return `⚡${fmtYen(c.elec)} + 💧${fmtYen(c.water)}` }
+  const nearEnd = !!pred && inWin(DAY_MIN) && mx(DAY_MIN) - mx(nowMin) < 140 / px   // CSS px: the width of the prediction's label
   const rise = sun?.sunrise != null ? toM(sun.sunrise) : null, set = sun?.sunset != null ? toM(sun.sunset) : null
   const laneY = H - laneH - 2, axisY = laneY - 5
   // Weather of the whole day, an icon for every hour: observed, else the JMA forecast (dashed), else a
@@ -333,9 +357,11 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const hc = hm == null ? null : cells[Math.min(23, Math.floor(hm / 60))]   // unsmoothed: the hour's own observed kind
   const activeRoutines = hm == null ? [] : (routines || []).filter(r => r.instant ? Math.abs(toM(r.start) - hm) <= 10 : toM(r.start) <= hm && hm <= toM(r.end))
   const rows = hm == null ? null : [
-    hm <= nowMin && todayDay && { label: 'Today', value: fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
-    hm > nowMin && pred && { label: 'Prediction', value: fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
-    best && { label: bestLabel, value: fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
+    hm <= nowMin && todayDay && { label: 'Today', value: yen ? `${fmtYen(Y(hm, cumAt(todayDay, hm)))} · ${fmtKwh(cumAt(todayDay, hm))}` : fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
+    hm <= nowMin && todayDay && yen && { label: split(hm, cumAt(todayDay, hm)), value: '', stroke: 'transparent' },
+    hm > nowMin && pred && { label: 'Prediction', value: yen ? `${fmtYen(Y(hm, interpPred(pred.curve, hm)))} · ${fmtKwh(interpPred(pred.curve, hm))}` : fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
+    hm > nowMin && pred && yen && { label: split(hm, interpPred(pred.curve, hm)), value: '', stroke: 'transparent' },
+    best && { label: bestLabel, value: yen ? `${fmtYen(Y(hm, cumAt(best, hm)))} · ${fmtKwh(cumAt(best, hm))}` : fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
     // what the day so far weighs on the day's bill against the best similar day (v1.44.0): the energy used beyond it
     // up to the cursor (today's, or the prediction's ahead of now), priced at today's tier, as a share of that best
     // day's whole bill; colour as the prediction's gap
@@ -369,7 +395,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     <div ref={boxRef} data-no-swipe={active || undefined} style={{ position: 'relative' }}
       onTouchStart={onZoomTouchStart} onTouchMove={onZoomTouchMove} onTouchEnd={onZoomTouchEnd} onTouchCancel={() => { pinch.current = null }}>
       <svg width="100%" viewBox={`0 0 ${CW} ${H}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} {...gestures}
-        role="img" aria-label={`Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
+        role="img" aria-label={yen ? `Cumulative cost today ${fmtYen(curV)} for ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtYen(costBest)}` : ''}` : `Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
         <TimeAxes H={H} yMax={yMax} fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} m0={win.m0} m1={win.m1} />
         {/* what lies outside the window of the day shown is cut at the plot's edges (zoom, v1.35.0) */}
         <defs><clipPath id="ecj-clip"><rect x={P.left} y={0} width={pw} height={H} /></clipPath></defs>
@@ -438,13 +464,20 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           )
         })}
         {/* under the best similar day (the limit): a faint light green, the zone where today beats it (v1.30.0; lighter v1.32.0) */}
-        {yPts.length > 1 && <polygon points={`${mx(yPts[0].m)},${vy(0)} ${yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${mx(yPts.at(-1).m)},${vy(0)}`} fill="#8EF0B4" opacity="0.07" />}
+        {!yen && yPts.length > 1 && <polygon points={`${mx(yPts[0].m)},${vy(0)} ${yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${mx(yPts.at(-1).m)},${vy(0)}`} fill="#8EF0B4" opacity="0.07" />}
+        {/* yen (v1.54.0): water at the bottom, electricity above it, up to today's line; fainter under the prediction */}
+        {stack && <>
+          <polygon points={stack.waterPast} fill={WATER_C} opacity="0.45" />
+          <polygon points={stack.elecPast} fill={ELEC_C} opacity="0.32" />
+          {stack.waterFut && <polygon points={stack.waterFut} fill={WATER_C} opacity="0.18" />}
+          {stack.elecFut && <polygon points={stack.elecFut} fill={ELEC_C} opacity="0.12" />}
+        </>}
         {band && <polygon points={band} fill="var(--accent-soft)" opacity="0.6" />}
         {yPts.length > 1 && <polyline points={yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--text3)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.7" />}
         {todayPts.length > 1 && <polyline points={todayPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
         {predLine && <polyline points={predLine} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="6 4" opacity="0.8" />}
-        {isNum(curKwh) && <circle cx={mx(nowMin)} cy={vy(curKwh)} r="4" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />}
-        {pred && <circle cx={mx(DAY_MIN)} cy={vy(pred.total)} r="4" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />}
+        {isNum(curV) && <circle cx={mx(nowMin)} cy={vy(curV)} r="4" fill="var(--accent)" stroke="var(--bg)" strokeWidth="2" />}
+        {pred && <circle cx={mx(DAY_MIN)} cy={vy(Y(DAY_MIN, pred.total))} r="4" fill="var(--bg)" stroke="var(--accent)" strokeWidth="2" />}
         {/* Sunrise and sunset (v1.40.0): a thin ring on the day's curve at that time (today's line once passed, the
             prediction before), the size of today's point, over the curves, in the moment's colour, its time and icon
             above (v1.41.0: sunset too) */}
@@ -452,7 +485,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           if (m == null || m < 0 || m > DAY_MIN) return null
           const v = m <= nowMin ? (todayDay ? cumAt(todayDay, m) : null) : (pred ? interpPred(pred.curve, m) : null)
           if (!isNum(v)) return null
-          const x = mx(m), y = vy(v), fi = 8 * k, ft = 5 * k, gap = 2
+          const x = mx(m), y = vy(Y(m, v)), fi = 8 * k, ft = 5 * k, gap = 2
           // from the ring outwards: the time next to it, a small gap, then the icon
           const yTime = dir < 0 ? y - 6 - 0.2 * ft : y + 6 + ft
           const yIcon = dir < 0 ? yTime - ft - gap - 0.15 * fi : yTime + gap + fi
@@ -478,17 +511,31 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
             predicted total and its gap to the best similar day (the day's limit) on the last point */}
         {/* the time now, bold; under the point, larger (v1.29.0): the energy so far and the current load */}
         {/* today's point (v1.37.0): the energy so far and the current load above it, a little smaller; the time under it */}
-        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="below" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
-        {isNum(curKwh) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curKwh)} W={CW} H={H} place="above" lines={[
-          { text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-base)' },
-          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', fill: 'var(--text2)', size: 'var(--fs-xs)' },
+        {/* late in the day today's point nears the prediction's and their labels would overlap (v1.54.0): today's
+            figures then go under-left of its point, the time first */}
+        {isNum(curV) && inWin(nowMin) && !nearEnd && <PointLabel x={mx(nowMin)} y={vy(curV)} W={CW} H={H} place="below" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
+        {/* yen (v1.54.0): the bill so far, its electricity and water, then the energy and the load */}
+        {isNum(curV) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curV)} W={CW} H={H} place={nearEnd ? 'below-left' : 'above'} lines={[
+          ...(nearEnd ? [{ text: fmtHM(nowMin), bold: true }] : []),
+          ...(yen ? [{ text: fmtYen(curV), bold: true, size: 'var(--fs-base)' },
+            { text: split(nowMin, curKwh), fill: 'var(--text2)', size: 'var(--fs-xs)' }]
+            : [{ text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-base)' }]),
+          { text: `${yen ? `${fmtKwh(curKwh)} · ` : ''}${isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample'}`, fill: 'var(--text2)', size: 'var(--fs-xs)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
         {/* always above its point (v1.22.0): the plot makes room for it (headroom above) */}
         {/* the day's prediction beside its best similar day (v1.41.0): "3.0kWh・3.79kWh" / "¥135・¥163" / "(+25%)",
             the best day's figures first, grey and smaller (a reference, not today), the gap coloured by gapColor */}
-        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(pred.total)} W={CW} H={H} place="above-left" lines={best?.total > 0 ? (() => {
+        {/* yen (v1.54.0): the bills first ("¥135・¥163"), then the predicted electricity and water, then the energy */}
+        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(Y(DAY_MIN, pred.total))} W={CW} H={H} place="above-left" lines={yen ? (() => {
+          const ref = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, d = best?.total > 0 ? pred.total / best.total - 1 : null
+          return [
+            { parts: [...(best?.total > 0 ? [{ text: fmtYen(costBest), ...ref }, { text: '・', ...ref }] : []), { text: fmtYen(costPred), bold: true }], size: 'var(--fs-sm)' },
+            { text: split(DAY_MIN, pred.total), fill: 'var(--text2)', size: 'var(--fs-xs)' },
+            { parts: [...(best?.total > 0 ? [{ text: `${best.total.toFixed(1)}kWh`, ...ref }, { text: '・', ...ref }] : []), { text: `${pred.total.toFixed(2)}kWh`, fill: 'var(--text2)' }], size: 'var(--fs-xs)' },
+            ...(isNum(d) ? [{ text: `(${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true }] : []),
+          ] })() : best?.total > 0 ? (() => {
           const d = pred.total / best.total - 1, ref = { fill: 'var(--text3)', size: 'var(--fs-xs)' }
           return [
             { parts: [{ text: `${best.total.toFixed(1)}kWh`, ...ref }, { text: '・', ...ref }, { text: `${pred.total.toFixed(2)}kWh`, bold: true }] },
@@ -586,7 +633,7 @@ function PeakTimeline24h(){
 }
 
 // ─── Contract editor modal ─────────────────────────────────────────────────────
-function ContractModal({contract,onSave,onCancel}){
+function ContractModal({contract,onSave,onCancel,sync}){
   const [form,setForm]=useState(JSON.parse(JSON.stringify(contract||{
     name:'',validFrom:new Date().toISOString().slice(0,10),currency:'JPY',
     scope:{type:'global',id:null},
@@ -614,7 +661,13 @@ function ContractModal({contract,onSave,onCancel}){
   return(
     <Modal onClose={onCancel}>
       <div className="hp-card hp-card--elevated" style={{boxShadow:'var(--shadow-3)',padding:'var(--sp-5)',width:'min(500px,100%)',maxHeight:'88vh',overflow:'auto'}}>
-        <div style={{fontSize:'var(--fs-md)',fontWeight:700,marginBottom:'var(--sp-4)'}}>Edit Contract</div>
+        <div style={{fontSize:'var(--fs-md)',fontWeight:700,marginBottom:'var(--sp-1)'}}>Edit Contract</div>
+        {/* where the contract lives (v1.54.0): on the Pi, the same on every device */}
+        <div style={{fontSize:'var(--fs-2xs)',marginBottom:'var(--sp-4)',color:sync?.state==='error'?'var(--danger)':'var(--text3)'}}>
+          {{pi:'Stored on the Pi: the same on every device.',saving:'Saving on the Pi…',loading:'Reading from the Pi…',
+            example:'Example values, not yours yet: saving stores them on the Pi for every device.'}[sync?.state]
+            ||`⚠ Not stored on the Pi (${sync?.error||'unreachable'}): this device shows its own copy.`}
+        </div>
         <PeakTimeline24h />
         <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',margin:'calc(-1 * var(--sp-2)) 0 var(--sp-4)'}}>
           Reference pattern only: costs use the contract tiers below, not these periods.
@@ -898,7 +951,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // the app's top bar keeps two places for the tab shown (App.jsx Topbar): its status and its actions
   const [slots, setSlots] = useState({})
   useEffect(() => { setSlots({ status: document.getElementById('hp-topbar-status'), actions: document.getElementById('hp-topbar-actions'), title: document.getElementById('hp-topbar-title') }) }, [])
-  const { activeContract, addContract, updateContract } = useStore()
+  const { activeContract, addContract, updateContract, contractSync } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
   // the page's name shows in the pager for a moment after a change, then folds into its dot (v1.26.0)
@@ -1046,6 +1099,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const monthDaysNow = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()   // days in this month
   const monthStartNow = new Date(today.getFullYear(), today.getMonth(), 1).getTime()
   const costBest = pred?.best ? dayCost(pred.best.total, mtdToday.kwh, activeContract, todayMs) : null   // the best similar day at today's tier
+  // the day chart in yen when electricity is priced today (v1.54.0), null otherwise (kWh)
+  const yenOf = useMemo(() => cumulativeYen(0, 0, mtdToday.kwh, activeContract, todayMs)
+    ? (m, kwh) => cumulativeYen(m, kwh, mtdToday.kwh, activeContract, todayMs) : null, [mtdToday.kwh, activeContract, todayMs])
+  const dayTitle = yenOf ? 'Cumulative Cost・Today' : 'Cumulative Energy・Today'
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
   // Notable outdoor conditions of the day (energy/notable.js): wind and temperature observed by JMA AMeDAS
@@ -1075,15 +1132,18 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const dayView = (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-          <Section fill last center title={stacked ? 'Cumulative Energy・Today' : null}>
-            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract, todayMs)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract, monthStartNow)?.total} monthDays={monthDaysNow} coverage={todayCoverage}
+          <Section fill last center title={stacked ? dayTitle : null}>
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract, todayMs)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract, monthStartNow)?.total} monthDays={monthDaysNow} coverage={todayCoverage} yenOf={yenOf}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
               <Legend items={[
               { label: 'Today', stroke: 'var(--accent)' },
               { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
-              { label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> },
+              ...(yenOf ? [
+                { label: 'Electricity', swatch: <span style={{ width: 16, height: 8, background: ELEC_C, opacity: 0.5, display: 'inline-block', borderRadius: 2 }} /> },
+                { label: 'Water (bill spread over the day)', swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
+              ] : [{ label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> }]),
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               { label: 'Range of similar days', band: true },
               { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
@@ -1197,7 +1257,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
       {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
-      {active && !stacked && slots.title && createPortal(<span>{{ day: 'Cumulative Energy・Today', month: 'Cumulative energy this month', year: activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: 'Cumulative energy this month', year: activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 
@@ -1287,7 +1347,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <ContractModal
           contract={editingContract === 'new' ? null : editingContract}
           onSave={handleSaveContract}
-          onCancel={() => setEditingContract(null)} />
+          onCancel={() => setEditingContract(null)} sync={contractSync} />
       )}
     </div>
   )

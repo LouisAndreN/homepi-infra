@@ -48,7 +48,7 @@
     access_time: preserve
     modification_time: preserve
   loop: [wal, shm]
-# Dashboard state written by the admin API (routines, v1.3.3). /var/lib/homepi itself stays root-owned
+# Dashboard state written by the admin API (routines v1.3.3, contracts v1.54.0). /var/lib/homepi itself stays root-owned
 # (the API must not rewrite the registry's directory); this subdirectory is the API's. Backed up nightly
 # with /var/lib/homepi. Content never managed here.
 - name: Dashboard state directory owned by the API user

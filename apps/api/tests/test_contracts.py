@@ -1,0 +1,77 @@
+"""Contracts: validation, atomic save, admin routes only."""
+import importlib
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(__file__)
+sys.path.insert(0, os.path.join(HERE, ".."))
+import contracts  # noqa: E402
+
+ELEC = {"enabled": True, "startDate": "2026-03-01", "standingChargePerDay": 31.2, "adjustPerKwh": -1.5,
+        "tiers": [{"id": "t1", "label": "Tier 1", "from": 0, "to": 120, "ratePerKwh": 29.8},
+                  {"id": "t2", "label": "Tier 2", "from": 120, "to": None, "ratePerKwh": 36.4}],
+        "peakSchedule": [{"label": "Peak", "from": 9, "to": 23, "multiplier": 1.0}]}
+WATER = {"enabled": True, "startDate": "2025-04-01", "amount": 6100, "everyMonths": 2, "billDate": "2026-11-20"}
+OK = {"activeId": "c1", "list": [{"id": "c1", "name": "TEPCO", "currency": "JPY", "validFrom": "2024-01-01",
+                                  "scope": {"type": "global"}, "utilities": {"electricity": ELEC, "water": WATER, "gas": {"enabled": False, "ratePerM3": 120}}}]}
+
+
+def test_valid_keeps_from_and_drops_unknown_fields():
+    out = contracts.ContractList(**OK).model_dump(by_alias=True)
+    c = out["list"][0]
+    assert c["utilities"]["electricity"]["tiers"][0]["from"] == 0 and c["utilities"]["electricity"]["tiers"][1]["to"] is None
+    assert "validFrom" not in c and "scope" not in c and c["utilities"]["gas"] == {"enabled": False}
+    assert c["utilities"]["water"]["billDate"] == "2026-11-20" and c["utilities"]["electricity"]["adjustPerKwh"] == -1.5
+
+
+def test_old_water_rate_is_dropped():
+    old = {"activeId": None, "list": [{"id": "default", "utilities": {"water": {"enabled": True, "ratePerM3": 300, "standingChargePerDay": 10}}}]}
+    w = contracts.ContractList(**old).contracts[0].utilities.water
+    assert w.amount == 0 and w.billDate == ""
+
+
+@pytest.mark.parametrize("patch", [
+    {"activeId": "nope"},
+    {"list": [OK["list"][0], OK["list"][0]]},
+    {"list": [{**OK["list"][0], "utilities": {"water": {**WATER, "billDate": "2026-13-01"}}}]},
+    {"list": [{**OK["list"][0], "utilities": {"water": {**WATER, "everyMonths": 0}}}]},
+    {"list": [{**OK["list"][0], "utilities": {"electricity": {**ELEC, "standingChargePerDay": -1}}}]},
+    {"list": [{**OK["list"][0], "id": "../etc"}]},
+])
+def test_invalid(patch):
+    with pytest.raises(Exception):
+        contracts.ContractList(**{**OK, **patch})
+
+
+def test_save_load_atomic(tmp_path):
+    p = tmp_path / "contracts.json"
+    contracts.save(contracts.ContractList(**OK), p)
+    assert contracts.load(p)["list"][0]["utilities"]["water"]["amount"] == 6100
+    assert contracts.load(tmp_path / "none.json") == {"activeId": None, "list": []}
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_routes(monkeypatch, tmp_path):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("HOMEPI_API_SURFACE", "admin")
+    import provisioning_api
+    importlib.reload(provisioning_api)
+    monkeypatch.setattr(provisioning_api.contracts, "STATE_FILE", tmp_path / "contracts.json")
+    monkeypatch.setattr(provisioning_api, "audit", lambda *a, **k: None)
+    c = TestClient(provisioning_api.app)
+    assert c.get("/api/admin/contracts").json() == {"activeId": None, "list": []}
+    assert c.put("/api/admin/contracts", json={**OK, "activeId": "x"}).status_code == 422
+    assert c.put("/api/admin/contracts", json=OK).status_code == 200
+    assert c.get("/api/admin/contracts").json()["list"][0]["utilities"]["electricity"]["tiers"][0]["from"] == 0
+
+
+def test_device_surface_has_no_contracts(monkeypatch):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("HOMEPI_API_SURFACE", "device")
+    import provisioning_api
+    importlib.reload(provisioning_api)
+    assert TestClient(provisioning_api.app).get("/api/admin/contracts").status_code == 404

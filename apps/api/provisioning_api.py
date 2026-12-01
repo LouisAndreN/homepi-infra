@@ -30,6 +30,7 @@ from versions import same_version, version_key
 import rollout
 import nilm_calibration
 import routines
+import contracts
 import geo
 from urllib.parse import unquote
 from cryptography import x509
@@ -862,6 +863,19 @@ async def get_routines():
 async def put_routines(data: routines.RoutineList):
     out = routines.save(data)
     audit("system", "routines_saved", f"count={len(data.routines)}", "operator")
+    return out
+
+
+# --- Contracts (electricity and water prices, v1.54.0): one copy for every device ---------------
+@app.get("/api/admin/contracts")
+async def get_contracts():
+    return contracts.load()
+
+
+@app.put("/api/admin/contracts")
+async def put_contracts(data: contracts.ContractList):
+    out = contracts.save(data)
+    audit("system", "contracts_saved", f"count={len(data.contracts)} active={data.activeId}", "operator")
     return out
 
 
