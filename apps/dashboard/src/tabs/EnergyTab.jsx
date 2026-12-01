@@ -251,9 +251,8 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
 // not measured). Context never changes the curves: it only explains them.
 const ROUTINE = '#9887ef'
 // the two parts of the bill in yen (v1.54.0). v1.57.0: a light blue and a light yellow, transparent enough to let the
-// lines and the grid through, that read on the dark background as the blue of today's line and the yellow of the
-// ⚡ icon
-export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.8
+// lines and the grid through, the hues of today's line and of the ⚡ icon
+export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.3   // v1.58.0: 0.8 was far too opaque
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 // yenOf(m, kwh) -> { elec, water, total } (v1.54.0): with a priced contract the chart is in yen, the bill so far,

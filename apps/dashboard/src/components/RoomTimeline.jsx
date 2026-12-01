@@ -1,7 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { useChartCursor } from '../hooks/useChartCursor.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
-import { sumLegs } from '../energy/legs.js'
 import { roomsFromPlan } from '../energy/rooms.js'
 import { eventIntervals, findGaps, classifyGaps, luxStepEvents, KIND_LABEL } from '../energy/timelineEvents.js'
 import { expandRoutines } from '../energy/routines.js'
@@ -60,7 +59,7 @@ function spread(items, gap, lo, hi) {
   if (a.length && a[0].y < lo) { a[0].y = lo; for (let i = 1; i < a.length; i++) if (a[i].y < a[i - 1].y + gap) a[i].y = a[i - 1].y + gap }
   return a
 }
-const LEGEND_W = 168   // v1.56.0: names only (the values are written in the chart), narrower: the chart gets the room
+const SHORT_LANE = { gap: 'No data', teensy_update: 'Teensy', ota: 'OTA', capture: 'Capture', appliance: 'Appliance', light: 'Light', routine: 'Routine' }
 const pad2 = n => String(n).padStart(2, '0')
 const fmtT = (ms, long) => { const d = new Date(ms); return long ? `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
@@ -130,29 +129,17 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
   const hatch = `hatch-${id}`
   const ct = cursor.t
   return (
-    // A card per metric (v1.47.0): the same card with or without history; with it, the chart is added on the card's
-    // right and the cards share the height. A zone picked on the plan: its rows grow, the others shrink; the metric's
-    // title grows when the zone has a value there, else it shrinks and fades.
+    // A card per metric (v1.47.0). v1.58.0: no zone legend, the title over a chart of the card's whole width; the
+    // zones are told apart by their colour (the floor plan's) and their latest value at the end of each line. A
+    // zone picked on the plan: its line and values stand out; the title grows when the zone has a value there,
+    // else it shrinks and fades.
     <div style={{ border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', background: 'var(--bg2)', overflow: 'hidden',
-      ...(chart ? { flex: '1 1 0', minHeight: 60, display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, gridTemplateRows: '100%' } : {}) }}>
-      <div style={{ padding: 'var(--sp-3) var(--sp-4)', fontSize: 'var(--fs-base)', minWidth: 0, overflow: 'hidden' }}>
-        <div style={{ marginBottom: 'var(--sp-1)' }}>
-          <span style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: titleOff ? 0.3 : 1 }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: titleOn ? 'var(--fs-lg)' : titleOff ? 'var(--fs-sm)' : 'var(--fs-md)' }}>{title}</b></span>
-        </div>
-        {series.map(s => {
-          return (
-            // the zone, then its value under the cursor (when there is one) and its latest value
-            <div key={s.label} title={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: selKey != null && !dim(s) ? 'var(--text)' : 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1,
-              // the picked zone (v1.43.0): bold and one step larger, in the chart's legend and in the card
-              fontWeight: selKey != null && !dim(s) ? 700 : undefined, fontSize: selKey == null || id === 'power' ? undefined : s.key === selKey ? 'var(--fs-lg)' : 'var(--fs-xs)' }}>
-              <span style={{ width: 10, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{s.label}</span>
-            </div>
-          )
-        })}
-        {note && <div style={{ color: 'var(--text3)', marginTop: 4, lineHeight: 1.4, fontSize: 'var(--fs-2xs)' }}>{note}</div>}
+      flex: '1 1 0', minHeight: 60, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ padding: 'var(--sp-1) var(--sp-3) 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: titleOff ? 0.3 : 1 }}>
+        {icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: titleOn ? 'var(--fs-md)' : titleOff ? 'var(--fs-xs)' : 'var(--fs-sm)' }}>{title}</b>
+        {note && <span style={{ color: 'var(--text3)', marginLeft: 6, fontSize: 'var(--fs-2xs)' }}>{note}</span>}
       </div>
-      {chart && <div ref={boxRef} style={{ position: 'relative', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+      {chart && <div ref={boxRef} style={{ position: 'relative', flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
       <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" style={{ position: 'absolute', inset: 0, display: 'block', touchAction: 'pan-y', cursor: 'crosshair', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label={`${title} by room`}
         {...gestures}>
         <defs>
@@ -212,10 +199,9 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
   const x = t => PAD.l + ((Math.min(Math.max(t, from), to) - from) / (to - from)) * PW
   const ticks = Array.from({ length: 7 }, (_, i) => from + (i / 6) * (to - from))
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr` }}>
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)' }}>
-        {lanes.map(l => <div key={l.kind} style={{ height: LH, display: 'flex', alignItems: 'center', padding: '0 var(--sp-2)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={l.label}>{l.label}</div>)}
-      </div>
+    // v1.58.0: the strip spans the whole width like the charts above (no legend column), each lane named shortly in
+    // the left margin, its full name in the tooltip
+    <div>
       <div ref={boxRef} style={{ position: 'relative', minWidth: 0 }}>
         <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label="Event timeline"
           {...gestures} onPointerLeave={e => { gestures.onPointerLeave(e); setTip(null) }}>
@@ -226,6 +212,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
           </defs>
           {lanes.map((l, i) => (
             <g key={l.kind}>
+              <text x={PAD.l - 5} y={i * LH + LH / 2 + 3.5} textAnchor="end" fontSize="10" fill="var(--text3)"><title>{l.label}</title>{SHORT_LANE[l.kind] || l.label}</text>
               <rect x={PAD.l} y={i * LH + 3} width={PW} height={LH - 6} rx="3" fill="none" stroke="var(--border)" strokeDasharray="3 3" />
               {l.items.map((ev, j) => {
                 const x0 = x(ev.start), x1 = x(ev.end)
@@ -256,7 +243,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
 
 // plan: the floor plan when the caller has it (the floor plan tab, v1.34.0: zone colours edited there show at
 // once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
-export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
+export function RoomTimeline({ plan: planProp = null, selKey = null }) {
   const [rangeKey, setRangeKey] = useState('h24')
   // v1.56.0: always the charts and the event strip (the switch from the top bar is gone)
   const history = true
@@ -287,7 +274,6 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   const roomOfDevice = useMemo(() => { const m = {}; rooms.forEach((r, i) => r.deviceIds.forEach(d => { m[d] = i })); return m }, [rooms])
 
   const start = `-${Math.round(R.ms / 1000)}s`
-  const power = useFlux(FLUX.nilmPower(start, 'now()', R.every), 60000)
   const presence = useFlux(FLUX.nilmPresence(start, R.gapEvery), 60000)
   const events = useFlux(FLUX.homepiEvents(start), 60000)
   const env = METRICS.map(m => ({ m, q: useFlux(FLUX.metricHistory(m.field, start, R.every), 120000) })) // eslint-disable-line react-hooks/rules-of-hooks
@@ -298,7 +284,6 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
     return classifyGaps(findGaps(times, from, to, R.gapS), evs)
   }, [presence.data, evs]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const powerSeries = [{ key: 'power', label: 'Whole home', color: 'var(--text)', pts: sumLegs(power.data, legs).map(p => ({ t: p.t, v: p.w })) }]
   const envPanels = env.map(({ m, q }) => {
     const byRoom = new Map()
     for (const r of q.data) {
@@ -361,10 +346,10 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
 
       <div style={history ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', padding: 'var(--sp-2) var(--sp-3)' }
         : { flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', alignContent: 'start', gap: 'var(--sp-3)', padding: 'var(--sp-3)' }}>
-        {/* no text under the power chart (v1.35.0) */}
-        <Panel id="power" title="Power" icon="⚡" unit="W" digits={0} series={powerSeries} gaps={gaps} events={allEvents} zeroFloor chart={history} {...panelProps} />
+        {/* v1.58.0: no power chart (the Energy tab has it); the NILM gaps are no longer hatched over the room
+            sensors' charts (their data is not missing), they stay in the event strip */}
         {envPanels.map(({ m, series }) => (
-          <Panel key={m.field} id={m.field} title={m.label} icon={m.icon} unit={m.unit} digits={m.digits} series={series} gaps={gaps} events={allEvents}
+          <Panel key={m.field} id={m.field} title={m.label} icon={m.icon} unit={m.unit} digits={m.digits} series={series} gaps={[]} events={allEvents}
             zeroFloor={m.field === 'lux'} H={m.compact ? 64 : 96} selKey={selKey} chart={history} {...panelProps} />
         ))}
       </div>
