@@ -12,6 +12,7 @@ goes to CloudWatch; the alarms `homepi-terraform-drift` (above 0) and
 `homepi-terraform-drift-check-silent` (no check for two days) mail the existing alerts topic, outside
 the Pi and outside GitHub.
 
+- `v1.51.1` 2026-12-01: All rights reserved instead of the Apache License 2.0
 - `v1.51.0` 2026-11-30: Daily Terraform drift plan of main with alarms for drift and silence (D1)
 
 ## 1.50
