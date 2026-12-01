@@ -49,7 +49,9 @@ const CSS = `
   @media (max-width: 1000px){ .hp-topbar-title{ position:static; transform:none; flex:1; text-align:center; font-size:var(--fs-md); overflow:hidden; text-overflow:ellipsis; min-width:0; } }
   /* narrow screens: the brand and the release go, the tab's buttons keep their icon only, the live status
      its coloured dot (its text stays in the tooltip) */
-  @media (max-width: 640px){ .hp-topbar-brand, .hp-topbar-version{ display:none; } .hp-act-label{ display:none; } }
+  /* top-bar actions are icons only (v1.53.0): the name is in their tooltip and aria-label */
+  .hp-act-label{ display:none; }
+  @media (max-width: 640px){ .hp-topbar-brand, .hp-topbar-version{ display:none; } }
   @media (max-width: 480px){ .hp-status-text{ display:none; } }
   .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; }
   .hp-mainpager.v{ flex-direction:column; width:44px; }
@@ -210,7 +212,7 @@ function RoutinesButton(){
   const [open, setOpen] = useState(false)
   const n = routines.filter(r => r.enabled !== false).length
   return (<>
-    <button onClick={() => setOpen(true)} className="hp-focus-visible" aria-label="Routines" title="Declared routines"
+    <button onClick={() => setOpen(true)} className="hp-focus-visible" aria-label="Routines" title={`Routines${n ? ` (${n} declared)` : ''}`}
       style={{ flexShrink:0, padding:'var(--sp-1) var(--sp-3)', borderRadius:'var(--r-sm)', fontSize:'var(--fs-xs)', fontWeight:600, border:'0.5px solid var(--border)', background:'var(--bg2)', color:'var(--text2)', cursor:'pointer' }}>
       <span aria-hidden="true">⏱</span><span className="hp-act-label"> Routines{n ? ` (${n})` : ''}</span></button>
     {open && createPortal(<Modal onClose={() => setOpen(false)}>

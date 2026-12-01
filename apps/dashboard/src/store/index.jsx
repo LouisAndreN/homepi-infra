@@ -18,8 +18,8 @@ export const DEFAULT_CONTRACT = {
         {label:'Off-peak',from:23,to:9, multiplier:0.85},
       ],
     },
-    water:{ enabled:true,  ratePerM3:300, standingChargePerDay:10 },
-    gas:  { enabled:false, ratePerM3:120, standingChargePerDay:15 },
+    water:{ enabled:false },   // v1.53.0: the bill (amount, every N months, a billing date), set in the contract
+    gas:  { enabled:false },
   },
 }
 

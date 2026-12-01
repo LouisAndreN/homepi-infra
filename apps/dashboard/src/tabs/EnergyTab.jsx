@@ -13,7 +13,7 @@ import { useWeather, useForecast } from '../hooks/useWeather.js'
 import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
-import { dayCost, monthCost } from '../energy/tariff.js'
+import { dayCost, monthCost, waterOfDay, waterPeriodOf } from '../energy/tariff.js'
 import { isOffDay } from '../energy/jpHolidays.js'
 import { expandRoutines } from '../energy/routines.js'
 import { PRED_CACHE_KEY, storePred, unpackPred } from '../energy/predCache.js'
@@ -594,10 +594,18 @@ function ContractModal({contract,onSave,onCancel}){
       electricity:{enabled:true,standingChargePerDay:50,
         tiers:[{id:`t${Date.now()}`,label:'Tier 1',from:0,to:null,ratePerKwh:31}],
         peakSchedule:[]},
-      water:{enabled:false,ratePerM3:300,standingChargePerDay:0},
-      gas:{enabled:false,ratePerM3:120,standingChargePerDay:0},
+      water:{enabled:false},
+      gas:{enabled:false},
     }
   })))
+  // water (v1.53.0): the bill, not a rate per m3 (no water meter here); an older contract gets the new fields empty
+  const w0=form.utilities.water||{}
+  const wf={startDate:'',amount:0,everyMonths:2,billDate:'',...w0,enabled:!!w0.enabled&&'amount' in w0}   // the old rate-per-m3 water starts off
+  const setEl=patch=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,...patch}}}))
+  const setW=patch=>setForm(f=>({...f,utilities:{...f.utilities,water:{startDate:'',amount:0,everyMonths:2,billDate:'',...(f.utilities.water||{}),...patch}}}))
+  const today0=midnightOf(new Date()).getTime(), wDay=waterOfDay(today0,{utilities:{water:wf}}), wPer=waterPeriodOf(today0,{utilities:{water:wf}})
+  const fmtD=ms=>new Date(ms).toLocaleDateString(undefined,{month:'short',day:'numeric'})
+  const lab=t=><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>{t}</div>
 
   const mkTierId=()=>`t${Date.now()}`
   const S={width:'100%',padding:'var(--sp-2) var(--sp-3)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg3)',color:'var(--text)',fontSize:'var(--fs-sm)',fontFamily:'var(--mono)',outline:'none'}
@@ -612,23 +620,29 @@ function ContractModal({contract,onSave,onCancel}){
           Reference pattern only: costs use the contract tiers below, not these periods.
         </div>
 
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-4)'}}>
-          <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>Name</div>
-            <input style={S} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="e.g. TEPCO Standard"/></div>
-          <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>Valid from</div>
-            <input type="date" style={S} value={form.validFrom} onChange={e=>setForm(f=>({...f,validFrom:e.target.value}))}/></div>
+        {/* "Valid from" removed (v1.53.0): it priced nothing; each utility has its own start date */}
+        <div style={{marginBottom:'var(--sp-4)'}}>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>Name</div>
+          <input style={S} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="e.g. TEPCO Standard"/>
         </div>
 
         {/* Electricity section */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <div style={{fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--warn)',marginBottom:'var(--sp-3)'}}>⚡ Electricity</div>
-          <div style={{marginBottom:'var(--sp-2)'}}>
-            <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>Standing charge / day (¥)</div>
-            <input type="number" style={{...S,width:120}} value={el.standingChargePerDay} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,standingChargePerDay:parseFloat(e.target.value)||0}}}))}/>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
+            <div>{lab('Start date')}
+              <input type="date" style={S} value={el.startDate||''} onChange={e=>setEl({startDate:e.target.value})}/></div>
+            <div>{lab('Standing charge / day (¥)')}
+              <input type="number" style={S} value={el.standingChargePerDay} onChange={e=>setEl({standingChargePerDay:parseFloat(e.target.value)||0})}/></div>
+            <div>{lab('Adjustment ¥/kWh')}
+              <input type="number" step="0.01" style={S} value={el.adjustPerKwh??0} onChange={e=>setEl({adjustPerKwh:parseFloat(e.target.value)||0})} title="Fuel cost adjustment (燃料費調整額) + renewable surcharge (再エネ賦課金), per kWh, from your latest bill; may be negative"/></div>
+          </div>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-3)'}}>
+            Days before the start date are not priced. Adjustment: fuel cost (燃料費調整額) + renewable surcharge (再エネ賦課金) per kWh, from your latest bill.
           </div>
           <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-2)'}}>Consumption tiers</div>
           {el.tiers.map((tier,i)=>(
-            <div key={tier.id} style={{display:'grid',gridTemplateColumns:'1fr 55px 55px 70px 24px',gap:4,marginBottom:'var(--sp-1)'}}>
+            <div key={tier.id} style={{display:'grid',gridTemplateColumns:'1fr 64px 64px 76px 24px',gap:4,marginBottom:'var(--sp-1)'}}>
               <input style={{...S,fontSize:'var(--fs-xs)'}} value={tier.label} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,label:e.target.value}:t)}}}))} placeholder="Label"/>
               <input type="number" style={{...S,fontSize:'var(--fs-xs)'}} value={tier.from} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,from:parseFloat(e.target.value)||0}:t)}}}))}/>
               <input type="number" style={{...S,fontSize:'var(--fs-xs)'}} value={tier.to??''} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,to:e.target.value===''?null:parseFloat(e.target.value)}:t)}}}))} placeholder="∞"/>
@@ -638,6 +652,29 @@ function ContractModal({contract,onSave,onCancel}){
           ))}
           <button onClick={()=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:[...f.utilities.electricity.tiers,{id:mkTierId(),label:`Tier ${f.utilities.electricity.tiers.length+1}`,from:f.utilities.electricity.tiers.at(-1)?.to||0,to:null,ratePerKwh:31}]}}}))}
             className="hp-focus-visible" style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer',marginBottom:'var(--sp-3)'}}>+ Add tier</button>
+        </div>
+
+        {/* Water section (v1.53.0): the bill (fixed part + usage + sewerage), spread over its period */}
+        <div style={{marginBottom:'var(--sp-4)'}}>
+          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--accent)',marginBottom:'var(--sp-3)',cursor:'pointer'}}>
+            <input type="checkbox" checked={!!wf.enabled} onChange={e=>setW({enabled:e.target.checked})}/>💧 Water</label>
+          {wf.enabled&&<>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
+              <div>{lab('Start date')}
+                <input type="date" style={S} value={wf.startDate||''} onChange={e=>setW({startDate:e.target.value})}/></div>
+              <div>{lab('Bill amount (¥)')}
+                <input type="number" style={S} value={wf.amount||''} placeholder="e.g. 6100" onChange={e=>setW({amount:parseFloat(e.target.value)||0})}/></div>
+              <div>{lab('Billed every')}
+                <select style={S} value={wf.everyMonths} onChange={e=>setW({everyMonths:parseInt(e.target.value,10)})}>
+                  <option value={1}>month</option><option value={2}>2 months</option><option value={3}>3 months</option></select></div>
+              <div>{lab('A billing date (any bill)')}
+                <input type="date" style={S} value={wf.billDate||''} onChange={e=>setW({billDate:e.target.value})}/></div>
+            </div>
+            <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)'}}>
+              {wDay>0&&wPer?<>≈ <b style={{fontFamily:'var(--mono)',color:'var(--text2)'}}>{fmtYen(wDay)}/day</b> in the current period ({fmtD(wPer.start)} → {fmtD(wPer.end)}), added to the day, the month and the year. </>:'Amount and a billing date needed. '}
+              The amount of your latest bill (basic charge, usage and sewerage); not measured here, so it is spread evenly over its days.
+            </div>
+          </>}
         </div>
 
         <div style={{display:'flex',gap:'var(--sp-2)'}}>
@@ -753,7 +790,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   const proj = isCurrent ? rows.reduce((s, r) => s + (r.future ? (r.lim?.median || 0) : r.today ? Math.max(r.kwh || 0, r.lim?.median || 0) : (r.kwh || 0)), 0) : soFar
   const monthTotal = isCurrent ? proj : soFar
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
-  const costEnd = monthCost(monthTotal, nDays, contract)
+  const costEnd = monthCost(monthTotal, nDays, contract, first.getTime())   // with the month's water (v1.53.0)
 
   const k = useChartK()
   const P = { ...MPAD, bottom: Math.round(12 + 18 * k), left: Math.round(22 + 16 * k) }, pw = CW - P.left - P.right, slot = pw / nDays
@@ -788,7 +825,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
         // too close to the top for its label (v1.22.0: the label always above the bar, as on the day chart)
         const last = acc[lastI], lastTop = Math.max(last?.cum || 0, last?.cumProj || 0, last?.cumLim || 0)
         const ph0 = Hc - P.top - P.bottom
-        const top = P.top + Math.round(monthTotal > 0 ? headroom(labelPx(isNum(gap) ? 2 : 1, k) / px, 1 - lastTop / yMax, ph0) : 0)
+        const top = P.top + Math.round(monthTotal > 0 ? headroom(labelPx((isNum(gap) ? 2 : 1) + (costEnd?.water > 0 ? 1 : 0), k) / px, 1 - lastTop / yMax, ph0) : 0)
         const phc = Hc - top - P.bottom, Y = v => top + (1 - v / yMax) * phc, B = top + phc
         return (
           <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
@@ -825,6 +862,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
                 "vs best : 61.4kWh (+38%)", the gap coloured by gapColor; no "so far" label */}
             {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left" lines={[
               { text: `${monthTotal.toFixed(1)}kWh ・ ${costEnd ? fmtYen(costEnd.total) : '—'}`, bold: true },
+              ...(costEnd?.water > 0 ? [{ text: `⚡${fmtYen(costEnd.elec)} + 💧${fmtYen(costEnd.water)}`, fill: 'var(--text3)', size: 'var(--fs-xs)' }] : []),
               ...(isNum(gap) ? [{ parts: [{ text: `vs best : ${limit.toFixed(1)}kWh ` },
                 { text: `(${gap > 0 ? '+' : ''}${Math.round(gap * 100)}%)`, fill: gapColor(gap), bold: true }] }] : []),
             ]} />}
@@ -1002,10 +1040,12 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   }
   const mtdToday = monthBefore(todayKey)
 
-  const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract)
-  const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract) : null
+  // today's costs include its water (v1.53.0): the bill spread over the days of its period (energy/tariff.js)
+  const costToday = dayCost(todayKwh, mtdToday.kwh, activeContract, todayMs)
+  const costPred = pred ? dayCost(pred.total, mtdToday.kwh, activeContract, todayMs) : null
   const monthDaysNow = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()   // days in this month
-  const costBest = pred?.best ? dayCost(pred.best.total, mtdToday.kwh, activeContract) : null   // the best similar day at today's tier
+  const monthStartNow = new Date(today.getFullYear(), today.getMonth(), 1).getTime()
+  const costBest = pred?.best ? dayCost(pred.best.total, mtdToday.kwh, activeContract, todayMs) : null   // the best similar day at today's tier
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
   // Notable outdoor conditions of the day (energy/notable.js): wind and temperature observed by JMA AMeDAS
@@ -1023,7 +1063,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
   const actionButtons = (<>
     <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
-      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">⚙</span><span className="hp-act-label"> Contract</span></button>
+      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">🧾</span><span className="hp-act-label"> Contract</span></button>
     <button onClick={() => setShowDevices(true)} className="hp-focus-visible" aria-label="NILM" title="Circuits, NILM calibration, CT orientation, data sources"
       style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: `0.5px solid ${reversedLegs.length || excluded.length ? 'var(--warn)' : 'var(--border)'}`, background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
       <span aria-hidden="true">{reversedLegs.length || excluded.length ? '⚠' : '⚡'}</span><span className="hp-act-label"> NILM</span></button>
@@ -1036,7 +1076,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last center title={stacked ? 'Cumulative Energy・Today' : null}>
-            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract)?.total} monthDays={monthDaysNow} coverage={todayCoverage}
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract, todayMs)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract, monthStartNow)?.total} monthDays={monthDaysNow} coverage={todayCoverage}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
@@ -1066,8 +1106,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     </div>
   )
   const yearView = (
-    <Section last title={stacked ? 'Year · daily energy' : null}>
-      <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} />
+    <Section last title={stacked ? (activeContract?.utilities?.electricity?.enabled ? 'Year · daily bill' : 'Year · daily energy') : null}>
+      <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} contract={activeContract} />
     </Section>
   )
   const devicesView = (<>
@@ -1157,7 +1197,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
       {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
-      {active && !stacked && slots.title && createPortal(<span>{{ day: 'Cumulative Energy・Today', month: 'Cumulative energy this month', year: 'Daily energy this year' }[subTab]}</span>, slots.title)}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: 'Cumulative Energy・Today', month: 'Cumulative energy this month', year: activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 
