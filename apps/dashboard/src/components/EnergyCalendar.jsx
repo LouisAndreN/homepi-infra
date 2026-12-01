@@ -29,7 +29,7 @@ export function seqColor(t) {
 const yen = v => `¥${Math.round(v).toLocaleString()}`
 
 export function EnergyCalendar({ energy, weatherKinds, contract }) {
-  const { days, byKey, ww } = energy
+  const { days, byKey } = energy
   const costs = useMemo(() => dailyCosts(days, contract), [days, contract])
   // the scale: the day's bill when any day is priced, else its kWh; top = the highest complete day so far
   const priced = days.some(d => costs.get(d.key)?.total != null)
@@ -88,19 +88,15 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           </div>
         )}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap', marginTop: 'var(--sp-2)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
-        {top && <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: 'var(--mono)' }}>
-          {fmtV(low.v)}
-          <span style={{ width: 90, height: 10, borderRadius: 2, border: '0.5px solid var(--border)', display: 'inline-block',
-            background: `linear-gradient(90deg, ${[0.02, 0.33, 0.66, 1].map(seqColor).join(', ')})` }} />
-          {fmtV(top.v)}
-          <span style={{ fontFamily: 'var(--sans, inherit)' }}>{priced ? 'daily bill' : 'per day'}, from the lowest ({low.key.slice(5).replace('-', '/')}) to the highest day so far ({top.key.slice(5).replace('-', '/')})</span>
-        </span>}
-        <span><span style={{ display: 'inline-block', width: 10, height: 10, border: '1px dashed var(--text2)', borderRadius: 2, verticalAlign: 'middle', marginRight: 3 }} />partial day</span>
-        {(ww.weekday != null || ww.weekend != null) && (
-          <span style={{ color: 'var(--text2)' }}>Weekdays <b style={{ fontFamily: 'var(--mono)' }}>{fmt(ww.weekday)}</b> ({ww.nWeekday} d) · Weekend <b style={{ fontFamily: 'var(--mono)' }}>{fmt(ww.weekend)}</b> ({ww.nWeekend} d)</span>
-        )}
-      </div>
+      {/* the colour scale alone (v1.55.0), centred under the grid: the lowest and the highest day so far, large;
+          their dates in the tooltip */}
+      {top && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
+        fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text)' }}>
+        <span title={`Lowest complete day so far: ${low.key}`}>{fmtV(low.v)}</span>
+        <span style={{ width: 160, height: 12, borderRadius: 3, border: '0.5px solid var(--border)', display: 'inline-block',
+          background: `linear-gradient(90deg, ${[0.02, 0.33, 0.66, 1].map(seqColor).join(', ')})` }} />
+        <span title={`Highest complete day so far: ${top.key}`}>{fmtV(top.v)}</span>
+      </div>}
     </div>
   )
 }

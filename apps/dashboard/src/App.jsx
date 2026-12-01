@@ -234,7 +234,10 @@ function LogoutButton(){
       style={{ flexShrink:0, padding:'var(--sp-1) var(--sp-3)', borderRadius:'var(--r-sm)', fontSize:'var(--fs-xs)', fontWeight:600,
         border:`0.5px solid ${armed ? 'var(--danger)' : 'var(--border)'}`, background:'var(--bg2)',
         color: armed ? 'var(--danger)' : 'var(--text2)', cursor:'pointer', whiteSpace:'nowrap' }}>
-      <span aria-hidden="true">⏻</span><span className="hp-act-label"> Sign out</span>{armed && '?'}</button>
+      {/* drawn, not the ⏻ character (v1.55.0): Android and Windows fonts lack it and showed a rectangle */}
+      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" style={{ verticalAlign: '-2px' }}>
+        <path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" /></svg>
+      <span className="hp-act-label"> Sign out</span>{armed && '?'}</button>
   )
 }
 
