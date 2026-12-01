@@ -6,7 +6,6 @@ import { roomsFromPlan } from '../energy/rooms.js'
 import { eventIntervals, findGaps, classifyGaps, luxStepEvents, KIND_LABEL } from '../energy/timelineEvents.js'
 import { expandRoutines } from '../energy/routines.js'
 import { useRoutines } from '../hooks/useRoutines.js'
-import { useSensorsHistory } from '../sensorsView.js'
 import { Modal } from './Modal.jsx'
 import { API_BASE } from '../config.js'
 
@@ -38,8 +37,30 @@ const METRICS = [
   { field: 'co2', label: 'CO₂', icon: '💨', unit: 'ppm', digits: 0 },   // smoke (v1.39.0)
 ]
 const EVENT_COLOR = { teensy_update: 'var(--warn)', ota: 'var(--accent)', capture: 'var(--ok)', appliance: 'var(--ok)', light: '#d28e05', routine: '#9887ef' }
-const W = 640, PAD = { l: 56, r: 12, t: 8, b: 6 }, PW = W - PAD.l - PAD.r   // text larger (v1.38.0)
-const LEGEND_W = 270   // v1.47.0: the card's width without history; with it, the chart is added beside
+// v1.56.0: every chart's viewBox is its box in CSS pixels, so its text keeps its size however narrow the chart
+// (Sensors beside the plan takes half the screen); PAD in CSS pixels: room on the left for the y values with their
+// unit, on the right for the latest values written at the end of each line
+const PAD = { l: 54, r: 62, t: 10, b: 8 }
+function useBoxSize(ref, w0, h0) {
+  const [size, setSize] = useState({ w: w0, h: h0 })
+  useEffect(() => {
+    const el = ref.current; if (!el || !window.ResizeObserver) return
+    const ro = new ResizeObserver(([e]) => { const { width, height } = e.contentRect; if (width > 0) setSize(s => ({ w: Math.round(width), h: height > 0 ? Math.max(40, Math.round(height)) : s.h })) })
+    ro.observe(el); return () => ro.disconnect()
+  }, [ref])
+  return size
+}
+const LABEL_FS = 11
+
+// Labels beside points, pushed apart vertically so none overlaps (sorted by y, then kept inside lo..hi)
+function spread(items, gap, lo, hi) {
+  const a = [...items].sort((p, q) => p.y - q.y)
+  for (let i = 1; i < a.length; i++) if (a[i].y < a[i - 1].y + gap) a[i].y = a[i - 1].y + gap
+  if (a.length && a.at(-1).y > hi) { a[a.length - 1].y = hi; for (let i = a.length - 2; i >= 0; i--) if (a[i].y > a[i + 1].y - gap) a[i].y = a[i + 1].y - gap }
+  if (a.length && a[0].y < lo) { a[0].y = lo; for (let i = 1; i < a.length; i++) if (a[i].y < a[i - 1].y + gap) a[i].y = a[i - 1].y + gap }
+  return a
+}
+const LEGEND_W = 168   // v1.56.0: names only (the values are written in the chart), narrower: the chart gets the room
 const pad2 = n => String(n).padStart(2, '0')
 const fmtT = (ms, long) => { const d = new Date(ms); return long ? `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
@@ -62,13 +83,13 @@ const nearest = (pts, t, maxDt) => {
 function useTimeFromPointer(from, to) {
   return useCallback(e => {
     const r = e.currentTarget.getBoundingClientRect()
-    const px = ((e.clientX - r.left) / r.width) * W
-    const t = from + ((px - PAD.l) / PW) * (to - from)
+    const px = e.clientX - r.left, pw = r.width - PAD.l - PAD.r
+    const t = from + ((px - PAD.l) / pw) * (to - from)
     return t >= from && t <= to ? t : null
   }, [from, to])
 }
 
-function EventMarks({ events, x, H }) {
+function EventMarks({ events, x, H, PW }) {
   return events.map((ev, i) => {
     const x0 = x(ev.start), x1 = x(ev.end), c = EVENT_COLOR[ev.kind] || 'var(--text2)'
     if (x1 < PAD.l || x0 > PAD.l + PW) return null
@@ -86,12 +107,7 @@ function EventMarks({ events, x, H }) {
 // charts fill the space with no scrolling and the text keeps its size
 function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestures, gaps, events, note, zeroFloor, H: H0 = 96, selKey = null, chart = true }) {
   const boxRef = useRef(null)
-  const [H, setH] = useState(H0)
-  useEffect(() => {
-    const el = boxRef.current; if (!el || !window.ResizeObserver) return
-    const ro = new ResizeObserver(([e]) => { const { width, height } = e.contentRect; if (width > 0 && height > 0) setH(Math.max(40, Math.round(W * height / width))) })
-    ro.observe(el); return () => ro.disconnect()
-  }, [chart])
+  const { w: W, h: H } = useBoxSize(boxRef, 640, H0), PW = W - PAD.l - PAD.r
   // a zone picked on the floor plan (v1.34.0): its line stands out, the others fade
   const dim = s => selKey != null && s.key !== selKey
   const titleOn = selKey != null && id !== 'power' && series.some(x => x.key === selKey), titleOff = selKey != null && id !== 'power' && !titleOn
@@ -120,13 +136,10 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
     <div style={{ border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', background: 'var(--bg2)', overflow: 'hidden',
       ...(chart ? { flex: '1 1 0', minHeight: 60, display: 'grid', gridTemplateColumns: `${LEGEND_W}px 1fr`, gridTemplateRows: '100%' } : {}) }}>
       <div style={{ padding: 'var(--sp-3) var(--sp-4)', fontSize: 'var(--fs-base)', minWidth: 0, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, marginBottom: 'var(--sp-1)' }}>
-          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: titleOff ? 0.3 : 1 }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: titleOn ? 'var(--fs-lg)' : titleOff ? 'var(--fs-sm)' : 'var(--fs-md)' }}>{title}</b> <span style={{ color: 'var(--text3)' }}>{unit}</span></span>
-          <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap' }}>{ct != null ? (cursor.pinned ? 'pinned · now' : 'cursor · now') : 'now'}</span>
+        <div style={{ marginBottom: 'var(--sp-1)' }}>
+          <span style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', opacity: titleOff ? 0.3 : 1 }}>{icon && <span aria-hidden="true">{icon} </span>}<b style={{ color: 'var(--text)', fontSize: titleOn ? 'var(--fs-lg)' : titleOff ? 'var(--fs-sm)' : 'var(--fs-md)' }}>{title}</b></span>
         </div>
         {series.map(s => {
-          const last = s.pts.length ? s.pts[s.pts.length - 1].v : null
-          const atC = nearest(s.pts, ct, step)
           return (
             // the zone, then its value under the cursor (when there is one) and its latest value
             <div key={s.label} title={s.label} style={{ display: 'flex', alignItems: 'center', gap: 5, color: selKey != null && !dim(s) ? 'var(--text)' : 'var(--text2)', marginTop: 2, opacity: dim(s) ? 0.3 : 1,
@@ -134,8 +147,6 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
               fontWeight: selKey != null && !dim(s) ? 700 : undefined, fontSize: selKey == null || id === 'power' ? undefined : s.key === selKey ? 'var(--fs-lg)' : 'var(--fs-xs)' }}>
               <span style={{ width: 10, height: 3, background: s.color, borderRadius: 2, flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{s.label}</span>
-              {ct != null && <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)', minWidth: 38, textAlign: 'right' }}>{atC != null ? atC.toFixed(digits) : '—'}</span>}
-              <span style={{ fontFamily: 'var(--mono)', color: ct != null ? 'var(--text3)' : 'var(--text)', minWidth: 38, textAlign: 'right' }}>{last != null ? last.toFixed(digits) : '—'}</span>
             </div>
           )
         })}
@@ -156,19 +167,37 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
           const x0 = Math.max(PAD.l, x(g.start)), x1 = Math.min(PAD.l + PW, x(g.end))
           return x1 > x0 ? <rect key={i} x={x0} y={0} width={Math.max(1, x1 - x0)} height={H} fill={`url(#${g.cause ? `${hatch}-u` : hatch})`}><title>{g.cause ? 'Teensy update: no NILM readings' : 'No NILM readings (not filled)'}</title></rect> : null
         })}
-        <EventMarks events={events} x={x} H={H} />
+        <EventMarks events={events} x={x} H={H} PW={PW} />
         {sc.ticks.map(v => (
           <g key={v}>
             <line x1={PAD.l} x2={PAD.l + PW} y1={y(v)} y2={y(v)} stroke="var(--border)" strokeWidth=".5" />
-            <text x={PAD.l - 5} y={y(v) + 4} textAnchor="end" fontSize="11" fill="var(--text3)" fontFamily="monospace">{+v.toFixed(2)}</text>
+            <text x={PAD.l - 5} y={y(v) + 3.5} textAnchor="end" fontSize="10" fill="var(--text3)" fontFamily="monospace">{+v.toFixed(2)} {unit}</text>
           </g>
         ))}
         {series.map(s => segs(s.pts).map((pts, i) => <polyline key={s.label + i} points={pts} fill="none" stroke={s.color} strokeWidth={selKey != null && !dim(s) ? 2.2 : 1.5} strokeLinejoin="round" opacity={dim(s) ? 0.15 : 1} />))}
         {!series.some(s => s.pts.length) && <text x={PAD.l + PW / 2} y={H / 2} textAnchor="middle" fontSize="12" fill="var(--text3)">no data in this range</text>}
-        {ct != null && <>
-          <line x1={x(ct)} x2={x(ct)} y1={0} y2={H} stroke="var(--text)" strokeWidth={cursor.pinned ? 1.2 : 0.8} strokeDasharray={cursor.pinned ? 'none' : '3 2'} opacity="0.8" />
-          {series.map(s => { const v = nearest(s.pts, ct, step); return v != null ? <circle key={s.label} cx={x(ct)} cy={y(v)} r="3.5" fill={s.color} stroke="var(--bg)" strokeWidth="1.5" opacity={dim(s) ? 0.15 : 1} /> : null })}
-        </>}
+        {/* v1.56.0: each line's latest value, with its unit, at its end */}
+        {spread(series.filter(s => s.pts.length).map(s => { const p = s.pts.at(-1); return { s, p, y0: y(p.v), y: y(p.v) } }), LABEL_FS + 1, PAD.t + 4, H - PAD.b - 2)
+          .map(({ s, p, y0, y: ly }) => (
+            <g key={'last' + s.label} opacity={dim(s) ? 0.25 : 1} pointerEvents="none">
+              <circle cx={x(p.t)} cy={y0} r="2.8" fill={s.color} stroke="var(--bg)" strokeWidth="1" />
+              <text x={x(p.t) + 6} y={ly + 4} fontSize={LABEL_FS} fill="var(--text)" fontFamily="monospace" fontWeight={selKey != null && !dim(s) ? 700 : 400}
+                stroke="var(--bg2)" strokeWidth="3" paintOrder="stroke">{p.v.toFixed(digits)} {unit}</text>
+            </g>
+          ))}
+        {/* the cursor (double tap or double click): every line's value there, with its unit, beside its point */}
+        {ct != null && (() => {
+          const xc = x(ct), left = xc > PAD.l + PW * 0.7
+          const pts = series.map(s => { const v = nearest(s.pts, ct, step); return v != null ? { s, v, y0: y(v), y: y(v) } : null }).filter(Boolean)
+          return <>
+            <line x1={xc} x2={xc} y1={0} y2={H} stroke="var(--text)" strokeWidth={cursor.pinned ? 1.2 : 0.8} strokeDasharray={cursor.pinned ? 'none' : '3 2'} opacity="0.8" />
+            {pts.map(({ s, y0 }) => <circle key={s.label} cx={xc} cy={y0} r="3.5" fill={s.color} stroke="var(--bg)" strokeWidth="1.5" opacity={dim(s) ? 0.15 : 1} />)}
+            {spread(pts, LABEL_FS + 1, PAD.t + 4, H - PAD.b - 2).map(({ s, v, y: ly }) => (
+              <text key={'c' + s.label} x={left ? xc - 7 : xc + 7} y={ly + 4} textAnchor={left ? 'end' : 'start'} fontSize={LABEL_FS} fill="var(--text)" fontFamily="monospace"
+                fontWeight={selKey != null && !dim(s) ? 700 : 400} opacity={dim(s) ? 0.3 : 1} stroke="var(--bg2)" strokeWidth="3" paintOrder="stroke" pointerEvents="none">{v.toFixed(digits)} {unit}</text>
+            ))}
+          </>
+        })()}
       </svg>
       </div>}
     </div>
@@ -178,6 +207,8 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
 function EventStrip({ lanes, from, to, cursor, gestures, long }) {
   const [tip, setTip] = useState(null)
   const LH = 20, H = lanes.length * LH + 20
+  const boxRef = useRef(null)
+  const { w: W } = useBoxSize(boxRef, 640, H), PW = W - PAD.l - PAD.r
   const x = t => PAD.l + ((Math.min(Math.max(t, from), to) - from) / (to - from)) * PW
   const ticks = Array.from({ length: 7 }, (_, i) => from + (i / 6) * (to - from))
   return (
@@ -185,7 +216,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)' }}>
         {lanes.map(l => <div key={l.kind} style={{ height: LH, display: 'flex', alignItems: 'center', padding: '0 var(--sp-2)', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={l.label}>{l.label}</div>)}
       </div>
-      <div style={{ position: 'relative' }}>
+      <div ref={boxRef} style={{ position: 'relative', minWidth: 0 }}>
         <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label="Event timeline"
           {...gestures} onPointerLeave={e => { gestures.onPointerLeave(e); setTip(null) }}>
           <defs>
@@ -207,7 +238,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
               })}
             </g>
           ))}
-          {ticks.map((t, i) => <text key={i} x={x(t)} y={H - 3} textAnchor={i === ticks.length - 1 ? 'end' : 'middle'} fontSize="11" fill="var(--text3)" fontFamily="monospace">{fmtT(t, long)}</text>)}
+          {ticks.filter((_, i) => PW > 360 || i % 2 === 0).map((t, i, a) => <text key={i} x={x(t)} y={H - 3} textAnchor={i === a.length - 1 ? 'end' : 'middle'} fontSize="10" fill="var(--text3)" fontFamily="monospace">{fmtT(t, long)}</text>)}
           {cursor.t != null && <line x1={x(cursor.t)} x2={x(cursor.t)} y1={0} y2={H - 13} stroke="var(--text)" strokeWidth={cursor.pinned ? 1.2 : 0.8} strokeDasharray={cursor.pinned ? 'none' : '3 2'} opacity="0.8" />}
         </svg>
         {tip && (
@@ -227,9 +258,8 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
 // once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
 export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   const [rangeKey, setRangeKey] = useState('h24')
-  // History (v1.39.0; v1.47.0: switched from the top bar, a tap on Sensors or on Floor Plan): the charts and the
-  // event strip, or each metric's latest value per zone only
-  const [history] = useSensorsHistory()
+  // v1.56.0: always the charts and the event strip (the switch from the top bar is gone)
+  const history = true
   const R = RANGES.find(r => r.key === rangeKey)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t) }, [])
@@ -239,7 +269,7 @@ export function RoomTimeline({ legs, plan: planProp = null, selKey = null }) {
   // the mouse hover reads values without placing it; Esc or the 📌 button removes it
   const { cursor: pinT, setCursor: setPinT, bind, value: cursorT, pinned } = useChartCursor()
   const toT = useTimeFromPointer(from, to)
-  const toX = useCallback((t, r) => r.left + (PAD.l + ((t - from) / (to - from)) * PW) / W * r.width, [from, to])
+  const toX = useCallback((t, r) => r.left + PAD.l + ((t - from) / (to - from)) * (r.width - PAD.l - PAD.r), [from, to])
   const gestures = bind(toT, toX)
   useEffect(() => { const k = e => { if (e.key === 'Escape') setPinT(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
   useEffect(() => { setPinT(null) }, [rangeKey])

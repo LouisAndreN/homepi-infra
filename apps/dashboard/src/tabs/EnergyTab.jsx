@@ -250,9 +250,10 @@ function TimeAxes({ H, yMax, fmtTick, pad = CPAD, k = 1, labelY, xMarks = [], m0
 // (shaded, between sunset and sunrise) and the declared routines (lane under the time axis, outlined: declared,
 // not measured). Context never changes the curves: it only explains them.
 const ROUTINE = '#9887ef'
-// the two parts of the bill on the day chart in yen (v1.54.0; v1.55.0: water the blue of today's line, electricity
-// the yellow of the ⚡ icon, both as faint as the old area under the best day)
-export const WATER_C = 'var(--accent)', ELEC_C = '#FFCC4D', AREA_OPACITY = 0.07
+// the two parts of the bill in yen (v1.54.0). v1.57.0: a light blue and a light yellow, transparent enough to let the
+// lines and the grid through, that read on the dark background as the blue of today's line and the yellow of the
+// ⚡ icon
+export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.8
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 // yenOf(m, kwh) -> { elec, water, total } (v1.54.0): with a priced contract the chart is in yen, the bill so far,
@@ -288,7 +289,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
   P.top += Math.round(Math.max(headroom(((14 + 11 * (yen ? 2 : 1)) * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
-    pred ? headroom(labelPx((best?.total > 0 ? 3 : 1) + (yen ? 1 : 0), k) / px, fracOf(Y(DAY_MIN, pred.total)), ph0) : 0))
+    pred ? headroom(labelPx((best?.total > 0 ? 3 : 1) + (yen ? 1 : 0), k) * (yen ? 1.15 : 1) / px, fracOf(Y(DAY_MIN, pred.total)), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown (v1.40.0: it always ends at
   // 24:00), the mouse wheel zooms too; the y axis keeps its bounds and the text its size
@@ -331,13 +332,15 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     : null
   const predLine = pred?.curve?.map(p => `${mx(p.m)},${vy(Y(p.m, p.mid))}`).join(' ')
   const curKwh = todayPts.at(-1)?.kwh, curV = todayPts.at(-1)?.v
-  // the stacked areas (yen): water from 0, electricity from the water up to the line, up to now
+  // the stacked areas (yen): water from 0, electricity from the water up to the line; v1.57.0: to the end of the day,
+  // under the prediction after now
   const waterAt = m => yen ? yenOf(m, 0).water : 0
   const stack = yen && todayPts.length > 1 ? (() => {
     const area = (top, bot) => `${top.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${[...bot].reverse().map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')}`
     const wLine = ms => ms.map(m => ({ m, v: waterAt(m) })), zero = ms => ms.map(m => ({ m, v: 0 }))
-    const pastMs = todayPts.map(p => p.m)
-    return { waterPast: area(wLine(pastMs), zero(pastMs)), elecPast: area(todayPts, wLine(pastMs)) }
+    const fut = (pred?.curve || []).filter(p => p.m > todayPts.at(-1).m).map(p => ({ m: p.m, v: Y(p.m, p.mid) }))
+    const top = [...todayPts, ...fut], pastMs = top.map(p => p.m)
+    return { waterPast: area(wLine(pastMs), zero(pastMs)), elecPast: area(top, wLine(pastMs)) }
   })() : null
   const split = (m, kwh) => { const c = yenOf(m, kwh); return `⚡${fmtYen(c.elec)} + 💧${fmtYen(c.water)}` }
   const nearEnd = !!pred && inWin(DAY_MIN) && mx(DAY_MIN) - mx(nowMin) < 140 / px   // CSS px: the width of the prediction's label
@@ -459,7 +462,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* under the best similar day (the limit): a faint light green, the zone where today beats it (v1.30.0; lighter v1.32.0) */}
         {!yen && yPts.length > 1 && <polygon points={`${mx(yPts[0].m)},${vy(0)} ${yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${mx(yPts.at(-1).m)},${vy(0)}`} fill="#8EF0B4" opacity="0.07" />}
         {/* yen (v1.54.0): water at the bottom, electricity above it, up to today's line; fainter under the prediction */}
-        {/* v1.55.0: up to now only, nothing under the rest of the day */}
+        {/* v1.57.0: to the end of the day (under the prediction after now) */}
         {stack && <>
           <polygon points={stack.waterPast} fill={WATER_C} opacity={AREA_OPACITY} />
           <polygon points={stack.elecPast} fill={ELEC_C} opacity={AREA_OPACITY} />
@@ -520,14 +523,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* the day's prediction beside its best similar day (v1.41.0): "3.0kWh・3.79kWh" / "¥135・¥163" / "(+25%)",
             the best day's figures first, grey and smaller (a reference, not today), the gap coloured by gapColor */}
         {/* yen (v1.54.0): the bills first ("¥135・¥163"), then the predicted electricity and water, then the energy */}
-        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(Y(DAY_MIN, pred.total))} W={CW} H={H} place="above-left" lines={yen ? (() => {
-          const ref = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, d = best?.total > 0 ? pred.total / best.total - 1 : null
-          return [
-            { parts: [...(best?.total > 0 ? [{ text: fmtYen(costBest), ...ref }, { text: '・', ...ref }] : []), { text: fmtYen(costPred), bold: true }], size: 'var(--fs-sm)' },
-            { text: split(DAY_MIN, pred.total), fill: 'var(--text2)', size: 'var(--fs-xs)' },
-            { parts: [...(best?.total > 0 ? [{ text: `${best.total.toFixed(1)}kWh`, ...ref }, { text: '・', ...ref }] : []), { text: `${pred.total.toFixed(2)}kWh`, fill: 'var(--text2)' }], size: 'var(--fs-xs)' },
-            ...(isNum(d) ? [{ text: `(${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true }] : []),
-          ] })() : best?.total > 0 ? (() => {
+        {pred && inWin(DAY_MIN) && <PointLabel x={mx(DAY_MIN)} y={vy(Y(DAY_MIN, pred.total))} W={CW} H={H} place="above-left" lines={yen ? billLines({ cost: yenOf(DAY_MIN, pred.total), ref: best?.total > 0 ? yenOf(DAY_MIN, best.total) : null, kwh: pred.total, refKwh: best?.total }) : best?.total > 0 ? (() => {
           const d = pred.total / best.total - 1, ref = { fill: 'var(--text3)', size: 'var(--fs-xs)' }
           return [
             { parts: [{ text: `${best.total.toFixed(1)}kWh`, ...ref }, { text: '・', ...ref }, { text: `${pred.total.toFixed(2)}kWh`, bold: true }] },
@@ -544,6 +540,28 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
 // Colour of the gap between the day's prediction and its best similar day (v1.19.0): below it = a new best
 // (green), up to 10 % above yellow, up to 15 % orange, more red
 const gapColor = d => d < 0 ? 'var(--ok)' : d <= 0.10 ? '#E3C341' : d <= 0.15 ? 'var(--warn)' : 'var(--danger)'
+
+// The figure of a predicted end, day or month (v1.56.0), in yen:
+//   200.5kWh・257.0kWh : ⚡¥9,911    the reference's kWh (grey, small) beside the prediction's, then the electricity
+//   💧¥3,100                         the water
+//   ¥10,867・¥13,011                  the reference's bill (grey, small) beside the prediction's (the largest)
+//   +¥2,144 (+20%)                   beyond the reference, in yen and in share of its bill, coloured by gapColor
+// cost and ref: { elec, water, total } (ref null without a reference). Without a cost, the kWh alone.
+function billLines({ cost, ref, kwh, refKwh, digits = 2 }) {
+  const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
+  const kwhParts = [...(ref && isNum(refKwh) ? [{ text: `${refKwh.toFixed(1)}kWh`, ...grey }, { text: '・', ...grey }] : []), { text: `${kwh.toFixed(digits)}kWh`, ...big }]
+  if (!cost) return [{ parts: kwhParts }]
+  const out = [
+    { parts: [...kwhParts, { text: ' : ', ...grey }, { text: `⚡${fmtYen(cost.elec)}`, ...big }] },   // v1.57.0: the yen on the right edge
+    { parts: [{ text: `💧${fmtYen(cost.water)}`, ...big }] },
+    { parts: [...(ref ? [{ text: fmtYen(ref.total), ...grey }, { text: '・', ...grey }] : []), { text: fmtYen(cost.total), bold: true, size: 'var(--fs-base)' }] },
+  ]
+  if (ref?.total > 0) {
+    const dy = cost.total - ref.total, d = dy / ref.total
+    out.push({ text: `${dy >= 0 ? '+' : '−'}${fmtYen(Math.abs(dy))} (${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true, size: 'var(--fs-sm)' })
+  }
+  return out
+}
 
 // Height of a PointLabel of n lines in CSS pixels (first line --fs-sm, the others --fs-xs, line-height 1.25,
 // 6 px off the point): used to keep room above a point so its label never covers the weather strip
@@ -837,11 +855,18 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
   const costEnd = monthCost(monthTotal, nDays, contract, first.getTime())   // with the month's water (v1.53.0)
   const costLimit = limit > 0 ? monthCost(limit, nDays, contract, first.getTime()) : null
+  // in yen when electricity is priced this month (v1.56.0): each bar is the bill up to that day, its water and its
+  // electricity stacked; the limit and the projection priced the same way
+  const yen = !!monthCost(0, nDays, contract, first.getTime())
+  const billTo = (d, kwh) => isNum(kwh) ? monthCost(kwh, d, contract, first.getTime()) : null
+  const V = (d, kwh) => !isNum(kwh) ? kwh : yen ? billTo(d, kwh).total : kwh
 
   const k = useChartK()
   // no y values or grid lines (v1.55.0): only the top bound, in kWh and yen, inside the plot; same margin both sides
   const P = { ...MPAD, bottom: Math.round(12 + 18 * k), left: MPAD.right }, pw = CW - P.left - P.right, slot = pw / nDays
-  const { max: yMax } = niceScale(Math.max(...acc.flatMap(r => [r.cum || 0, r.cumLim || 0, r.cumProj || 0]), 1))
+  const vMax = Math.max(...acc.flatMap(r => [V(r.d, r.cum) || 0, V(r.d, r.cumLim) || 0, V(r.d, r.cumProj) || 0]), 1)
+  // v1.57.0: in yen the top is the highest bar rounded up to ¥100, drawn as a line with its value
+  const yMax = yen ? Math.ceil(vMax / 100) * 100 : niceScale(vMax).max
   const cx = i => P.left + (i + 0.5) * slot
   const { value: hi, bind, active } = useChartCursor()
   const gestures = bind(
@@ -870,26 +895,32 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
       <FillChart min={100} render={(Hc, px) => {
         // the bars are drawn in a viewBox of height Hc (FillChart). The plot starts lower when the last bar is
         // too close to the top for its label (v1.22.0: the label always above the bar, as on the day chart)
-        const last = acc[lastI], lastTop = Math.max(last?.cum || 0, last?.cumProj || 0, last?.cumLim || 0)
+        const last = acc[lastI], lastTop = Math.max(V(nDays, last?.cum) || 0, V(nDays, last?.cumProj) || 0, V(nDays, last?.cumLim) || 0)
         const ph0 = Hc - P.top - P.bottom
-        const top = P.top + Math.round(monthTotal > 0 ? headroom(labelPx((costEnd ? 3 : 1) + (isNum(gap) ? 1 : 0), k) / px, 1 - lastTop / yMax, ph0) : 0)
+        const top = P.top + Math.round(monthTotal > 0 ? headroom(labelPx(billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: limit, digits: 1 }).length, k) * 1.15 / px, 1 - lastTop / yMax, ph0) : 0)
         const phc = Hc - top - P.bottom, Y = v => top + (1 - v / yMax) * phc, B = top + phc
         return (
           <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
             <svg width="100%" viewBox={`0 0 ${CW} ${Hc}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img"
               aria-label={`Energy accumulated in ${label}: ${fmtKwh(soFar, 1)}${limit > 0 ? `, limit ${fmtKwh(limit, 1)}` : ''}`} {...gestures}>
-              <text x={P.left + 2} y={Y(yMax) + 7 * k} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">
-                {`${yMax} kWh`}{(() => { const c = monthCost(yMax, nDays, contract, first.getTime()); return c ? ` · ${fmtYen(c.total)}` : '' })()}</text>
+              {yen && <line x1={P.left} y1={Y(yMax)} x2={CW - P.right} y2={Y(yMax)} stroke="var(--border)" strokeWidth=".6" />}
+              <text x={P.left + 2} y={Y(yMax) + 7 * k} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{yen ? fmtYen(yMax) : `${yMax} kWh`}</text>
               {acc.map((r, i) => {
                 const fw = slot * 0.84, bw = slot * 0.56
                 return (
                   <g key={r.key}>
                     {hi === i && <rect x={P.left + i * slot} y={top - 4} width={slot} height={B - top + 4} fill="var(--bg2)" />}
-                    {isNum(r.cum) && r.cum > 0 && <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
-                      fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />}
-                    {r.future && isNum(r.cumProj) && <rect x={cx(i) - bw / 2} y={Y(r.cumProj)} width={bw} height={Math.max(0, B - Y(r.cumProj))} rx={Math.min(3, bw / 3)}
+                    {/* yen (v1.56.0): the water at the bottom, the electricity above it, in the day chart's colours */}
+                    {isNum(r.cum) && r.cum > 0 && (yen ? (() => { const b = billTo(r.d, r.cum), op = r.partial ? 0.35 : r.today ? 0.65 : AREA_OPACITY
+                      return <>
+                        <rect x={cx(i) - bw / 2} y={Y(b.total)} width={bw} height={Math.max(0, Y(b.water) - Y(b.total))} rx={Math.min(3, bw / 3)} fill={ELEC_C} opacity={op} />
+                        <rect x={cx(i) - bw / 2} y={Y(b.water)} width={bw} height={Math.max(0, B - Y(b.water))} fill={WATER_C} opacity={op} />
+                      </> })()
+                      : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
+                        fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />)}
+                    {r.future && isNum(r.cumProj) && <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
                       fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />}
-                    {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(r.cumLim)} width={fw} height={Math.max(0, B - Y(r.cumLim))} rx={Math.min(3, fw / 3)}
+                    {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(V(r.d, r.cumLim))} width={fw} height={Math.max(0, B - Y(V(r.d, r.cumLim)))} rx={Math.min(3, fw / 3)}
                       fill="none" stroke="var(--text3)" strokeWidth="1.1" strokeDasharray="3 2" />}
                     {r.kinds[0] && slot >= 8 * k && <text x={cx(i)} y={B + 9 * k} textAnchor="middle" fontSize={7 * k}>{iconOf(r.kinds[0])}</text>}
                     {(r.d === 1 || r.d % 5 === 0) && !(isCurrent && Math.abs(r.d - elapsed) === 1) && <text x={cx(i)} y={B + 17 * k} textAnchor="middle" fontSize={7 * k} fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
@@ -902,20 +933,15 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
             </svg>
             {/* the month's figure on its last bar, as on the day chart (v1.22.0): "84.6kWh ・ ¥3,884" then
                 "vs best : 61.4kWh (+38%)", the gap coloured by gapColor; no "so far" label */}
-            {/* the same form as the day's predicted point (v1.55.0): the limit's bill, grey, beside the month's; its
-                electricity and water; the limit's kWh beside the month's; the gap */}
-            {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left" lines={(() => {
-              const ref = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, withLim = isNum(gap)
-              return [
-                ...(costEnd ? [{ parts: [...(withLim && costLimit ? [{ text: fmtYen(costLimit.total), ...ref }, { text: '・', ...ref }] : []), { text: fmtYen(costEnd.total), bold: true }], size: 'var(--fs-sm)' },
-                  { text: `⚡${fmtYen(costEnd.elec)} + 💧${fmtYen(costEnd.water)}`, fill: 'var(--text2)', size: 'var(--fs-xs)' }] : []),
-                { parts: [...(withLim ? [{ text: `${limit.toFixed(1)}kWh`, ...ref }, { text: '・', ...ref }] : []), { text: `${monthTotal.toFixed(1)}kWh`, fill: costEnd ? 'var(--text2)' : undefined, bold: !costEnd }], size: costEnd ? 'var(--fs-xs)' : 'var(--fs-sm)' },
-                ...(withLim ? [{ text: `(${gap > 0 ? '+' : ''}${Math.round(gap * 100)}%)`, fill: gapColor(gap), bold: true }] : []),
-              ] })()} />}
+            {/* the predicted month (v1.56.0), the same form as the day's: "⚡¥9,911 : 200.5kWh・257.0kWh", "💧¥3,100",
+                "¥10,867・¥13,011", then what it costs beyond the limit in yen and percent, coloured like the day's */}
+            {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left"
+              lines={billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: isNum(gap) ? limit : null, digits: 1 })} />}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
-              !cur.future && { label: 'Month up to this day', value: fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
-              cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
-              isNum(cur.cumLim) && { label: 'Limit up to this day', value: fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
+              !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
+              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: `⚡${fmtYen(b.elec)} + 💧${fmtYen(b.water)}`, value: '', stroke: 'transparent' } })(),
+              cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
+              isNum(cur.cumLim) && { label: 'Limit up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumLim))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
               !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
               cur.lim && { label: `Its limit (best similar, ${cur.lim.bestKey.slice(5).replace('-', '/')})`, value: fmtKwh(cur.lim.best), stroke: 'transparent' },
               cur.lim && { label: `Median of ${cur.lim.n} similar day${cur.lim.n > 1 ? 's' : ''}`, value: fmtKwh(cur.lim.median), stroke: 'transparent' },
@@ -926,10 +952,13 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
       }} />
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
         <Legend items={[
-          { label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
+          ...(yen ? [
+            { label: 'Electricity', swatch: <span style={{ width: 10, height: 10, background: ELEC_C, opacity: 0.9, display: 'inline-block', borderRadius: 2 }} /> },
+            { label: 'Water', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.9, display: 'inline-block', borderRadius: 2 }} /> },
+          ] : [{ label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
           { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
           { label: 'Limit (best similar days)', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Partial day', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
+          { label: 'Partial day', swatch: <span style={{ width: 10, height: 10, background: yen ? ELEC_C : 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
         ]} />
       </div>
     </div>
@@ -1134,8 +1163,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               { label: 'Today', stroke: 'var(--accent)' },
               { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
               ...(yenOf ? [
-                { label: 'Electricity', swatch: <span style={{ width: 16, height: 8, background: ELEC_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> },
-                { label: 'Water (bill spread over the day)', swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> },
+                { label: 'Electricity', swatch: <span style={{ width: 16, height: 8, background: ELEC_C, opacity: AREA_OPACITY, display: 'inline-block', borderRadius: 2 }} /> },
+                { label: 'Water (bill spread over the day)', swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: AREA_OPACITY, display: 'inline-block', borderRadius: 2 }} /> },
               ] : [{ label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> }]),
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               ...(yenOf ? [] : [{ label: 'Range of similar days', band: true }]),
@@ -1250,7 +1279,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
       {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
-      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: 'Cumulative energy this month', year: activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: activeContract?.utilities?.electricity?.enabled ? 'Cumulative cost this month' : 'Cumulative energy this month', year: activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 

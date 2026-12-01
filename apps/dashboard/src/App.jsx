@@ -10,7 +10,6 @@ import { LedTab }       from './tabs/LedTab.jsx'
 import { SettingsTab }  from './tabs/SettingsTab.jsx'
 import { currentEditorMode, useEditorMode } from './editorMode.js'
 import { swipeIntent, applySwipe, mainAxisOf } from './swipe.js'
-import { useSensorsHistory } from './sensorsView.js'
 import { useRoutines } from './hooks/useRoutines.js'
 import { RoutinesEditor } from './components/RoutinesEditor.jsx'
 import { Modal } from './components/Modal.jsx'
@@ -256,7 +255,6 @@ function TabName({ tab, active, onClick, style }){
 }
 
 function Topbar({ current, also }){
-  const [history, setHistory] = useSensorsHistory()
   const split = !!also
   return (
     <div className="hp-topbar" style={{
@@ -266,12 +264,11 @@ function Topbar({ current, also }){
     }}>
       <Logo/>
       <div className="hp-topbar-brand" style={{ width:1, height:16, background:'var(--border)', marginLeft:2 }}/>
-      {split ? <TabName tab={current} active={!history} onClick={() => setHistory(false)}/>
-        : current.id === 'sensors' ? <TabName tab={current} active={history} onClick={() => setHistory(!history)}/>
-        : <TabName tab={current}/>}
+      {/* v1.56.0: names only, no switch (Sensors always shows its charts, the split is the middle) */}
+      <TabName tab={current}/>
       {/* landscape floor plan in navigation (v1.34.0): Sensors shares the screen; its name stands over its half
           (v1.35.0), where its charts start */}
-      {also&&<TabName tab={also} active={history} onClick={() => setHistory(true)} style={{ position:'absolute', left:'calc(var(--fp-split, 50%) + 1px + var(--sp-4))' }}/>}
+      {split&&<TabName tab={also} style={{ position:'absolute', left:'calc(var(--fp-split, 50%) + 1px + var(--sp-4))' }}/>}
       {/* places kept for the tab shown (v1.15.0): its status after its name, its actions beside the release
           and Reload; the tab fills them through a portal (EnergyTab: Live, Contract, NILM) */}
       <div id="hp-topbar-status" style={{ display:'flex', alignItems:'center', minWidth:0, overflow:'hidden' }}/>

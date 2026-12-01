@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 import { useEditorMode } from '../editorMode.js'
-import { useSensorsHistory } from '../sensorsView.js'
 import { FloorPlanEditor } from '../editor/FloorPlanEditor.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useT } from '../store/index.jsx'
@@ -24,11 +23,8 @@ export function FloorPlanTab({ split = false }) {
   const [zoneSel, setZoneSel] = useState(null)
   const mode = useEditorMode()
   const showSensors = split && mode !== 'edit'   // editing: the plan takes the whole screen
-  // the limit between the plan and Sensors (v1.47.0: no longer dragged): a third of the width with the history
-  // charts (room for them), two thirds without (room for the plan); switched from the top bar. The top bar's
-  // Sensors name follows it.
-  const [history] = useSensorsHistory()
-  const ratio = history ? 1 / 3 : 2 / 3
+  // the limit between the plan and Sensors (v1.56.0): the middle, always; Sensors always shows its charts
+  const ratio = 1 / 2
   useEffect(() => {
     document.documentElement.style.setProperty('--fp-split', showSensors ? `${ratio * 100}%` : '50%')
   }, [ratio, showSensors])
