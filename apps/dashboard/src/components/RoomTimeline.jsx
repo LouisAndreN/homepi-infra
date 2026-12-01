@@ -4,6 +4,7 @@ import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { roomsFromPlan } from '../energy/rooms.js'
 import { eventIntervals, findGaps, classifyGaps, luxStepEvents, KIND_LABEL } from '../energy/timelineEvents.js'
 import { expandRoutines } from '../energy/routines.js'
+import { useWeather } from '../hooks/useWeather.js'
 import { useRoutines } from '../hooks/useRoutines.js'
 import { Modal } from './Modal.jsx'
 import { API_BASE } from '../config.js'
@@ -39,7 +40,7 @@ const EVENT_COLOR = { teensy_update: 'var(--warn)', ota: 'var(--accent)', captur
 // v1.56.0: every chart's viewBox is its box in CSS pixels, so its text keeps its size however narrow the chart
 // (Sensors beside the plan takes half the screen); PAD in CSS pixels: room on the left for the y values with their
 // unit, on the right for the latest values written at the end of each line
-const PAD = { l: 54, r: 62, t: 10, b: 8 }
+const PAD = { l: 54, r: 94, t: 10, b: 8 }   // r: a picked zone's value in large type (v1.59.0)
 function useBoxSize(ref, w0, h0) {
   const [size, setSize] = useState({ w: w0, h: h0 })
   useEffect(() => {
@@ -127,6 +128,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
     return out.map(c => c.join(' '))
   }
   const hatch = `hatch-${id}`
+  const labelFs = s => selKey == null ? LABEL_FS : dim(s) ? 9 : 15
   const ct = cursor.t
   return (
     // A card per metric (v1.47.0). v1.58.0: no zone legend, the title over a chart of the card's whole width; the
@@ -155,20 +157,19 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
           return x1 > x0 ? <rect key={i} x={x0} y={0} width={Math.max(1, x1 - x0)} height={H} fill={`url(#${g.cause ? `${hatch}-u` : hatch})`}><title>{g.cause ? 'Teensy update: no NILM readings' : 'No NILM readings (not filled)'}</title></rect> : null
         })}
         <EventMarks events={events} x={x} H={H} PW={PW} />
-        {sc.ticks.map(v => (
-          <g key={v}>
-            <line x1={PAD.l} x2={PAD.l + PW} y1={y(v)} y2={y(v)} stroke="var(--border)" strokeWidth=".5" />
-            <text x={PAD.l - 5} y={y(v) + 3.5} textAnchor="end" fontSize="10" fill="var(--text3)" fontFamily="monospace">{+v.toFixed(2)} {unit}</text>
-          </g>
+        {/* v1.59.0: the y bounds only, no lines across */}
+        {[sc.min, sc.max].map((v, i) => (
+          <text key={i} x={PAD.l - 5} y={i ? y(v) + 8 : y(v) - 1} textAnchor="end" fontSize="10" fill="var(--text3)" fontFamily="monospace">{+v.toFixed(2)} {unit}</text>
         ))}
         {series.map(s => segs(s.pts).map((pts, i) => <polyline key={s.label + i} points={pts} fill="none" stroke={s.color} strokeWidth={selKey != null && !dim(s) ? 2.2 : 1.5} strokeLinejoin="round" opacity={dim(s) ? 0.15 : 1} />))}
         {!series.some(s => s.pts.length) && <text x={PAD.l + PW / 2} y={H / 2} textAnchor="middle" fontSize="12" fill="var(--text3)">no data in this range</text>}
         {/* v1.56.0: each line's latest value, with its unit, at its end */}
-        {spread(series.filter(s => s.pts.length).map(s => { const p = s.pts.at(-1); return { s, p, y0: y(p.v), y: y(p.v) } }), LABEL_FS + 1, PAD.t + 4, H - PAD.b - 2)
+        {spread(series.filter(s => s.pts.length).map(s => { const p = s.pts.at(-1); return { s, p, y0: y(p.v), y: y(p.v) } }), selKey != null ? 13 : LABEL_FS + 1, PAD.t + 4, H - PAD.b - 2)
           .map(({ s, p, y0, y: ly }) => (
-            <g key={'last' + s.label} opacity={dim(s) ? 0.25 : 1} pointerEvents="none">
+            <g key={'last' + s.label} opacity={dim(s) ? 0.4 : 1} pointerEvents="none">
               <circle cx={x(p.t)} cy={y0} r="2.8" fill={s.color} stroke="var(--bg)" strokeWidth="1" />
-              <text x={x(p.t) + 6} y={ly + 4} fontSize={LABEL_FS} fill="var(--text)" fontFamily="monospace" fontWeight={selKey != null && !dim(s) ? 700 : 400}
+              {/* v1.59.0: a picked zone's latest value larger, the others' smaller */}
+              <text x={x(p.t) + 6} y={ly + 4} fontSize={labelFs(s)} fill="var(--text)" fontFamily="monospace" fontWeight={selKey != null && !dim(s) ? 700 : 400}
                 stroke="var(--bg2)" strokeWidth="3" paintOrder="stroke">{p.v.toFixed(digits)} {unit}</text>
             </g>
           ))}
@@ -191,13 +192,19 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
   )
 }
 
-function EventStrip({ lanes, from, to, cursor, gestures, long }) {
+function EventStrip({ lanes, from, to, cursor, gestures, long, marks = [] }) {
   const [tip, setTip] = useState(null)
   const LH = 20, H = lanes.length * LH + 20
   const boxRef = useRef(null)
   const { w: W } = useBoxSize(boxRef, 640, H), PW = W - PAD.l - PAD.r
   const x = t => PAD.l + ((Math.min(Math.max(t, from), to) - from) / (to - from)) * PW
-  const ticks = Array.from({ length: 7 }, (_, i) => from + (i / 6) * (to - from))
+  // v1.59.0: the times on the axis are the routines' starts and ends and the sunrises and sunsets, nothing else;
+  // one dropped when it would overlap the one before
+  const minGap = long ? 66 : 34
+  const shown = []
+  for (const m of [...marks].filter(m => m.t >= from && m.t <= to).sort((a, b) => a.t - b.t)) {
+    if (!shown.length || x(m.t) - x(shown.at(-1).t) >= minGap) shown.push(m)
+  }
   return (
     // v1.58.0: the strip spans the whole width like the charts above (no legend column), each lane named shortly in
     // the left margin, its full name in the tooltip
@@ -225,7 +232,8 @@ function EventStrip({ lanes, from, to, cursor, gestures, long }) {
               })}
             </g>
           ))}
-          {ticks.filter((_, i) => PW > 360 || i % 2 === 0).map((t, i, a) => <text key={i} x={x(t)} y={H - 3} textAnchor={i === a.length - 1 ? 'end' : 'middle'} fontSize="10" fill="var(--text3)" fontFamily="monospace">{fmtT(t, long)}</text>)}
+          {shown.map((m, i) => <text key={i} x={x(m.t)} y={H - 3} textAnchor={x(m.t) > PAD.l + PW - 16 ? 'end' : x(m.t) < PAD.l + 16 ? 'start' : 'middle'} fontSize="10"
+            fill={m.kind === 'rise' ? '#F5A623' : m.kind === 'set' ? '#E8590C' : 'var(--text3)'} fontFamily="monospace">{fmtT(m.t, long)}</text>)}
           {cursor.t != null && <line x1={x(cursor.t)} x2={x(cursor.t)} y1={0} y2={H - 13} stroke="var(--text)" strokeWidth={cursor.pinned ? 1.2 : 0.8} strokeDasharray={cursor.pinned ? 'none' : '3 2'} opacity="0.8" />}
         </svg>
         {tip && (
@@ -309,6 +317,12 @@ export function RoomTimeline({ plan: planProp = null, selKey = null }) {
   }, [envPanels.find(p => p.m.field === 'lux')?.series, now]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const routineEvents = useMemo(() => expandRoutines(routines, from, to), [routines, from, to])
+  // the axis times (v1.59.0): routine starts and ends, sunrises and sunsets (weather_daily, like the Energy tab)
+  const sunDays = useWeather(Math.ceil(R.ms / 864e5) + 1, { fields: ['code'], interval: 60 * 60000 }).sun
+  const timeMarks = useMemo(() => [
+    ...routineEvents.flatMap(e => [{ t: e.start, kind: 'routine' }, { t: e.end, kind: 'routine' }]),
+    ...[...sunDays.values()].flatMap(d => [d.sunrise && { t: d.sunrise, kind: 'rise' }, d.sunset && { t: d.sunset, kind: 'set' }]).filter(Boolean),
+  ], [routineEvents, sunDays])
   // One incident, one mark: an update that caused a gap spans the gap and carries the "no readings" flag;
   // the gap lane keeps only the gaps nothing explains; the charts hatch the gap instead of a second band.
   const overlaps = (a, b) => a.start <= b.end && b.start <= a.end
@@ -356,7 +370,7 @@ export function RoomTimeline({ plan: planProp = null, selKey = null }) {
 
       {/* Event strip: floats at the bottom, its marks are drawn through every chart above */}
       {history && <div style={{ ...overlay, bottom: 0, padding: 'var(--sp-1) var(--sp-3) 0', borderTop: '0.5px solid var(--border)' }}>
-        <EventStrip lanes={lanes} long={long} {...panelProps} />
+        <EventStrip lanes={lanes} long={long} marks={timeMarks} {...panelProps} />
         <div style={{ display: 'flex', gap: 'var(--sp-3)', flexWrap: 'wrap', padding: '2px var(--sp-3) var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
           {/* short (v1.36.0): the details are in each mark's tooltip */}
           <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="url(#hatch-strip)" /></svg> no data</span>

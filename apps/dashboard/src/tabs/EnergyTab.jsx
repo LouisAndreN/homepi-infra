@@ -287,7 +287,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   // one. The plot starts lower when a point is too close to the top, never the label under its point.
   const ph0 = H - P.top - P.bottom
   const fracOf = v => isNum(v) ? 1 - v / yMax : 1
-  P.top += Math.round(Math.max(headroom(((14 + 11 * (yen ? 2 : 1)) * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
+  P.top += Math.round(Math.max(headroom((13 * k * 1.25 + 14) / px, fracOf(todayPts.at(-1)?.v), ph0),
     pred ? headroom(labelPx((best?.total > 0 ? 3 : 1) + (yen ? 1 : 0), k) * (yen ? 1.15 : 1) / px, fracOf(Y(DAY_MIN, pred.total)), ph0) : 0))
   const { value: hm, pinned, bind, active } = useChartCursor()
   // Horizontal zoom (v1.35.0): two fingers spread or pinch the window of the day shown (v1.40.0: it always ends at
@@ -510,11 +510,10 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {isNum(curV) && inWin(nowMin) && !nearEnd && <PointLabel x={mx(nowMin)} y={vy(curV)} W={CW} H={H} place="below" lines={[{ text: fmtHM(nowMin), bold: true }]} />}
         {/* yen (v1.54.0): the bill so far, its electricity and water, then the energy and the load */}
         {isNum(curV) && inWin(nowMin) && <PointLabel x={mx(nowMin)} y={vy(curV)} W={CW} H={H} place={nearEnd ? 'below-left' : 'above'} lines={[
+          // v1.59.0: today's point carries the time and the current load only (the bill and the energy so far are
+          // in the cursor's tooltip and in the prediction's figure)
           ...(nearEnd ? [{ text: fmtHM(nowMin), bold: true }] : []),
-          ...(yen ? [{ text: fmtYen(curV), bold: true, size: 'var(--fs-base)' },
-            { text: split(nowMin, curKwh), fill: 'var(--text2)', size: 'var(--fs-xs)' }]
-            : [{ text: `${fmtKwh(curKwh)} · ${fmtYen(costToday)}`, bold: true, size: 'var(--fs-base)' }]),
-          { text: `${yen ? `${fmtKwh(curKwh)} · ` : ''}${isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample'}`, fill: 'var(--text2)', size: 'var(--fs-xs)' },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', bold: true, size: 'var(--fs-sm)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
