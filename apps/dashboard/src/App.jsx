@@ -203,7 +203,7 @@ function NewVersionBanner(){
   )
 }
 
-// ─── Top bar: the tab you are on, the release, reload ─────────────────────
+// ─── Top bar: the tab you are on, the release, reload, sign out ───────────
 // Routines (v1.47.0): in the top bar on every tab, beside the release; edited here, followed by every view
 function RoutinesButton(){
   const [routines, setRoutines] = useRoutines()
@@ -217,6 +217,23 @@ function RoutinesButton(){
       <RoutinesEditor routines={routines} onSaved={d => setRoutines(d.routines || [])} onClose={() => setOpen(false)} />
     </Modal>, document.body)}
   </>)
+}
+
+// Sign out (v1.52.0): ends the Authelia session on the Pi, then the login page comes back. Authelia owns the
+// session, so this only sends the browser to its logout page; it returns to the dashboard (rd), which redirects
+// to the login. Two taps within 3 s, so a stray tap on the tablet does not cost a new 2FA login.
+const LOGOUT_URL = `https://auth.homepi.internal/logout?rd=${encodeURIComponent('https://homepi.internal/')}`
+function LogoutButton(){
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t) }, [armed])
+  return (
+    <button onClick={() => armed ? window.location.assign(LOGOUT_URL) : setArmed(true)} className="hp-focus-visible"
+      aria-label={armed ? 'Tap again to sign out' : 'Sign out'} title={armed ? 'Tap again to sign out' : 'Sign out of HomePi (Authelia)'}
+      style={{ flexShrink:0, padding:'var(--sp-1) var(--sp-3)', borderRadius:'var(--r-sm)', fontSize:'var(--fs-xs)', fontWeight:600,
+        border:`0.5px solid ${armed ? 'var(--danger)' : 'var(--border)'}`, background:'var(--bg2)',
+        color: armed ? 'var(--danger)' : 'var(--text2)', cursor:'pointer', whiteSpace:'nowrap' }}>
+      <span aria-hidden="true">⏻</span><span className="hp-act-label"> Sign out</span>{armed && '?'}</button>
+  )
 }
 
 // The tab's name; on the floor plan in landscape, "Floor Plan" and "Sensors" are also switches (v1.47.0): a tap on
@@ -259,6 +276,7 @@ function Topbar({ current, also }){
       <RoutinesButton/>
       <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title={`Dashboard release · loaded bundle ${versionLabel()}`}>{APP_VERSION}</span>
       <RefreshButton/>
+      <LogoutButton/>
     </div>
   )
 }
