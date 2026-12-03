@@ -12,6 +12,9 @@ import { salaryByMonth, savingsOverDays, yearForecast, avgElec, categoryDays, mo
 // and the water are paid every day, so a ¥0 floor would leave every day in the upper half of the scale. Without a priced day (no contract, or before its
 // start) the scale is the day's kWh. Partial days (data coverage < 80%) are outlined; days without data stay
 // empty. Data: hooks/useDailyEnergy.js.
+// v1.73.0: the colours of the month chart: savings in its green (the salary's), each category in its own; the
+// account's balance at the top of the page, large, with today's saving beside it (what the account gains a day),
+// no change beside the year's figures any more; no "saved a month" nor partial key under the scale.
 // v1.72.0: a filter (Savings, Electricity, Gas, Phone): the cells and the month band show that category's spending
 // day by day and month by month, in its own colour, to see how what varies varies; the month band is a band (one
 // height, the colour alone carries the value), the scale with its min and max right under it, then the year's
@@ -53,7 +56,7 @@ const DARK = [30, 34, 44]
 const rampColor = (hex, t) => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), f = 0.12 + 0.88 * Math.max(0, Math.min(1, t))
   return `rgb(${c.map((x, j) => Math.round(DARK[j] + (x - DARK[j]) * f)).join(',')})` }
 const CATS = [
-  { id: 'saved', label: 'Savings' },
+  { id: 'saved', label: 'Savings', color: '#3DDC84' },   // v1.73.0: the month chart's salary and savings green
   { id: 'electricity', label: '⚡ Electricity', color: '#FFD54F' },
   { id: 'gas', label: '🔥 Gas', color: '#F472B6' },
   { id: 'phone', label: '📱 Phone', color: '#94A3B8' },
@@ -118,8 +121,9 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
     // electricity measured: the complete days' and the partial ones' (marked partial by their coverage)
     return categoryDays(cat.id, sav.from, Date.now(), { elecOf: k => costs.get(k)?.elec ?? null, coverageOf: k => byKey.get(k)?.coverage ?? null, contract, estElec: sav.estElec })
   }, [sav, cat.id, costs, byKey, contract])
-  const colorOf = (t, neg) => neg ? 'var(--danger)' : cat.id === 'saved' ? seqColor(t) : rampColor(cat.color, t)
-  const bandColor = (t, neg) => neg ? 'var(--danger)' : cat.id === 'saved' ? blueColor(t) : rampColor(cat.color, t)
+  // v1.73.0: one ramp per category, in the month chart's colours (savings green, not the blue of v1.70.0)
+  const colorOf = (t, neg) => neg ? 'var(--danger)' : rampColor(cat.color, t)
+  const bandColor = colorOf
   // the cells' scale: the lowest and the highest day shown, partial ones included (scaled on the complete days
   // only, every estimated day above them had the same top colour)
   const [sLo, sHi] = useMemo(() => { if (!series) return [null, null]; let lo = null, hi = null
@@ -165,7 +169,6 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
   const wholeMonths = monthSpans.filter(m => m.complete)
   // the blue scale: from the lowest to the highest whole month (all the months when none is whole yet)
   const scaleMonths = wholeMonths.length ? wholeMonths : monthSpans.filter(m => m.saved > 0)
-  const unit = cat.id === 'saved' ? 'saved a month' : `${cat.label.split(' ').slice(1).join(' ').toLowerCase()} a month`
   const bLo = scaleMonths.length ? Math.min(...scaleMonths.map(m => m.saved)) : null, bHi = scaleMonths.length ? Math.max(...scaleMonths.map(m => m.saved)) : null
   const tBlue = v => bHi > bLo ? (v - bLo) / (bHi - bLo) : 1
   const monthLabels = []
@@ -173,20 +176,27 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
   const fmt = v => v == null ? '—' : `${v.toFixed(1)} kWh`
 
   const acc = income?.account
+  const todayKey = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
   return (
-    <div>
-      {/* v1.72.0: the filter on the left, the account's balance at the top, centred */}
-      {(sav || acc?.balance != null) && <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 'var(--sp-3)', marginBottom: 'var(--sp-2)' }}>
-        <div role="tablist" aria-label="Category" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {sav && cats.length > 1 && cats.map(c => <button key={c.id} role="tab" aria-selected={c.id === cat.id} onClick={() => setCatId(c.id)} className="hp-focus-visible"
-            style={{ padding: '3px 10px', borderRadius: 999, border: '0.5px solid var(--border)', fontSize: 'var(--fs-xs)', cursor: 'pointer',
-              background: c.id === cat.id ? 'var(--bg3)' : 'transparent', color: c.id === cat.id ? 'var(--text)' : 'var(--text3)', fontWeight: c.id === cat.id ? 700 : 400 }}>{c.label}</button>)}
-        </div>
-        {acc?.balance != null ? <div style={{ textAlign: 'center' }} title={acc.asOf ? `Balance as of ${acc.asOf}, entered in the contract` : 'Balance entered in the contract'}>
-          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>Account{acc.asOf ? ` · ${new Date(acc.asOf + 'T00:00').toLocaleDateString('en', { month: 'short', day: 'numeric' })}` : ''}</div>
-          <div style={{ fontFamily: 'var(--mono)', fontSize: 'var(--fs-lg)', fontWeight: 700 }}>{yen(acc.balance)}</div>
-        </div> : <div />}
-        <div />
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+      {/* v1.73.0: the account's balance at the top of the page, large; beside it, small, today's saving (what the
+          account gains a day, energy/savings.js: today's salary share less its spending), signed and coloured */}
+      {acc?.balance != null && (() => { const td = sav?.days.get(todayKey)
+        return (
+          <div style={{ textAlign: 'center', marginBottom: 'var(--sp-3)' }} title={acc.asOf ? `Balance as of ${acc.asOf}, entered in the contract` : 'Balance entered in the contract'}>
+            <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)' }}>Account{acc.asOf ? ` · ${new Date(acc.asOf + 'T00:00').toLocaleDateString('en', { month: 'short', day: 'numeric' })}` : ''}</div>
+            <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--sp-3)' }}>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 'clamp(2rem, 5vw, 3.2rem)', fontWeight: 800, letterSpacing: '-0.02em' }}>{yen(acc.balance)}</span>
+              {td?.saved != null && <span style={{ fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: deltaColor(td.saved, true) }}
+                title="Today's saving: today's share of the salary less today's spending">{fmtDelta(td.saved)}/day</span>}
+            </div>
+          </div>) })()}
+      {/* the rest centred in the page below the account */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      {sav && cats.length > 1 && <div role="tablist" aria-label="Category" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
+        {cats.map(c => <button key={c.id} role="tab" aria-selected={c.id === cat.id} onClick={() => setCatId(c.id)} className="hp-focus-visible"
+          style={{ padding: '3px 10px', borderRadius: 999, border: '0.5px solid var(--border)', fontSize: 'var(--fs-xs)', cursor: 'pointer',
+            background: c.id === cat.id ? 'var(--bg3)' : 'transparent', color: c.id === cat.id ? 'var(--text)' : 'var(--text3)', fontWeight: c.id === cat.id ? 700 : 400 }}>{c.label}</button>)}
       </div>}
       <div style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: '40vh' }} role="img"
@@ -251,9 +261,6 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
         <span style={{ width: 160, height: 12, borderRadius: 3, border: '0.5px solid var(--border)', display: 'inline-block',
           background: `linear-gradient(90deg, ${[0, 0.33, 0.66, 1].map(t => bandColor(t)).join(', ')})` }} />
         <span title="The highest whole month">{yen(bHi)}</span>
-        <span style={{ fontFamily: 'var(--sans, inherit)', fontSize: 'var(--fs-xs)', fontWeight: 400, color: 'var(--text3)' }}>{unit}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'var(--sans, inherit)', fontSize: 'var(--fs-xs)', fontWeight: 400, color: 'var(--text3)' }}>
-          <span style={{ width: 10, height: 10, borderRadius: 2, border: '1px dashed var(--text2)', display: 'inline-block' }} />partial</span>
       </div>}
       {/* the calendar year predicted (v1.67.0, energy/savings.js yearForecast): income, spending, savings, each named
           (the "salary − spending = savings" line of v1.66.0 was unclear) */}
@@ -262,8 +269,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           <div style={{ textAlign: 'center', minWidth: 120 }} title={title}>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>{label}</div>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 'var(--fs-lg)', fontWeight: 700, color: color || 'var(--text)' }}>{yen(v)}
-              {v0 != null && <span style={{ fontSize: 'var(--fs-sm)', marginLeft: 6, color: deltaColor(v - v0, goodUp) }}
-                title={`Since yesterday's figure (${yen(v0)})`}>{fmtDelta(v - v0)}</span>}</div>
+</div>
           </div>)
         // v1.70.0: what is missing in the tooltip only; the dashed outline says partial
         const missing = [
@@ -292,6 +298,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           background: `linear-gradient(90deg, ${[0.02, 0.33, 0.66, 1].map(seqColor).join(', ')})` }} />
         <span title={`Highest complete day so far: ${top.key}`}>{fmtV(top.v)}</span>
       </div>}
+      </div>
     </div>
   )
 }

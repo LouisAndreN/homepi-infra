@@ -827,7 +827,7 @@ function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, opt
           style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', marginLeft: 'var(--sp-3)' }}>+ An earlier year</button>}
       </div>}
       {!compact && showBills && <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 4 }}>
-        {gas ? 'Not measured here: enter each bill. Until it comes, a month counts the average of the last 3 bills (else the base fee).'
+        {gas ? 'Not measured here: enter each bill. Until it comes, a month counts the latest bill before it (else the base fee).'
           : optional && pay.method !== 'paper' ? 'Optional: a month entered replaces the computed electricity (the months before the measurements, for example). Left empty: computed from the measured kWh.'
           : 'Each bill entered replaces the computed amount for its month; until then, the contract amount counts.'}</div>}
     </div>
@@ -1621,7 +1621,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     </div>
   )
   const yearView = (
-    <Section last title={stacked ? (income?.salary?.enabled ? 'Year · daily savings' : activeContract?.utilities?.electricity?.enabled ? 'Year · daily bill' : 'Year · daily energy') : null}>
+    <Section last fill={!stacked} title={stacked ? (income?.salary?.enabled ? 'Year · daily savings' : activeContract?.utilities?.electricity?.enabled ? 'Year · daily bill' : 'Year · daily energy') : null}>
       <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} contract={activeContract} />
     </Section>
   )
@@ -1757,7 +1757,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             {monthView}
           </div>
           <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'year'}>
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>{yearView}</div>
+            {/* v1.73.0: the year view fills the page (its account on top, the calendar centred below it) */}
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{yearView}</div>
           </div>
             </div>
           </div>

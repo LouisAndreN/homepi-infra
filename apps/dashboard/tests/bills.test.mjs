@@ -5,7 +5,7 @@ const near = (a, b) => Math.abs(a - b) < 1e-6, ms = (y, m, d) => new Date(y, m -
 // gas: the month's bill, else the average of the last 3 bills, else the base fee
 const G = { utilities: { gas: { enabled: true, startDate: '2026-04-01', baseFeePerMonth: 1000, payment: { method: 'paper', bills: { '2026-08': 2000, '2026-09': 3000, '2026-10': 4000, '2026-11': 5000 } } } } }
 ok(gasOfMonth(ms(2026, 11, 15), G).amount === 5000 && !gasOfMonth(ms(2026, 11, 15), G).estimated, 'gas: the entered bill')
-ok(gasOfMonth(ms(2026, 12, 1), G).amount === 4000 && gasOfMonth(ms(2026, 12, 1), G).estimated, 'gas to come: the average of the last 3 bills, estimated')
+ok(gasOfMonth(ms(2026, 12, 1), G).amount === 5000 && gasOfMonth(ms(2026, 12, 1), G).estimated, 'gas to come: v1.73.0 the latest bill before it (November), estimated')
 ok(gasOfMonth(ms(2026, 5, 1), G).amount === 1000, 'gas without earlier bills: the base fee')
 ok(gasOfMonth(ms(2026, 3, 1), G).amount === null && gasOfDay(ms(2026, 3, 5), G) === 0, 'before the start: nothing')
 ok(near(gasOfDay(ms(2026, 11, 5), G), 5000 / 30), 'a day: the month\'s bill / days')
@@ -40,7 +40,7 @@ const G2 = withBill(G, { cat: 'gas', key: '2026-07' }, 2500)
 ok(G2.utilities.gas.payment.bills['2026-07'] === 2500 && G.utilities.gas.payment.bills['2026-07'] === undefined && paperBill(G2.utilities.gas, '2026-07') === 2500, 'withBill: a new contract')
 // v1.71.0: the phone, a variable bill like the gas; bill rows back to the start date
 const P = { utilities: { phone: { enabled: true, startDate: '2024-03-15', baseFeePerMonth: 3000, payment: { method: 'auto', bills: { '2026-10': 4200 } } } } }
-ok(phoneOfMonth(ms(2026, 10, 1), P).amount === 4200 && phoneOfMonth(ms(2026, 11, 1), P).amount === 4200 && phoneOfMonth(ms(2026, 11, 1), P).estimated, 'phone: its bill, then the last bills\' average')
+ok(phoneOfMonth(ms(2026, 10, 1), P).amount === 4200 && phoneOfMonth(ms(2026, 11, 1), P).amount === 4200 && phoneOfMonth(ms(2026, 11, 1), P).estimated, 'phone: its bill, then the latest bill before')
 ok(variableEstimated(ms(2026, 11, 1), P) && !variableEstimated(ms(2026, 10, 1), P), 'variableEstimated: November\'s phone missing, October\'s entered')
 ok(dueBills(P, ms(2026, 12, 3)).some(b => b.cat === 'phone' && b.key === '2026-11'), 'the phone bills are asked for')
 const rowsP = billRows(P, 'phone', P.utilities.phone, ms(2026, 12, 3), 12, { name: 'Phone', toStart: true })

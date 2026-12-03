@@ -7,7 +7,7 @@
 // paper: a paper bill paid at a konbini: its amount is entered month by month and, once entered, it replaces
 // what the dashboard computed for that month (the bill is the truth). Water's bills are keyed by the first month
 // of their billing period. Gas (v1.69.0) is not measured here: its amount is entered every month whatever the
-// method; before the bill comes, a month is estimated (the average of the last 3 bills, else the base fee).
+// method; before the bill comes, a month is estimated (v1.73.0: the latest bill before it, else the base fee).
 const pad2 = n => String(n).padStart(2, '0')
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const monthKeyOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}` }
@@ -34,9 +34,9 @@ export function variableOfMonth(cat, monthMs, contract) {
   if (!g?.enabled || !started(g, last)) return { amount: null, estimated: false }
   const key = monthKeyOf(first), b = billOf(g, key)
   if (b != null) return { amount: b, estimated: false }
-  // estimate: the average of the last 3 bills entered before this month, else the base fee
-  const prev = Object.entries(g.payment?.bills || {}).filter(([k, v]) => k < key && Number.isFinite(v)).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 3)
-  const amount = prev.length ? prev.reduce((a, [, v]) => a + v, 0) / prev.length : g.baseFeePerMonth > 0 ? g.baseFeePerMonth : null
+  // estimate (v1.73.0): the latest bill entered before this month (last month's when entered), else the base fee
+  const prev = Object.entries(g.payment?.bills || {}).filter(([k, v]) => k < key && Number.isFinite(v)).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]
+  const amount = prev ? prev[1] : g.baseFeePerMonth > 0 ? g.baseFeePerMonth : null
   return { amount, estimated: amount != null }
 }
 // A day: its month's amount / days of the month (0 when off or before its start)
