@@ -265,6 +265,8 @@ export const HomeIcon = () => (
 export const SubIcon = () => (
   <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: '-0.15em' }} fill="none" stroke={SUBS_C} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M20 12a8 8 0 0 1-14 5.3" /><path d="M4 12a8 8 0 0 1 14-5.3" /><path d="M18 3v4h-4" /><path d="M6 21v-4h4" /></svg>)
+// the salary on the month chart (v1.65.0)
+export const SALARY_C = '#3DDC84'
 // the month's bars (v1.63.0): their parts stronger than the day chart's areas
 export const BAR_OPACITY = 0.6
 // the internet's icon in its purple (v1.61.0): the 🌐 emoji is blue on every system and cannot be recoloured
@@ -678,7 +680,9 @@ function IncomeEditor({ inc, setInc, S, lab }) {
   const setSal = patch => setInc(i => ({ ...i, salary:{ ...sal, ...(i.salary || {}), ...patch } }))
   const setBon = patch => setInc(i => ({ ...i, bonuses:{ ...bon, ...(i.bonuses || {}), ...patch } }))
   const setAcc = patch => setInc(i => ({ ...i, account:{ ...acc, ...(i.account || {}), ...patch } }))
-  const pays = payments(inc, Date.now(), 12, { upcoming:true }).filter(p => !(p.kind === 'salary' && p.fixed))   // a fixed salary has no rows
+  // v1.65.0: the salary's rows under the salary, the bonuses' under the bonuses (they were after both, easy to miss)
+  const pays = payments(inc, Date.now(), 12, { upcoming:true })
+  const salPays = pays.filter(p => p.kind === 'salary' && !p.fixed), bonPays = pays.filter(p => p.kind === 'bonus')
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
   const num = v => { const x = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(x) ? x : null }
   const today = new Date().toISOString().slice(0, 10)
@@ -722,6 +726,10 @@ function IncomeEditor({ inc, setInc, S, lab }) {
             <input inputMode="numeric" style={{ ...S, borderColor: !(sal.fixedAmount > 0) ? 'var(--warn)' : undefined }} value={sal.fixedAmount ?? ''} placeholder="missing"
               onChange={e => setSal({ fixedAmount:num(e.target.value) })}/></div>}
         </div>
+        {!sal.fixed && <div style={{ marginTop:'var(--sp-2)' }}>
+          {lab('Received each month (the last 12 and the next)')}
+          {salPays.length ? salPays.map(amountRow) : <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)' }}>No pay day yet: check "From" and "Paid on".</div>}
+        </div>}
       </div>}
       <div style={{ ...sec, cursor:'default' }}>🎁 Bonuses
         <select style={{ ...S, width:'auto', marginLeft:'auto' }} value={bon.enabled ? bon.items.length : 0} onChange={e => setCount(parseInt(e.target.value, 10))} aria-label="Bonuses per year">
@@ -741,9 +749,9 @@ function IncomeEditor({ inc, setInc, S, lab }) {
           </div>
         ))}
       </div>}
-      {pays.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
-        {lab(sal.fixed ? 'Bonuses received (and the next ones)' : 'Received (the last 12 months, and the next pay days)')}
-        {pays.map(amountRow)}
+      {bonPays.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
+        {lab('Bonuses received (and the next ones)')}
+        {bonPays.map(amountRow)}
       </div>}
       <div style={{ ...sec, color:'var(--text)', cursor:'default' }}>🏦 Account</div>
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)' }}>
@@ -920,7 +928,8 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
         {/* Income (v1.60.0): salary and bonuses, kept on the Pi only */}
         <IncomeEditor inc={inc} setInc={setInc} S={S} lab={lab} />
 
-        <div style={{display:'flex',gap:'var(--sp-2)'}}>
+        {/* v1.65.0: always visible at the bottom of the card while it scrolls */}
+        <div style={{display:'flex',gap:'var(--sp-2)',position:'sticky',bottom:'calc(-1 * var(--sp-5))',margin:'0 calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5))',padding:'var(--sp-3) var(--sp-5) var(--sp-5)',background:'inherit',borderTop:'0.5px solid var(--border)',zIndex:1}}>
           <button className="hp-focus-visible" style={{flex:1,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-sm)'}} onClick={onCancel}>Cancel</button>
           <button className="hp-focus-visible" style={{flex:2,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',cursor:'pointer',fontSize:'var(--fs-sm)',fontWeight:700}} onClick={()=>onSave(form,inc)}>Save</button>
         </div>
@@ -1041,7 +1050,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
   const monthTotal = isCurrent ? (acc.at(-1)?.cumProj ?? proj) : soFar
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
   // the month's bill up to day d: electricity, water, internet (monthCost) and (v1.64.0) rent and subscriptions
-  const withExtras = (c, d) => { if (!c) return c; const x = monthExtras(first.getTime(), d, contract); return { ...c, rent: x.rent, subs: x.subsTotal, subList: x.subs, total: c.total + x.total } }
+  const withExtras = (c, d, startMs = first.getTime()) => { if (!c) return c; const x = monthExtras(startMs, d, contract); return { ...c, rent: x.rent, subs: x.subsTotal, subList: x.subs, total: c.total + x.total } }
   const costEnd = withExtras(monthCost(monthTotal, nDays, contract, first.getTime()), nDays)   // with the month's water (v1.53.0)
   const costLimit = limit > 0 ? withExtras(monthCost(limit, nDays, contract, first.getTime()), nDays) : null
   // in yen when electricity is priced this month (v1.56.0): each bar is the bill up to that day, its water and its
@@ -1055,15 +1064,26 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
   const P = { ...MPAD, bottom: Math.round(12 + 18 * k), left: MPAD.right }, pw = CW - P.left - P.right, slot = pw / nDays
   const vMax = Math.max(...acc.flatMap(r => [V(r.d, r.cum) || 0, V(r.d, r.cumLim) || 0, V(r.d, r.cumProj) || 0]), 1)
   // v1.57.0: in yen the top is the highest bar rounded up to ¥100, drawn as a line with its value
-  const yMax = yen ? Math.ceil(Math.max(vMax, costEnd?.total || 0) / 100) * 100 : niceScale(vMax).max
-  // the last month's salary spread over this one (v1.63.0): what is left at the month's end after these bills.
-  // Not drawn: a salary is some fifteen times the bills, on the same axis the bars would be flattened
-  const salary = useMemo(() => {
-    const prev = new Date(y, m - 1, 1), key = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
-    const p = payments(income, new Date(y, m + 1, 0).getTime(), 24).find(q => q.kind === 'salary' && q.key === key)
+  // the salary received the month before (v1.63.0), for month (y, mm): the pay of month mm-1
+  const salaryFor = (yy, mm) => {
+    const prev = new Date(yy, mm - 1, 1), key = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
+    const p = payments(income, new Date(yy, mm + 1, 0).getTime(), 36).find(q => q.kind === 'salary' && q.key === key)
     return p?.amount ?? null
-  }, [income, y, m])
+  }
+  const salary = useMemo(() => salaryFor(y, m), [income, y, m]) // eslint-disable-line react-hooks/exhaustive-deps
   const left = yen && isNum(salary) && costEnd ? salary - costEnd.total : null
+  // the month before (v1.65.0): its bill (from its measured days) and what was left of its salary, to compare
+  const prevMonth = useMemo(() => {
+    if (!yen) return null
+    const pf = new Date(y, m - 1, 1), pn = new Date(y, m, 0).getDate(), pk = `${pf.getFullYear()}-${pad2(pf.getMonth() + 1)}-`
+    const kwh = days.filter(d => d.key.startsWith(pk)).reduce((a, d) => a + (d.kwh || 0), 0)
+    if (!(kwh > 0)) return null
+    const c = withExtras(monthCost(kwh, pn, contract, pf.getTime()), pn, pf.getTime())
+    const sal = salaryFor(pf.getFullYear(), pf.getMonth())
+    return c ? { total: c.total, left: isNum(sal) ? sal - c.total : null } : null
+  }, [yen, y, m, days, contract, income]) // eslint-disable-line react-hooks/exhaustive-deps
+  // v1.65.0: the salary drawn too (its cumulative line and its total), even if the bars are then flattened
+  const yMax = yen ? Math.ceil(Math.max(vMax, costEnd?.total || 0, salary || 0) / 100) * 100 : niceScale(vMax).max
   const cx = i => P.left + (i + 0.5) * slot
   const { value: hi, bind, active } = useChartCursor()
   const gestures = bind(
@@ -1105,15 +1125,23 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                 <line x1="0" y1="0" x2="0" y2="3" stroke={ELEC_C} strokeWidth="1.1" opacity={HATCH_OPACITY_MONTH} /></pattern></defs>
               {/* yen (v1.63.0): the line is the month's (predicted) total; its figures are written above and under it */}
               {yen && costEnd && <line x1={P.left} y1={Y(costEnd.total)} x2={CW - P.right} y2={Y(costEnd.total)} stroke="var(--text2)" strokeWidth=".8" />}
+              {/* v1.65.0: the last month's salary, its line at its amount and spread day by day over the month */}
+              {yen && isNum(salary) && <>
+                <line x1={P.left} y1={Y(salary)} x2={CW - P.right} y2={Y(salary)} stroke={SALARY_C} strokeWidth=".8" />
+              </>}
               {!yen && <text x={P.left + 2} y={Y(yMax) + 7 * k} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{`${yMax} kWh`}</text>}
               {acc.map((r, i) => {
                 const fw = slot * 0.84, bw = slot * 0.56
                 return (
                   <g key={r.key}>
                     {hi === i && <rect x={P.left + i * slot} y={top - 4} width={slot} height={B - top + 4} fill="var(--bg2)" />}
+                    {/* the salary spread day by day (v1.65.0): a wide faint bar behind the day's bill, like the limit's */}
+                    {yen && isNum(salary) && (() => { const ys = Y(salary * r.d / nDays)
+                      return <rect x={cx(i) - fw / 2} y={ys} width={fw} height={Math.max(0, B - ys)} rx={Math.min(3, fw / 4)} fill={SALARY_C} opacity={r.future ? 0.16 : 0.09} /> })()}
                     {/* yen (v1.56.0): the water at the bottom, the electricity above it, in the day chart's colours */}
                     {/* v1.60.0: internet, then water (solid), then electricity (hatched); a partial day or today fainter */}
-                    {isNum(r.cum) && r.cum > 0 && (yen ? (() => { const b = billTo(r.d, r.cum), f = r.partial ? 0.45 : r.today ? 0.75 : 1
+                    {/* v1.65.0: the days gone by fainter, the rest of the month (projection) stands out */}
+                    {isNum(r.cum) && r.cum > 0 && (yen ? (() => { const b = billTo(r.d, r.cum), f = r.partial ? 0.25 : r.today ? 0.7 : 0.45
                       // v1.64.0, bottom up: rent, subscriptions, internet, water, electricity
                       const yR = Y(b.rent), yS = Y(b.rent + b.subs), yN = Y(b.rent + b.subs + b.internet), yW = Y(b.rent + b.subs + b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
@@ -1157,29 +1185,30 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                 "¥10,867・¥13,011", then what it costs beyond the limit in yen and percent, coloured like the day's */}
             {!yen && hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left"
               lines={billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: isNum(gap) ? limit : null, digits: 1 })} />}
-            {/* yen (v1.63.0): above the total's line, at the left, the total and its gap to the reference; under it,
-                one line per part, then the salary and what is left */}
+            {/* yen (v1.63.0; v1.65.0): the bill's line with its total and change from last month above, its parts under;
+                the salary's line with what is saved and its change from last month */}
             {yen && costEnd && monthTotal > 0 && (() => {
-              // v1.64.0: the gap measured on the electricity, the only part that differs from the reference (the fixed
-              // ones are the same in both, and with the rent they shrank the percentage to almost nothing)
-              const dy = costLimit && isNum(gap) ? costEnd.total - costLimit.total : null
-              const d = isNum(dy) && costLimit.elec > 0 ? dy / costLimit.elec : null
+              // v1.65.0: the bill's line, its total and the change from the month before (more is worse); the salary's
+              // line above, what is left and its change from the month before (more is better)
+              const pct = (a, b) => isNum(a) && isNum(b) && b !== 0 ? (a - b) / Math.abs(b) : null
+              const dT = pct(costEnd.total, prevMonth?.total), dL = pct(left, prevMonth?.left)
               const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
+              const pctPart = (x, worseUp) => isNum(x) ? [{ text: ` (${x > 0 ? '+' : ''}${Math.round(x * 100)}%)`, fill: gapColor(worseUp ? x : -x), bold: true, size: 'var(--fs-sm)' }, { text: ' vs last month', ...grey }] : []
               return <>
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
-                  { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' },
-                  ...(isCurrent ? [{ text: ' predicted', ...grey }] : []),
-                  ...(isNum(d) ? [{ text: ` ${dy >= 0 ? '+' : '−'}${fmtYen(Math.abs(dy))} (${d > 0 ? '+' : ''}${Math.round(d * 100)}% ⚡)`, fill: gapColor(d), bold: true, size: 'var(--fs-sm)' }, { text: ` vs ${fmtYen(costLimit.total)}`, ...grey }] : []),
+                  { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' }, ...pctPart(dT, true),
                 ] }]} />
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="below-right" lines={[
                   { parts: [{ text: `⚡${fmtYen(costEnd.elec)}`, ...big }, { text: `  ${monthTotal.toFixed(1)}kWh`, ...grey }, ...(isNum(gap) ? [{ text: ` vs ${limit.toFixed(1)}kWh`, ...grey }] : [])] },
                   ...(costEnd.water > 0 ? [{ parts: [{ text: `💧${fmtYen(costEnd.water)}`, ...big }] }] : []),
                   ...(costEnd.internet > 0 ? [{ parts: [{ text: <><NetIcon />{fmtYen(costEnd.internet)}</>, ...big }] }] : []),
-                  ...(costEnd.rent > 0 ? [{ parts: [{ text: <><HomeIcon />{fmtYen(costEnd.rent)}</>, ...big }, { text: '  rent', ...grey }] }] : []),
+                  ...(costEnd.rent > 0 ? [{ parts: [{ text: <><HomeIcon />{fmtYen(costEnd.rent)}</>, ...big }] }] : []),
                   ...costEnd.subList.filter(x => x.amount > 0).map(x => ({ parts: [{ text: <><SubIcon />{fmtYen(x.amount)}</>, ...big }, { text: `  ${x.name || 'subscription'}`, ...grey }] })),
-                  ...(isNum(salary) ? [{ parts: [{ text: `💴${fmtYen(salary)}`, ...big }, { text: '  last month\'s salary', ...grey }] },
-                    { parts: [{ text: `= ${fmtYen(left)}`, bold: true, size: 'var(--fs-sm)', fill: left >= 0 ? 'var(--ok)' : 'var(--danger)' }, { text: '  left after these bills', ...grey }] }] : []),
                 ]} />
+                {isNum(salary) && <PointLabel x={P.left} y={Y(salary)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
+                  { text: `💴${fmtYen(salary)}`, bold: true, size: 'var(--fs-base)' }, { text: '  saved ', ...grey },
+                  { text: fmtYen(left), bold: true, size: 'var(--fs-base)', fill: left >= 0 ? 'var(--ok)' : 'var(--danger)' }, ...pctPart(dL, false),
+                ] }]} />}
               </>
             })()}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
@@ -1202,6 +1231,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             { label: 'Water (fixed)', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
             ...(contract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 10, height: 10, background: INTERNET_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
             ...(contract?.utilities?.rent?.enabled ? [{ label: 'Rent (fixed)', swatch: <span style={{ width: 10, height: 10, background: RENT_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(yen && isNum(salary) ? [{ label: "Last month's salary, day by day", swatch: <span style={{ width: 10, height: 10, background: SALARY_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
             ...(contract?.subscriptions?.length ? [{ label: 'Subscriptions (fixed)', swatch: <span style={{ width: 10, height: 10, background: SUBS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
           ] : [{ label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
           { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
