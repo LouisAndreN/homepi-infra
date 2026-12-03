@@ -1193,7 +1193,9 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
               const pct = (a, b) => isNum(a) && isNum(b) && b !== 0 ? (a - b) / Math.abs(b) : null
               const dT = pct(costEnd.total, prevMonth?.total), dL = pct(left, prevMonth?.left)
               const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
-              const pctPart = (x, worseUp) => isNum(x) ? [{ text: ` (${x > 0 ? '+' : ''}${Math.round(x * 100)}%)`, fill: gapColor(worseUp ? x : -x), bold: true, size: 'var(--fs-sm)' }, { text: ' vs last month', ...grey }] : []
+              // v1.66.0: the change from last month in the gap colours (spending up worse, savings up better), 0 % in white
+              const pctPart = (x, worseUp) => { if (!isNum(x)) return []; const r = Math.round(x * 100)
+                return [{ text: ` (${r > 0 ? '+' : ''}${r}%)`, fill: r === 0 ? 'var(--text)' : gapColor(worseUp ? x : -x), bold: true, size: 'var(--fs-sm)' }] }
               return <>
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
                   { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' }, ...pctPart(dT, true),
@@ -1206,7 +1208,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                   ...costEnd.subList.filter(x => x.amount > 0).map(x => ({ parts: [{ text: <><SubIcon />{fmtYen(x.amount)}</>, ...big }, { text: `  ${x.name || 'subscription'}`, ...grey }] })),
                 ]} />
                 {isNum(salary) && <PointLabel x={P.left} y={Y(salary)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
-                  { text: `💴${fmtYen(salary)}`, bold: true, size: 'var(--fs-base)' }, { text: '  saved ', ...grey },
+                  { text: `💴${fmtYen(salary)}`, bold: true, size: 'var(--fs-base)' }, { text: '  ', ...grey },
                   { text: fmtYen(left), bold: true, size: 'var(--fs-base)', fill: left >= 0 ? 'var(--ok)' : 'var(--danger)' }, ...pctPart(dL, false),
                 ] }]} />}
               </>
@@ -1468,7 +1470,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     </div>
   )
   const yearView = (
-    <Section last title={stacked ? (activeContract?.utilities?.electricity?.enabled ? 'Year · daily bill' : 'Year · daily energy') : null}>
+    <Section last title={stacked ? (income?.salary?.enabled ? 'Year · daily savings' : activeContract?.utilities?.electricity?.enabled ? 'Year · daily bill' : 'Year · daily energy') : null}>
       <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} contract={activeContract} />
     </Section>
   )
@@ -1559,7 +1561,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
       {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
-      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: activeContract?.utilities?.electricity?.enabled ? 'Cumulative cost this month' : 'Cumulative energy this month', year: activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: activeContract?.utilities?.electricity?.enabled ? 'Cumulative cost this month' : 'Cumulative energy this month', year: income?.salary?.enabled ? 'Daily savings this year' : activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 

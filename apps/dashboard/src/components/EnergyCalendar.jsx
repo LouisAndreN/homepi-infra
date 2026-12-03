@@ -3,6 +3,7 @@ import { calendarGrid } from '../energy/calendar.js'
 import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { useStore } from '../store/index.jsx'
 import { dailyCosts } from '../energy/tariff.js'
+import { salaryByMonth, savingsOverDays } from '../energy/savings.js'
 
 // GitHub-style calendar of the daily bill over a year: one cell per day, columns are weeks (Monday first).
 // Colour (v1.53.0) = the day's cost, electricity + water (energy/tariff.js dailyCosts), on a continuous scale
@@ -11,6 +12,9 @@ import { dailyCosts } from '../energy/tariff.js'
 // and the water are paid every day, so a ¥0 floor would leave every day in the upper half of the scale. Without a priced day (no contract, or before its
 // start) the scale is the day's kWh. Partial days (data coverage < 80%) are outlined; days without data stay
 // empty. Data: hooks/useDailyEnergy.js.
+// v1.66.0: with a salary entered, the colour is what each day saves (energy/savings.js: the salary received the
+// month before, spread over its days, less the day's spending), brighter = more saved, and under the grid the
+// year's salary, spending and savings over the days with a known salary.
 // The weather of each day is in the tooltip: an 11 px cell cannot carry icons (the month view does).
 // v1.14.0: the grid fits the width it is given (no sideways scrolling, so a swipe over it changes tab).
 
@@ -30,23 +34,39 @@ const yen = v => `¥${Math.round(v).toLocaleString()}`
 
 export function EnergyCalendar({ energy, weatherKinds, contract }) {
   const { days, byKey } = energy
+  const { income } = useStore()
   const costs = useMemo(() => dailyCosts(days, contract), [days, contract])
-  // the scale: the day's bill when any day is priced, else its kWh; top = the highest complete day so far
+  // the savings of every day of the grid (v1.66.0), when a salary is known
+  const grid0 = useMemo(() => calendarGrid(Date.now()), [days.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sav = useMemo(() => {
+    const salMap = salaryByMonth(income, Date.now())
+    if (!salMap.size || !days.length) return null
+    const firstCell = grid0.flat().find(Boolean)
+    const r = savingsOverDays(Math.max(firstCell.t, days[0].t), Date.now(), k => costs.get(k)?.total ?? null, contract, salMap)
+    if (!r.withSalary) return null
+    // the year's figures over the days with a known salary
+    let salary = 0, spent = 0, from = null
+    for (const [key, d] of r.days) if (d.salary != null) { salary += d.salary; spent += d.spent; from = from || key }
+    return { days: r.days, salary, spent, saved: salary - spent, from, n: r.withSalary }
+  }, [income, days, costs, contract, grid0])
+  // the scale: what the day saved when a salary is known (v1.66.0), else the day's bill when any day is priced, else
+  // its kWh; top = the highest complete day so far
   const priced = days.some(d => costs.get(d.key)?.total != null)
-  const valueOf = d => d ? (priced ? costs.get(d.key)?.total ?? null : d.kwh) : null
+  const mode = sav ? 'saved' : priced ? 'bill' : 'kwh'
+  const valueOf = d => !d ? null : mode === 'saved' ? sav.days.get(d.key)?.saved ?? null : mode === 'bill' ? costs.get(d.key)?.total ?? null : d.kwh
   const [low, top] = useMemo(() => {
     let lo = null, hi = null
     for (const d of days) {
-      const v = valueOf(d); if (!(d.coverage >= 0.8 && v > 0)) continue
+      const v = valueOf(d); if (!(d.coverage >= 0.8 && v != null && (mode === 'saved' || v > 0))) continue
       if (!hi || v > hi.v) hi = { v, key: d.key }
       if (!lo || v < lo.v) lo = { v, key: d.key }
     }
     return [lo, hi]
-  }, [days, costs, priced]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [days, costs, priced, sav]) // eslint-disable-line react-hooks/exhaustive-deps
   // position on the scale; a partial day below the cheapest complete one keeps the faintest step
-  const tOf = v => !top || !(v > 0) ? 0 : top.v > low.v ? Math.max(0.04, (v - low.v) / (top.v - low.v)) : 1
-  const fmtV = v => v == null ? '—' : priced ? yen(v) : `${v.toFixed(1)} kWh`
-  const grid = useMemo(() => calendarGrid(Date.now()), [days.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tOf = v => !top || v == null || (mode !== 'saved' && !(v > 0)) ? 0 : top.v > low.v ? Math.max(0.04, (v - low.v) / (top.v - low.v)) : 1
+  const fmtV = v => v == null ? '—' : mode === 'kwh' ? `${v.toFixed(1)} kWh` : yen(v)
+  const grid = grid0
   const [tip, setTip] = useState(null)
   // labels grow with the chart text size of Settings (v1.16.0)
   const k = useStore().state.settings.chartText ?? 1.3, LEFT = Math.round(10 + 14 * k), TOP = Math.round(4 + 9 * k)
@@ -81,6 +101,8 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
             fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 2 }}>
             <div style={{ fontWeight: 700 }}>{new Date(tip.c.t).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}</div>
             <div style={{ fontFamily: 'var(--mono)' }}>{tip.d ? fmt(tip.d.kwh) : 'no data'}{tip.d ? ` · coverage ${Math.round(tip.d.coverage * 100)}%` : ''}</div>
+            {sav?.days.get(tip.c.key)?.saved != null && (() => { const x = sav.days.get(tip.c.key)
+              return <div style={{ fontFamily: 'var(--mono)' }}>saved <b style={{ color: x.saved >= 0 ? 'var(--ok)' : 'var(--danger)' }}>{yen(x.saved)}</b> · 💴{yen(x.salary)} − {yen(x.spent)}</div> })()}
             {tip.d && priced && (() => { const k = costs.get(tip.c.key); return k?.total != null
               ? <div style={{ fontFamily: 'var(--mono)' }}><b>{yen(k.total)}</b>{k.water > 0 ? ` · ⚡${yen(k.elec)} + 💧${yen(k.water)}` : ''}</div>
               : <div style={{ color: 'var(--text3)' }}>not priced (before the contract start)</div> })()}
@@ -88,6 +110,14 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           </div>
         )}
       </div>
+      {/* the year (v1.66.0): salary, spending and savings over the days with a known salary */}
+      {sav && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: 'var(--sp-4)', flexWrap: 'wrap', marginTop: 'var(--sp-3)',
+        fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700 }}>
+        <span>💴{yen(sav.salary)}</span>
+        <span style={{ color: 'var(--text2)' }}>−{yen(sav.spent)}</span>
+        <span style={{ color: sav.saved >= 0 ? 'var(--ok)' : 'var(--danger)' }}>={yen(sav.saved)}</span>
+        {sav.n < 360 && <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 400, color: 'var(--text3)' }}>since {(([y, m, d]) => new Date(y, m - 1, d))(sav.from.split('-').map(Number)).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
+      </div>}
       {/* the colour scale alone (v1.55.0), centred under the grid: the lowest and the highest day so far, large;
           their dates in the tooltip */}
       {top && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
