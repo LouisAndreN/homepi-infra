@@ -5,6 +5,7 @@ each browser kept its own copy. Runtime state in /var/lib/homepi/dashboard/contr
 by homepi-api, created by the provisioning_api role; backed up nightly with /var/lib/homepi), like routines.
 
 v1.60.0: internet (a fixed amount per month) and the income (salary and bonuses, see Income below).
+v1.69.0: gas (a bill entered every month) and, for every category, how it is paid (Payment).
 
 Electricity: monthly kWh tiers, a standing charge per day and a per-kWh adjustment (fuel cost adjustment +
 renewable surcharge). Water: the bill (no water meter here), an amount every N months from one known billing
@@ -37,6 +38,38 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
 
+MONTH_KEY = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def _amounts(v, pattern):
+    if not isinstance(v, dict) or len(v) > 400:
+        raise ValueError("amounts: at most 400 entries")
+    out = {}
+    for k, a in v.items():
+        if not pattern.match(str(k)):
+            raise ValueError(f"bad amount key {k!r}")
+        if not isinstance(a, (int, float)) or isinstance(a, bool) or not (0 <= a <= 100_000_000):
+            raise ValueError(f"bad amount for {k}")
+        out[str(k)] = a
+    return out
+
+
+
+
+class Payment(_Model):
+    """v1.69.0: how a category is paid. auto: debited from an account (its name only, never a number); paper: a
+    paper bill paid at a konbini, its amount entered every month ("YYYY-MM"; water: the period's first month),
+    used instead of the computed amount. Gas: its bills are entered whatever the method."""
+    method: Literal["auto", "paper"] = "auto"
+    account: str = Field(default="", max_length=60)
+    bills: dict = Field(default_factory=dict)
+
+    @field_validator("bills", mode="before")
+    @classmethod
+    def _bills(cls, v):
+        return _amounts(v or {}, MONTH_KEY)
+
+
 class Tier(_Model):
     id: str = Field(min_length=1, max_length=40, pattern=ID)
     label: str = Field(default="", max_length=40)
@@ -56,6 +89,7 @@ class Electricity(_Model):
     enabled: bool = True
     provider: str = Field(default="", max_length=60)   # v1.61.0: the company
     plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
+    payment: Payment = Field(default_factory=Payment)   # v1.69.0
     startDate: str = ""
     standingChargePerDay: float = Field(default=0, ge=0, le=10000)
     adjustPerKwh: float = Field(default=0, ge=-100, le=100)
@@ -71,6 +105,7 @@ class Water(_Model):
     enabled: bool = False
     provider: str = Field(default="", max_length=60)   # v1.61.0: the company
     plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
+    payment: Payment = Field(default_factory=Payment)   # v1.69.0
     startDate: str = ""
     amount: float = Field(default=0, ge=0, le=1_000_000)
     everyMonths: int = Field(default=2, ge=1, le=12)
@@ -86,6 +121,7 @@ class Internet(_Model):
     enabled: bool = False
     provider: str = Field(default="", max_length=60)   # v1.61.0: the company
     plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
+    payment: Payment = Field(default_factory=Payment)   # v1.69.0
     startDate: str = ""
     amountPerMonth: float = Field(default=0, ge=0, le=1_000_000)
 
@@ -99,6 +135,7 @@ class Rent(_Model):
     # v1.64.0: a fixed amount per month (counted in the month, not in the day)
     enabled: bool = False
     provider: str = Field(default="", max_length=60)   # landlord or agency
+    payment: Payment = Field(default_factory=Payment)   # v1.69.0
     startDate: str = ""
     amountPerMonth: float = Field(default=0, ge=0, le=10_000_000)
 
@@ -113,6 +150,7 @@ class Subscription(_Model):
     id: str = Field(min_length=1, max_length=40, pattern=ID)
     name: str = Field(default="", max_length=60)
     amountPerMonth: float = Field(default=0, ge=0, le=10_000_000)
+    payment: Payment = Field(default_factory=Payment)   # v1.69.0
     startDate: str = ""
 
     @field_validator("startDate", mode="before")
@@ -122,7 +160,19 @@ class Subscription(_Model):
 
 
 class Gas(_Model):
+    # v1.69.0: not measured here; its bill entered every month (payment.bills), estimated until it comes from the
+    # last bills, else from the base fee
     enabled: bool = False
+    provider: str = Field(default="", max_length=60)
+    plan: str = Field(default="", max_length=60)
+    startDate: str = ""
+    baseFeePerMonth: float = Field(default=0, ge=0, le=1_000_000)
+    payment: Payment = Field(default_factory=lambda: Payment(method="paper"))
+
+    @field_validator("startDate", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
 
 
 class Utilities(_Model):
@@ -148,26 +198,12 @@ class Contract(_Model):
         return self
 
 
-# --- Income (v1.60.0): salary and bonuses, entered by hand as they are received -----------------------------
-# Personal and sensitive: kept on the Pi only (LUKS disk, age-encrypted backups); the dashboard does not cache it
-# in the browser. Amounts: salary by month "YYYY-MM", bonuses by year and bonus id "YYYY:id".
-MONTH_KEY = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 BONUS_KEY = re.compile(r"^\d{4}:[A-Za-z0-9_-]{1,40}$")
 
 
-def _amounts(v, pattern):
-    if not isinstance(v, dict) or len(v) > 400:
-        raise ValueError("amounts: at most 400 entries")
-    out = {}
-    for k, a in v.items():
-        if not pattern.match(str(k)):
-            raise ValueError(f"bad amount key {k!r}")
-        if not isinstance(a, (int, float)) or isinstance(a, bool) or not (0 <= a <= 100_000_000):
-            raise ValueError(f"bad amount for {k}")
-        out[str(k)] = a
-    return out
-
-
+# --- Income (v1.60.0): salary and bonuses, entered by hand as they are received -----------------------------
+# Personal and sensitive: kept on the Pi only (LUKS disk, age-encrypted backups); the dashboard does not cache it
+# in the browser. Amounts: salary by month "YYYY-MM", bonuses by year and bonus id "YYYY:id".
 class PayDay(_Model):
     mode: Literal["day", "last"] = "last"
     day: Optional[int] = Field(default=None, ge=1, le=31)

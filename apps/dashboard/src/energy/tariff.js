@@ -6,6 +6,11 @@
 // falling on the day of one known billing date. The amount is spread over the days of its billing period, so a
 // day costs amount / days of that period (the bill paid in a lump on its day would tell nothing about the day).
 // Start dates (v1.53.0): a utility costs nothing before its startDate; electricity before it is not priced (null).
+// v1.69.0: a category paid on paper (energy/bills.js) uses its entered bill for the month instead of the computed
+// amount: water (by billing period), internet, rent, each subscription, and the electricity (spread over the
+// month's days in proportion to their kWh). Gas: a monthly amount, counted in the month like the rent.
+import { paperBill, monthKeyOf, gasOfDay, gasOfMonth } from './bills.js'
+export { gasOfDay, gasOfMonth }
 const isNum = v => v != null && Number.isFinite(v)
 const DAY = 864e5
 
@@ -58,9 +63,11 @@ export function waterPeriodOf(dayMs, contract) {
 // Water of one day (¥): the bill spread over its period; 0 when water is off, unset or before its start
 export function waterOfDay(dayMs, contract) {
   const w = contract?.utilities?.water
-  if (!w?.enabled || !(w.amount > 0) || !started(w, dayMs)) return 0
+  if (!w?.enabled || !(w.amount > 0 || w.payment?.method === 'paper') || !started(w, dayMs)) return 0
   const p = waterPeriodOf(dayMs, contract)
-  return p ? w.amount / Math.round((p.end - p.start) / DAY) : 0
+  if (!p) return 0
+  const b = paperBill(w, monthKeyOf(p.start))
+  return (b ?? w.amount) / Math.round((p.end - p.start) / DAY)
 }
 
 // Water from the day of startMs for `days` days
@@ -74,32 +81,37 @@ export function waterOfDays(startMs, days, contract) {
 // month
 export function internetOfDay(dayMs, contract) {
   const n = contract?.utilities?.internet
-  if (!n?.enabled || !(n.amountPerMonth > 0) || !isNum(dayMs) || !started(n, dayMs)) return 0
-  const d = new Date(dayMs)
-  return n.amountPerMonth / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  if (!n?.enabled || !isNum(dayMs) || !started(n, dayMs)) return 0
+  const d = new Date(dayMs), a = paperBill(n, monthKeyOf(dayMs)) ?? n.amountPerMonth
+  return a > 0 ? a / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() : 0
 }
 // ── Rent and subscriptions (v1.64.0): fixed amounts per month, like the internet. Counted in the month (its bars,
 // its total, what is left of the salary), not in the day: some five times a day's electricity, they would flatten it.
 const perDayOfMonth = (amount, dayMs) => { const d = new Date(dayMs); return amount / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() }
 export function rentOfDay(dayMs, contract) {
   const r = contract?.utilities?.rent
-  if (!r?.enabled || !(r.amountPerMonth > 0) || !isNum(dayMs) || !started(r, dayMs)) return 0
-  return perDayOfMonth(r.amountPerMonth, dayMs)
+  if (!r?.enabled || !isNum(dayMs) || !started(r, dayMs)) return 0
+  const a = paperBill(r, monthKeyOf(dayMs)) ?? r.amountPerMonth
+  return a > 0 ? perDayOfMonth(a, dayMs) : 0
 }
 export function subscriptionsOfDay(dayMs, contract) {
-  return (contract?.subscriptions || []).filter(x => x.amountPerMonth > 0 && isNum(dayMs) && started(x, dayMs))
-    .map(x => ({ id: x.id, name: x.name, amount: perDayOfMonth(x.amountPerMonth, dayMs) }))
+  if (!isNum(dayMs)) return []
+  return (contract?.subscriptions || []).map(x => ({ x, a: paperBill(x, monthKeyOf(dayMs)) ?? x.amountPerMonth }))
+    .filter(({ x, a }) => a > 0 && started(x, dayMs))
+    .map(({ x, a }) => ({ id: x.id, name: x.name, amount: perDayOfMonth(a, dayMs) }))
 }
-// The month's rent and subscriptions from monthStartMs over `days` days: { rent, subs: [{ id, name, amount }], subsTotal, total }
+// The month's rent, subscriptions and (v1.69.0) gas from monthStartMs over `days` days:
+// { rent, gas, gasEstimated, subs: [{ id, name, amount }], subsTotal, total }
 export function monthExtras(monthStartMs, days, contract) {
-  let rent = 0; const subs = new Map()
+  let rent = 0, gas = 0; const subs = new Map()
   for (let i = 0; i < days; i++) {
     const d = new Date(monthStartMs); d.setDate(d.getDate() + i); const t = d.getTime()
-    rent += rentOfDay(t, contract)
+    rent += rentOfDay(t, contract); gas += gasOfDay(t, contract)
     for (const x of subscriptionsOfDay(t, contract)) { const o = subs.get(x.id) || { id: x.id, name: x.name, amount: 0 }; o.amount += x.amount; subs.set(x.id, o) }
   }
   const list = [...subs.values()], subsTotal = list.reduce((a, x) => a + x.amount, 0)
-  return { rent, subs: list, subsTotal, total: rent + subsTotal }
+  const gasEstimated = gas > 0 && gasOfMonth(monthStartMs, contract).estimated
+  return { rent, gas, gasEstimated, subs: list, subsTotal, total: rent + gas + subsTotal }
 }
 
 // The fixed parts of a day (¥): water + internet, each 0 when off
@@ -116,7 +128,9 @@ export function dayCost(kwh, monthBefore, contract, dayMs) {
 // A month (or the part of it so far): energy from 0 to kwh, the standing charge of `days` days and, with the
 // month's first day (monthStartMs), the water of those days; days before the electricity start have no
 // standing charge.
-export function monthCost(kwh, days, contract, monthStartMs) {
+// v1.69.0: with fullKwh (the month's whole kWh) and a paper bill entered for the month, the electricity (energy and
+// standing charge) is scaled to the bill: the part so far gets the bill's share of its kWh.
+export function monthCost(kwh, days, contract, monthStartMs, fullKwh = null) {
   const el = contract?.utilities?.electricity
   if (!el?.enabled || !isNum(kwh)) return null
   let elecDays = days
@@ -128,7 +142,19 @@ export function monthCost(kwh, days, contract, monthStartMs) {
   const water = isNum(monthStartMs) ? waterOfDays(monthStartMs, days, contract) : 0
   let internet = 0
   if (isNum(monthStartMs)) for (let i = 0; i < days; i++) { const d = new Date(monthStartMs); d.setDate(d.getDate() + i); internet += internetOfDay(d.getTime(), contract) }
-  return { energy, standing, water, internet, elec: energy + standing, total: energy + standing + water + internet }
+  const f = isNum(fullKwh) ? elecBillFactor(contract, monthStartMs, fullKwh) : 1
+  return { energy: energy * f, standing: standing * f, water, internet, elec: (energy + standing) * f, total: (energy + standing) * f + water + internet, billed: f !== 1 }
+}
+
+// The factor taking the computed electricity of a whole month to its paper bill (1 without a bill): the bill over
+// the month priced at fullKwh. The days so far scaled by it add up to the bill once the month is whole.
+export function elecBillFactor(contract, monthStartMs, fullKwh) {
+  const el = contract?.utilities?.electricity
+  if (!isNum(monthStartMs) || !(fullKwh >= 0)) return 1
+  const b = paperBill(el, monthKeyOf(monthStartMs))
+  if (b == null) return 1
+  const d = new Date(monthStartMs), full = monthCost(fullKwh, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), contract, new Date(d.getFullYear(), d.getMonth(), 1).getTime())
+  return full && full.elec > 0 ? b / full.elec : 1
 }
 
 // Cost of every day of a list ({key 'YYYY-MM-DD', t, kwh}), each priced on top of the earlier days of its month
@@ -140,6 +166,12 @@ export function dailyCosts(days, contract) {
     const water = waterOfDay(d.t, contract), internet = internetOfDay(d.t, contract), all = dayCost(d.kwh, before, contract, d.t)
     out.set(d.key, isNum(all) ? { elec: all - water - internet, water, internet, total: all } : { elec: null, water, internet, total: null })
     month.set(mk, before + (d.kwh || 0))
+  }
+  // v1.69.0: a month with a paper electricity bill: its days' electricity scaled to the bill
+  for (const [mk, kwh] of month) {
+    const [yy, mm] = mk.split('-').map(Number), f = elecBillFactor(contract, new Date(yy, mm - 1, 1).getTime(), kwh)
+    if (f === 1) continue
+    for (const [k, c] of out) if (k.startsWith(mk) && isNum(c.elec)) { c.elec *= f; c.total = c.elec + c.water + c.internet; c.billed = true }
   }
   return out
 }

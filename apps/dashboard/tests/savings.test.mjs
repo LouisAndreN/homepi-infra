@@ -1,4 +1,4 @@
-import { salaryByMonth, spentOfDay, salaryOfDay, savingsOverDays, yearForecast, avgElec } from '../src/energy/savings.js'
+import { salaryByMonth, spentOfDay, salaryOfDay, savingsOverDays, yearForecast, avgElec, savingsMargins } from '../src/energy/savings.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6, ms = (y, m, d) => new Date(y, m - 1, d).getTime()
 const income = { salary: { enabled: true, startDate: '2026-10-01', payDay: { mode: 'last' }, amounts: { '2026-10': 310000, '2026-11': 300000 } } }
@@ -28,4 +28,10 @@ ok(yf.noData === 337 - 32 && near(yf.estElec, 370), `days gone without energy da
 ok(near(yf.spent, 32 * 400 + unmeasured * 370 + 12 * 93000 + 12 * 3100) && near(yf.saved, yf.income - yf.spent), `spent over the year ¥${Math.round(yf.spent)} (unmeasured and future days at ¥370)`)
 ok(yearForecast(ms(2026, 12, 3), () => 400, C, new Map(), {}) === null, 'no salary: no year figures')
 
+// v1.69.0: the margins (months, weekdays)
+const rr = savingsOverDays(ms(2026, 11, 30), ms(2026, 12, 6), k => k === '2026-12-05' ? null : 400, C, S, 250)
+const mg = savingsMargins(rr.days, k => ({ coverage: k === '2026-12-02' ? 0.5 : 1 }))
+ok(mg.months.length === 2 && mg.months[0].key === '2026-11' && mg.months[0].days === 1 && !mg.months[0].complete, 'months: November has 1 day, not complete')
+ok(mg.months[1].partial && near(mg.months[1].saved, [...rr.days].filter(([k]) => k >= '2026-12').reduce((a, [, d]) => a + d.saved, 0)), 'December: partial (a day partial, a day without data), its savings summed')
+ok(mg.weekdays[2].n === 0 && mg.weekdays[5].n === 0 && mg.weekdays[3].n === 1 && near(mg.weekdays[3].avg, 300000 / 31 - 3500), 'weekdays: the partial Wed and the unmeasured Sat left out; Thu its saving')
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

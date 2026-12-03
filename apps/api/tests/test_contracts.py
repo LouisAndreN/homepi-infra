@@ -22,7 +22,7 @@ def test_valid_keeps_from_and_drops_unknown_fields():
     out = contracts.ContractList(**OK).model_dump(by_alias=True)
     c = out["list"][0]
     assert c["utilities"]["electricity"]["tiers"][0]["from"] == 0 and c["utilities"]["electricity"]["tiers"][1]["to"] is None
-    assert "validFrom" not in c and "scope" not in c and c["utilities"]["gas"] == {"enabled": False}
+    assert "validFrom" not in c and "scope" not in c and c["utilities"]["gas"]["enabled"] is False and "ratePerM3" not in c["utilities"]["gas"]
     assert c["utilities"]["water"]["billDate"] == "2026-11-20" and c["utilities"]["electricity"]["adjustPerKwh"] == -1.5
 
 
@@ -43,6 +43,24 @@ def test_old_water_rate_is_dropped():
 def test_invalid(patch):
     with pytest.raises(Exception):
         contracts.ContractList(**{**OK, **patch})
+
+
+def test_payment_and_gas():
+    # v1.69.0: every category says how it is paid; a paper one carries its bills by month; gas defaults to paper
+    gas = {"enabled": True, "provider": "Tokyo Gas", "startDate": "2026-04-01", "baseFeePerMonth": 1056,
+           "payment": {"method": "paper", "bills": {"2026-10": 3200, "2026-11": 4100}}}
+    elec = {**ELEC, "payment": {"method": "auto", "account": "SMBC"}}
+    c = contracts.ContractList(**{**OK, "list": [{**OK["list"][0], "utilities": {"electricity": elec, "gas": gas},
+                                                  "subscriptions": [{"id": "nhk", "name": "NHK", "amountPerMonth": 1100, "payment": {"method": "paper"}}]}]}).contracts[0]
+    assert c.utilities.gas.payment.bills["2026-11"] == 4100 and c.utilities.electricity.payment.account == "SMBC"
+    assert c.utilities.water.payment.method == "auto" and contracts.Gas().payment.method == "paper"
+    assert c.subscriptions[0].payment.method == "paper"
+
+
+@pytest.mark.parametrize("pay", [{"method": "cash"}, {"bills": {"2026-13": 1}}, {"bills": {"2026-11": -5}}, {"account": "x" * 61}])
+def test_payment_invalid(pay):
+    with pytest.raises(Exception):
+        contracts.ContractList(**{**OK, "list": [{**OK["list"][0], "utilities": {"rent": {"enabled": True, "payment": pay}}}]})
 
 
 def test_save_load_atomic(tmp_path):

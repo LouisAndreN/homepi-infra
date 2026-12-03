@@ -3,7 +3,7 @@
 // Pure functions, unit-tested with node (tests/savings.test.mjs). What a day "saves" is an allocation: the salary and
 // the fixed parts are the same every day of a month, so from one day to the next only the electricity changes it.
 import { payments, bonusDate, bonusKey } from './income.js'
-import { rentOfDay, subscriptionsOfDay, waterOfDay, internetOfDay, elecOn } from './tariff.js'
+import { rentOfDay, subscriptionsOfDay, waterOfDay, internetOfDay, elecOn, gasOfDay, gasOfMonth } from './tariff.js'
 
 const pad2 = n => String(n).padStart(2, '0')
 const keyOfDay = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` }
@@ -26,7 +26,8 @@ export function spentOfDay(dayMs, bill, contract, estElec = null) {
   const el = contract?.utilities?.electricity
   const elec = elecOn(contract, dayMs) ? estElec ?? (el.standingChargePerDay || 0) : 0
   const base = bill != null ? bill : waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) + elec
-  return base + rentOfDay(dayMs, contract) + subscriptionsOfDay(dayMs, contract).reduce((a, x) => a + x.amount, 0)
+  // v1.69.0: plus the gas (its month's bill, or its estimate, spread over the month)
+  return base + rentOfDay(dayMs, contract) + gasOfDay(dayMs, contract) + subscriptionsOfDay(dayMs, contract).reduce((a, x) => a + x.amount, 0)
 }
 
 // The average electricity (with its standing charge) of the days measured among the 30 before todayMs, or null.
@@ -55,7 +56,9 @@ export function savingsOverDays(fromMs, toMs, billOf, contract, salMap, estElec 
     const t = d.getTime(), key = keyOfDay(t), bill = billOf(key)
     if (bill == null) missing++
     const s = salaryOfDay(t, salMap), x = spentOfDay(t, bill, contract, estElec)
-    days.set(key, { salary: s, spent: x, saved: s == null ? null : s - x, estimated: bill == null })
+    // gasEstimated (v1.69.0): a month gone whose gas bill is not entered (its estimate counts): shown as partial;
+    // the current month's bill cannot have come yet, its estimate is not a gap
+    days.set(key, { salary: s, spent: x, saved: s == null ? null : s - x, estimated: bill == null, gasEstimated: !!contract?.utilities?.gas?.enabled && new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= toMs && gasOfMonth(t, contract).estimated })
     spent += x
     if (s != null) { salary += s; withSalary++ }
   }
@@ -81,7 +84,7 @@ export function yearForecast(todayMs, billOf, contract, salMap, income, elecOf =
   for (let i = 1; i <= 30; i++) { const d = new Date(today); d.setDate(d.getDate() - i); const b = billOf(keyOfDay(d.getTime())); if (b != null) { sum += b; n++ } }
   const avgBill = n ? sum / n : null
   let salary = 0, spent = 0, noData = 0
-  const noSalary = new Set()
+  const noSalary = new Set(), noGas = new Set()   // v1.69.0: the months gone whose gas bill is not entered
   for (let d = new Date(start); d.getTime() <= end; d.setDate(d.getDate() + 1)) {
     const t = d.getTime(), future = t > today, key = keyOfDay(t)
     let s = salaryOfDay(t, salMap)
@@ -89,6 +92,7 @@ export function yearForecast(todayMs, billOf, contract, salMap, income, elecOf =
     if (s == null) noSalary.add(key.slice(0, 7)); else salary += s
     const bill = future ? null : billOf(key)
     if (!future && bill == null) noData++
+    if (!future && contract?.utilities?.gas?.enabled && gasOfMonth(t, contract).estimated && new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= today) noGas.add(key.slice(0, 7))
     spent += future && estElec == null ? spentOfDay(t, avgBill, contract) : spentOfDay(t, bill, contract, estElec)
   }
   let bonuses = 0
@@ -98,5 +102,25 @@ export function yearForecast(todayMs, billOf, contract, salMap, income, elecOf =
     if (dt != null && a > 0) bonuses += a
   }
   return { year: y, from: start, income: salary + bonuses, salary, bonuses, spent, saved: salary + bonuses - spent,
-    noSalary: [...noSalary], noData, estElec }
+    noSalary: [...noSalary], noGas: [...noGas], noData, estElec }
+}
+
+// The year calendar's margins (v1.69.0). days: savingsOverDays(...).days; dayInfo(key) -> { coverage } or null.
+// months: 'YYYY-MM' -> { saved, days, complete (every day of the month in the range), partial (a day without a
+// salary, without energy data, partial, or with its gas estimated) }, the months in order.
+// weekdays: Monday first, the average saved over the complete measured days with a salary (the only days whose
+// differences mean something: the salary and the fixed parts are the same every day of a month), and their count.
+export function savingsMargins(days, dayInfo) {
+  const months = new Map(), wd = Array.from({ length: 7 }, () => ({ sum: 0, n: 0 }))
+  for (const [key, d] of days) {
+    const mk = key.slice(0, 7), info = dayInfo(key), [y, m, dd] = key.split('-').map(Number)
+    const o = months.get(mk) || { key: mk, saved: 0, days: 0, complete: false, partial: false }
+    const clean = d.salary != null && !d.estimated && info?.coverage >= 0.8 && !d.gasEstimated
+    if (d.saved != null) o.saved += d.saved
+    o.days++; if (!clean) o.partial = true
+    o.complete = o.days === new Date(y, m, 0).getDate()
+    months.set(mk, o)
+    if (clean) { const w = (new Date(y, m - 1, dd).getDay() + 6) % 7; wd[w].sum += d.saved; wd[w].n++ }
+  }
+  return { months: [...months.values()], weekdays: wd.map(x => ({ avg: x.n ? x.sum / x.n : null, n: x.n })) }
 }
