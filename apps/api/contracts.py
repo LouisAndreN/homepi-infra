@@ -54,6 +54,8 @@ class PeakPeriod(_Model):
 
 class Electricity(_Model):
     enabled: bool = True
+    provider: str = Field(default="", max_length=60)   # v1.61.0: the company
+    plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
     startDate: str = ""
     standingChargePerDay: float = Field(default=0, ge=0, le=10000)
     adjustPerKwh: float = Field(default=0, ge=-100, le=100)
@@ -67,6 +69,8 @@ class Electricity(_Model):
 
 class Water(_Model):
     enabled: bool = False
+    provider: str = Field(default="", max_length=60)   # v1.61.0: the company
+    plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
     startDate: str = ""
     amount: float = Field(default=0, ge=0, le=1_000_000)
     everyMonths: int = Field(default=2, ge=1, le=12)
@@ -80,6 +84,8 @@ class Water(_Model):
 class Internet(_Model):
     # v1.60.0: a fixed amount per month
     enabled: bool = False
+    provider: str = Field(default="", max_length=60)   # v1.61.0: the company
+    plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
     startDate: str = ""
     amountPerMonth: float = Field(default=0, ge=0, le=1_000_000)
 
@@ -134,6 +140,7 @@ class PayDay(_Model):
 
 class Salary(_Model):
     enabled: bool = False
+    company: str = Field(default="", max_length=60)   # v1.61.0
     startDate: str = ""
     payDay: PayDay = Field(default_factory=PayDay)
     amounts: dict = Field(default_factory=dict)
@@ -158,8 +165,9 @@ class Bonus(_Model):
 
 class Bonuses(_Model):
     enabled: bool = False
+    company: str = Field(default="", max_length=60)   # v1.61.0
     startDate: str = ""
-    items: List[Bonus] = Field(default_factory=list, max_length=12)
+    items: List[Bonus] = Field(default_factory=list, max_length=2)   # v1.61.0: 0, 1 or 2 a year
     amounts: dict = Field(default_factory=dict)
 
     @field_validator("startDate", mode="before")
@@ -180,9 +188,21 @@ class Bonuses(_Model):
         return self
 
 
+class Account(_Model):
+    # v1.61.0: the amount on the current account, as of a date (entered by hand)
+    balance: Optional[float] = Field(default=None, ge=-1_000_000_000, le=10_000_000_000)
+    asOf: str = ""
+
+    @field_validator("asOf", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
+
+
 class Income(_Model):
     salary: Salary = Field(default_factory=Salary)
     bonuses: Bonuses = Field(default_factory=Bonuses)
+    account: Account = Field(default_factory=Account)
 
 
 class ContractList(_Model):

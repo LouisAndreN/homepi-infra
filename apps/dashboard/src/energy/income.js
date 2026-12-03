@@ -42,9 +42,14 @@ export function bonusDate(y, b) {
   return businessOnOrBefore(new Date(y, m, day).getTime())
 }
 
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const bonusLabel = (b, y) => `Bonus ${MONTH_NAMES[(b.month || 1) - 1]} ${y}`   // v1.61.0: no name to type
+
 // Every pay day from the start dates up to today (at most `months` back), newest first:
 // { kind: 'salary'|'bonus', key, date, label, amount (null when not entered) }
-export function payments(income, todayMs, months = 24) {
+// upcoming (v1.61.0): also the next pay day of each, flagged upcoming, so an amount can be entered before it
+// comes (not due, not highlighted)
+export function payments(income, todayMs, months = 24, { upcoming = false } = {}) {
   const out = [], today = new Date(todayMs), oldest = new Date(today.getFullYear(), today.getMonth() - months + 1, 1).getTime()
   const sal = income?.salary
   if (sal?.enabled) {
@@ -56,6 +61,14 @@ export function payments(income, todayMs, months = 24) {
       const key = monthKey(first.getFullYear(), first.getMonth())
       out.push({ kind: 'salary', key, date, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: sal.amounts?.[key] ?? null })
     }
+    if (upcoming) for (let i = 0; i <= 1; i++) {   // this month's pay day if still ahead, else next month's
+      const first = new Date(today.getFullYear(), today.getMonth() + i, 1)
+      const date = salaryDate(first.getFullYear(), first.getMonth(), sal.payDay)
+      if (date == null || date <= todayMs || date < (ymdMs(sal.startDate) ?? 0)) continue
+      const key = monthKey(first.getFullYear(), first.getMonth())
+      out.push({ kind: 'salary', key, date, upcoming: true, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: sal.amounts?.[key] ?? null })
+      break
+    }
   }
   const bon = income?.bonuses
   if (bon?.enabled) {
@@ -65,7 +78,15 @@ export function payments(income, todayMs, months = 24) {
         const date = bonusDate(y, b)
         if (date == null || date > todayMs || date < from) continue
         const key = bonusKey(y, b.id)
-        out.push({ kind: 'bonus', key, date, label: `${b.label || 'Bonus'} ${y}`, amount: bon.amounts?.[key] ?? null })
+        out.push({ kind: 'bonus', key, date, label: bonusLabel(b, y), amount: bon.amounts?.[key] ?? null })
+      }
+    }
+    if (upcoming) for (const b of bon.items || []) {   // each bonus's next pay day
+      for (const y of [today.getFullYear(), today.getFullYear() + 1]) {
+        const date = bonusDate(y, b)
+        if (date == null || date <= todayMs || date < (ymdMs(bon.startDate) ?? 0)) continue
+        out.push({ kind: 'bonus', key: bonusKey(y, b.id), date, upcoming: true, label: bonusLabel(b, y), amount: bon.amounts?.[bonusKey(y, b.id)] ?? null })
+        break
       }
     }
   }
@@ -73,7 +94,7 @@ export function payments(income, todayMs, months = 24) {
 }
 
 // The pay days with no amount yet, newest first
-export const duePayments = (income, todayMs) => payments(income, todayMs).filter(p => p.amount == null)
+export const duePayments = (income, todayMs) => payments(income, todayMs).filter(p => p.amount == null && !p.upcoming)
 
 // Income with one amount set (or removed with amount null): a new object, the input untouched
 export function withAmount(income, p, amount) {

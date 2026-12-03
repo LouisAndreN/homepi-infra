@@ -26,4 +26,11 @@ ok(inc2.salary.amounts['2026-11'] === 325000 && inc.salary.amounts['2026-11'] ==
 ok(duePayments(withAmount(inc2, { kind: 'bonus', key: '2026:summer' }, 400000), ms(2026, 12, 3)).length === 1, 'the bonus amount saved: one left due')
 ok(payments({ salary: { enabled: false } }, ms(2026, 12, 3)).length === 0, 'income off: nothing due')
 
+// upcoming pay days (v1.61.0): enterable ahead, never due
+const up = payments(inc, ms(2026, 12, 3), 24, { upcoming: true }).filter(x => x.upcoming)
+ok(up.some(x => x.key === '2026-12' && x.kind === 'salary') && up.some(x => x.key === '2026:winter'), `next salary (Dec) and the winter bonus are upcoming (${up.map(x => x.key)})`)
+const fresh = { salary: { enabled: true, startDate: '2026-12-01', payDay: { mode: 'last' }, amounts: {} } }
+ok(payments(fresh, ms(2026, 12, 3), 12, { upcoming: true }).length === 1 && duePayments(fresh, ms(2026, 12, 3)).length === 0, 'a salary starting this month: its first pay day can be entered, nothing due yet')
+ok(payments({ bonuses: { enabled: true, items: [{ id: 'b1', month: 6 }] } }, ms(2026, 12, 3))[0].label === 'Bonus Jun 2026', 'a bonus without a name: "Bonus Jun 2026"')
+
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

@@ -104,7 +104,17 @@ def test_save_without_income_keeps_it(tmp_path):
     {"bonuses": {"amounts": {"2026:../x": 1}}},
     {"bonuses": {"items": [{"id": "a", "month": 6}, {"id": "a", "month": 12}]}},
     {"bonuses": {"items": [{"id": "a", "month": 13}]}},
+    {"bonuses": {"items": [{"id": "a", "month": 1}, {"id": "b", "month": 6}, {"id": "c", "month": 12}]}},
+    {"account": {"balance": 1, "asOf": "2026-02-30x"}},
 ])
 def test_invalid_income(income):
     with pytest.raises(Exception):
         contracts.ContractList(**{**OK, "income": income})
+
+
+def test_names_and_account():
+    data = {**OK, "list": [{**OK["list"][0], "utilities": {"electricity": {**ELEC, "provider": "TEPCO", "plan": "Standard S"}, "water": WATER}}],
+            "income": {**INCOME, "salary": {**INCOME["salary"], "company": "ACME"}, "account": {"balance": 1234567, "asOf": "2026-12-03"}}}
+    out = contracts.ContractList(**data).model_dump(by_alias=True)
+    assert out["list"][0]["utilities"]["electricity"]["provider"] == "TEPCO" and out["list"][0]["utilities"]["water"]["provider"] == ""
+    assert out["income"]["account"] == {"balance": 1234567, "asOf": "2026-12-03"} and out["income"]["salary"]["company"] == "ACME"

@@ -184,8 +184,8 @@ function ChartTooltip({ x, rows, title }) {
       pointerEvents: 'none', background: 'var(--bg2)', border: '0.5px solid var(--border)', borderRadius: 'var(--r-sm)',
       padding: '6px 8px', fontSize: 'calc(var(--fs-2xs) * var(--chart-k, 1))', color: 'var(--text)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 2 }}>
       <div style={{ fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 3 }}>{title}</div>
-      {rows.map(r => (
-        <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: 6, lineHeight: 1.6 }}>
+      {rows.map((r, i) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, lineHeight: 1.6 }}>
           <svg width="14" height="6" aria-hidden="true"><line x1="0" y1="3" x2="14" y2="3" stroke={r.stroke} strokeWidth="2" strokeDasharray={r.dash || 'none'} /></svg>
           <span style={{ color: 'var(--text2)' }}>{r.label}</span>
           <span style={{ marginLeft: 'auto', paddingLeft: 10, fontFamily: 'var(--mono)', fontWeight: 700, color: r.valueColor || 'inherit' }}>{r.value}</span>
@@ -257,6 +257,10 @@ export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.3   // v1
 // v1.60.0: internet purple; a fixed amount (water, internet) a solid area, a part that follows the consumption
 // (electricity) fine hatching; the day chart's areas much lighter than the month's bars
 export const INTERNET_C = '#B48CFF', AREA_OPACITY_DAY = 0.1, HATCH_OPACITY_DAY = 0.45, HATCH_OPACITY_MONTH = 0.9
+// the internet's icon in its purple (v1.61.0): the 🌐 emoji is blue on every system and cannot be recoloured
+export const NetIcon = () => (
+  <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: '-0.15em' }} fill="none" stroke={INTERNET_C} strokeWidth="2.2" strokeLinecap="round">
+    <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3.2 3.4 3.2 14.6 0 18M12 3c-3.2 3.4-3.2 14.6 0 18" /></svg>)
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 // yenOf(m, kwh) -> { elec, water, total } (v1.54.0): with a priced contract the chart is in yen, the bill so far,
@@ -348,7 +352,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
     const nLine = ms => ms.map(m => ({ m, v: netAt(m) }))
     return { netPast: area(nLine(pastMs), zero(pastMs)), waterPast: area(wLine(pastMs), nLine(pastMs)), elecPast: area(top, wLine(pastMs)) }
   })() : null
-  const split = (m, kwh) => { const c = yenOf(m, kwh); return `⚡${fmtYen(c.elec)} + 💧${fmtYen(c.water)}${c.internet > 0 ? ` + 🌐${fmtYen(c.internet)}` : ''}` }
+  const split = (m, kwh) => { const c = yenOf(m, kwh); return <>⚡{fmtYen(c.elec)} + 💧{fmtYen(c.water)}{c.internet > 0 && <> + <NetIcon />{fmtYen(c.internet)}</>}</> }
   const nearEnd = !!pred && inWin(DAY_MIN) && mx(DAY_MIN) - mx(nowMin) < 140 / px   // CSS px: the width of the prediction's label
   const rise = sun?.sunrise != null ? toM(sun.sunrise) : null, set = sun?.sunset != null ? toM(sun.sunset) : null
   const laneY = H - laneH - 2, axisY = laneY - 5
@@ -562,7 +566,7 @@ function billLines({ cost, ref, kwh, refKwh, digits = 2 }) {
   if (!cost) return [{ parts: kwhParts }]
   const out = [
     { parts: [...kwhParts, { text: ' : ', ...grey }, { text: `⚡${fmtYen(cost.elec)}`, ...big }] },   // v1.57.0: the yen on the right edge
-    { parts: [{ text: `💧${fmtYen(cost.water)}`, ...big }, ...(cost.internet > 0 ? [{ text: ' ', ...grey }, { text: `🌐${fmtYen(cost.internet)}`, ...big }] : [])] },
+    { parts: [{ text: `💧${fmtYen(cost.water)}`, ...big }, ...(cost.internet > 0 ? [{ text: ' ', ...grey }, { text: <><NetIcon />{fmtYen(cost.internet)}</>, ...big }] : [])] },
     { parts: [...(ref ? [{ text: fmtYen(ref.total), ...grey }, { text: '・', ...grey }] : []), { text: fmtYen(cost.total), bold: true, size: 'var(--fs-base)' }] },
   ]
   if (ref?.total > 0) {
@@ -652,62 +656,82 @@ function PeakTimeline24h(){
 }
 
 // ─── Contract editor modal ─────────────────────────────────────────────────────
-// Salary and bonuses (v1.60.0, energy/income.js): the pay-day rules, then every pay day so far with its amount;
-// one without an amount is shown in the warning colour (the top-bar prompt asks for it too)
+// Salary, bonuses and account (v1.60.0; v1.61.0: companies, 0-2 bonuses a year without names, the account balance,
+// the next pay days enterable ahead). Every pay day so far with its amount; one without an amount is shown in the
+// warning colour (the top-bar prompt asks for it too)
 function IncomeEditor({ inc, setInc, S, lab }) {
   const sec = { display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--ok)',marginBottom:'var(--sp-2)',cursor:'pointer' }
   if (!inc) return <div style={{ marginBottom:'var(--sp-4)', fontSize:'var(--fs-xs)', color:'var(--text3)' }}>💴 Income: editable once the Pi's copy is read (it is never kept in this browser).</div>
-  const sal = { enabled:false, startDate:'', payDay:{ mode:'last', day:null }, amounts:{}, ...(inc.salary || {}) }
-  const bon = { enabled:false, startDate:'', items:[], amounts:{}, ...(inc.bonuses || {}) }
+  const sal = { enabled:false, company:'', startDate:'', payDay:{ mode:'last', day:null }, amounts:{}, ...(inc.salary || {}) }
+  const bon = { enabled:false, company:'', startDate:'', items:[], amounts:{}, ...(inc.bonuses || {}) }
+  const acc = { balance:null, asOf:'', ...(inc.account || {}) }
   const setSal = patch => setInc(i => ({ ...i, salary:{ ...sal, ...(i.salary || {}), ...patch } }))
   const setBon = patch => setInc(i => ({ ...i, bonuses:{ ...bon, ...(i.bonuses || {}), ...patch } }))
-  const pays = payments(inc, Date.now(), 12)
+  const setAcc = patch => setInc(i => ({ ...i, account:{ ...acc, ...(i.account || {}), ...patch } }))
+  const pays = payments(inc, Date.now(), 12, { upcoming:true })
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+  const num = v => { const x = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(x) ? x : null }
+  const today = new Date().toISOString().slice(0, 10)
+  const ruleMissing = sal.enabled && sal.payDay?.mode === 'day' && !sal.payDay?.day
+  const setCount = n => {
+    const items = Array.from({ length:n }, (_, i) => bon.items[i] || { id:`b${i + 1}`, label:'', month:i ? 12 : 6, day:null })
+    setBon({ items, enabled:n > 0 })
+  }
   const amountRow = p => {
-    const missing = p.amount == null
+    const missing = p.amount == null && !p.upcoming
     return (
       <div key={p.key} style={{ display:'grid', gridTemplateColumns:'1fr 120px', gap:'var(--sp-2)', alignItems:'center', padding:'2px 0' }}>
         <span style={{ fontSize:'var(--fs-xs)', color: missing ? 'var(--warn)' : 'var(--text2)', fontWeight: missing ? 700 : 400 }}>
-          {missing && '⚠ '}{p.label} · {new Date(p.date).toLocaleDateString('en', { month:'short', day:'numeric' })}</span>
-        <input inputMode="numeric" style={{ ...S, borderColor: missing ? 'var(--warn)' : undefined, borderWidth: missing ? 1.5 : undefined }} placeholder="missing"
-          value={p.amount ?? ''} onChange={e => { const v = parseFloat(e.target.value.replace(/[,¥\s]/g, '')); setInc(i => withAmount(i, p, Number.isFinite(v) ? v : null)) }} />
+          {missing && '⚠ '}{p.label} · {new Date(p.date).toLocaleDateString('en', { month:'short', day:'numeric' })}{p.upcoming && <span style={{ color:'var(--text3)' }}> (upcoming)</span>}</span>
+        <input inputMode="numeric" style={{ ...S, borderColor: missing ? 'var(--warn)' : undefined, borderWidth: missing ? 1.5 : undefined }} placeholder={missing ? 'missing' : '¥'}
+          value={p.amount ?? ''} onChange={e => setInc(i => withAmount(i, p, num(e.target.value)))} />
       </div>
     )
   }
   return (
     <div style={{ marginBottom:'var(--sp-4)' }}>
       <label style={sec}><input type="checkbox" checked={!!sal.enabled} onChange={e => setSal({ enabled:e.target.checked })}/>💴 Salary</label>
-      {sal.enabled && <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'var(--sp-2)', marginBottom:'var(--sp-3)' }}>
-        <div>{lab('From')}<input type="date" style={S} value={sal.startDate || ''} onChange={e => setSal({ startDate:e.target.value })}/></div>
-        <div>{lab('Paid on')}
-          <select style={S} value={sal.payDay?.mode || 'last'} onChange={e => setSal({ payDay:{ ...sal.payDay, mode:e.target.value } })}>
-            <option value="last">the last business day</option><option value="day">a day of the month</option></select></div>
-        {sal.payDay?.mode === 'day' && <div>{lab('Day')}
-          <input type="number" min="1" max="31" style={S} value={sal.payDay?.day || ''} onChange={e => setSal({ payDay:{ ...sal.payDay, day:parseInt(e.target.value, 10) || null } })}/></div>}
+      {sal.enabled && <div style={{ marginBottom:'var(--sp-3)' }}>
+        <div style={{ marginBottom:'var(--sp-2)' }}>{lab('Company')}<input style={S} value={sal.company || ''} onChange={e => setSal({ company:e.target.value })}/></div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'var(--sp-2)' }}>
+          <div>{lab('From')}<input type="date" style={S} value={sal.startDate || ''} onChange={e => setSal({ startDate:e.target.value })}/></div>
+          <div>{lab('Paid on')}
+            <select style={S} value={sal.payDay?.mode || 'last'} onChange={e => setSal({ payDay:{ ...sal.payDay, mode:e.target.value } })}>
+              <option value="last">the last business day</option><option value="day">a day of the month</option></select></div>
+          {sal.payDay?.mode === 'day' && <div>{lab('Day')}
+            <input type="number" min="1" max="31" style={{ ...S, borderColor: ruleMissing ? 'var(--warn)' : undefined }} value={sal.payDay?.day || ''} placeholder="25"
+              onChange={e => setSal({ payDay:{ ...sal.payDay, day:parseInt(e.target.value, 10) || null } })}/></div>}
+        </div>
+        {ruleMissing && <div style={{ fontSize:'var(--fs-2xs)', color:'var(--warn)', marginTop:4 }}>Set the day of the month to list the pay days.</div>}
       </div>}
-      <label style={sec}><input type="checkbox" checked={!!bon.enabled} onChange={e => setBon({ enabled:e.target.checked })}/>🎁 Bonuses</label>
-      {bon.enabled && <div style={{ marginBottom:'var(--sp-3)' }}>
+      <div style={{ ...sec, cursor:'default' }}>🎁 Bonuses
+        <select style={{ ...S, width:'auto', marginLeft:'auto' }} value={bon.enabled ? bon.items.length : 0} onChange={e => setCount(parseInt(e.target.value, 10))} aria-label="Bonuses per year">
+          <option value={0}>none</option><option value={1}>once a year</option><option value={2}>twice a year</option></select></div>
+      {bon.enabled && bon.items.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)', marginBottom:'var(--sp-2)' }}>
+          <div>{lab('Company')}<input style={S} value={bon.company || ''} placeholder={sal.company || ''} onChange={e => setBon({ company:e.target.value })}/></div>
           <div>{lab('From')}<input type="date" style={S} value={bon.startDate || ''} onChange={e => setBon({ startDate:e.target.value })}/></div>
-          <div>{lab('Per year')}<div style={{ fontSize:'var(--fs-sm)', padding:'6px 0' }}>{bon.items.length}</div></div>
         </div>
         {bon.items.map((b, i) => (
-          <div key={b.id} style={{ display:'grid', gridTemplateColumns:'1fr 90px 70px 24px', gap:'var(--sp-2)', marginBottom:4 }}>
-            <input style={S} value={b.label || ''} placeholder="Summer bonus" onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, label:e.target.value } : x) })}/>
-            <select style={S} value={b.month} onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, month:parseInt(e.target.value, 10) } : x) })}>
+          <div key={b.id} style={{ display:'grid', gridTemplateColumns:'70px 1fr 1fr', gap:'var(--sp-2)', alignItems:'center', marginBottom:4 }}>
+            <span style={{ fontSize:'var(--fs-xs)', color:'var(--text2)' }}>Bonus {i + 1}</span>
+            <select style={S} value={b.month} aria-label={`Bonus ${i + 1} month`} onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, month:parseInt(e.target.value, 10) } : x) })}>
               {MONTHS.map((m, k) => <option key={m} value={k + 1}>{m}</option>)}</select>
-            <input type="number" min="1" max="31" style={S} value={b.day || ''} placeholder="last" title="Day of the month (empty: the month's last business day)"
+            <input type="number" min="1" max="31" style={S} value={b.day || ''} placeholder="day (empty: last business day)" aria-label={`Bonus ${i + 1} day`}
               onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, day:parseInt(e.target.value, 10) || null } : x) })}/>
-            <button onClick={() => setBon({ items: bon.items.filter((_, j) => j !== i) })} aria-label="Remove bonus" style={{ background:'none', border:'none', color:'var(--text3)', cursor:'pointer' }}>✕</button>
           </div>
         ))}
-        <button onClick={() => setBon({ items:[...bon.items, { id:`b${Date.now().toString(36)}`, label:'', month:6, day:null }] })} className="hp-focus-visible"
-          style={{ fontSize:'var(--fs-xs)', fontWeight:600, color:'var(--text3)', background:'none', border:'none', cursor:'pointer' }}>+ Add bonus</button>
       </div>}
-      {pays.length > 0 && <div>
-        {lab('Received (the last 12 months)')}
+      {pays.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
+        {lab('Received (the last 12 months, and the next pay days)')}
         {pays.map(amountRow)}
       </div>}
+      <div style={{ ...sec, color:'var(--text)', cursor:'default' }}>🏦 Account</div>
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)' }}>
+        <div>{lab('Balance (¥)')}<input inputMode="numeric" style={S} value={acc.balance ?? ''} placeholder="the amount on the account now"
+          onChange={e => setAcc({ balance:num(e.target.value), asOf:today })}/></div>
+        <div>{lab('As of')}<input type="date" style={S} value={acc.asOf || ''} onChange={e => setAcc({ asOf:e.target.value })}/></div>
+      </div>
       <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:'var(--sp-1)' }}>A pay day on a weekend or a national holiday moves to the business day before. Kept on the Pi only.</div>
     </div>
   )
@@ -765,7 +789,11 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
 
         {/* Electricity section */}
         <div style={{marginBottom:'var(--sp-4)'}}>
-          <div style={{fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--warn)',marginBottom:'var(--sp-3)'}}>⚡ Electricity</div>
+          <div style={{fontSize:'var(--fs-sm)',fontWeight:700,color:ELEC_C,marginBottom:'var(--sp-3)'}}>⚡ Electricity</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
+            <div>{lab('Company')}<input style={S} value={el.provider||''} placeholder="e.g. TEPCO" onChange={e=>setEl({provider:e.target.value})}/></div>
+            <div>{lab('Plan (optional)')}<input style={S} value={el.plan||''} onChange={e=>setEl({plan:e.target.value})}/></div>
+          </div>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
             <div>{lab('Start date')}
               <input type="date" style={S} value={el.startDate||''} onChange={e=>setEl({startDate:e.target.value})}/></div>
@@ -793,9 +821,13 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
 
         {/* Water section (v1.53.0): the bill (fixed part + usage + sewerage), spread over its period */}
         <div style={{marginBottom:'var(--sp-4)'}}>
-          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--accent)',marginBottom:'var(--sp-3)',cursor:'pointer'}}>
+          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:WATER_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
             <input type="checkbox" checked={!!wf.enabled} onChange={e=>setW({enabled:e.target.checked})}/>💧 Water</label>
           {wf.enabled&&<>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
+            <div>{lab('Company')}<input style={S} value={wf.provider||''} placeholder="e.g. Tokyo Waterworks" onChange={e=>setW({provider:e.target.value})}/></div>
+            <div>{lab('Plan (optional)')}<input style={S} value={wf.plan||''} onChange={e=>setW({plan:e.target.value})}/></div>
+          </div>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
               <div>{lab('Start date')}
                 <input type="date" style={S} value={wf.startDate||''} onChange={e=>setW({startDate:e.target.value})}/></div>
@@ -817,13 +849,18 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
         {/* Internet (v1.60.0): a fixed amount per month */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:INTERNET_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={!!nf.enabled} onChange={e=>setN({enabled:e.target.checked})}/>🌐 Internet</label>
-          {nf.enabled&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)'}}>
+            <input type="checkbox" checked={!!nf.enabled} onChange={e=>setN({enabled:e.target.checked})}/><NetIcon/> Internet</label>
+          {nf.enabled&&<>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
+            <div>{lab('Company')}<input style={S} value={nf.provider||''} placeholder="e.g. NURO" onChange={e=>setN({provider:e.target.value})}/></div>
+            <div>{lab('Plan (optional)')}<input style={S} value={nf.plan||''} onChange={e=>setN({plan:e.target.value})}/></div>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)'}}>
             <div>{lab('Start date')}
               <input type="date" style={S} value={nf.startDate||''} onChange={e=>setN({startDate:e.target.value})}/></div>
             <div>{lab('Amount per month (¥)')}
               <input type="number" style={S} value={nf.amountPerMonth||''} placeholder="e.g. 6200" onChange={e=>setN({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
-          </div>}
+          </div></>}
         </div>
 
         {/* Income (v1.60.0): salary and bonuses, kept on the Pi only */}
@@ -1012,8 +1049,17 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />)}
-                    {r.future && isNum(r.cumProj) && <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
-                      fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />}
+                    {/* projected days (v1.61.0, yen): the same three parts stacked, fainter, under a dashed outline */}
+                    {r.future && isNum(r.cumProj) && (yen ? (() => { const b = billTo(r.d, r.cumProj), f = 0.45
+                      const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
+                      return <>
+                        <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
+                        <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={AREA_OPACITY * f} />
+                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={AREA_OPACITY * f} />
+                        <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, B - Y(b.total))} rx={Math.min(3, bw / 3)} fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />
+                      </> })()
+                      : <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
+                        fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />)}
                     {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(V(r.d, r.cumLim))} width={fw} height={Math.max(0, B - Y(V(r.d, r.cumLim)))} rx={Math.min(3, fw / 3)}
                       fill="none" stroke="var(--text3)" strokeWidth="1.1" strokeDasharray="3 2" />}
                     {r.kinds[0] && slot >= 8 * k && <text x={cx(i)} y={B + 9 * k} textAnchor="middle" fontSize={7 * k}>{iconOf(r.kinds[0])}</text>}
@@ -1033,7 +1079,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
               lines={billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: isNum(gap) ? limit : null, digits: 1 })} />}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
               !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
-              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: `⚡${fmtYen(b.elec)} + 💧${fmtYen(b.water)}${b.internet > 0 ? ` + 🌐${fmtYen(b.internet)}` : ''}`, value: '', stroke: 'transparent' } })(),
+              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}</>, value: '', stroke: 'transparent' } })(),
               cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
               isNum(cur.cumLim) && { label: 'Limit up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumLim))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
               !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
