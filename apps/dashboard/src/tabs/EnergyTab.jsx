@@ -1333,7 +1333,11 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
               // v1.65.0: the bill's line, its total and the change from the month before (more is worse); the salary's
               // line above, what is left and its change from the month before (more is better)
               const pct = (a, b) => isNum(a) && isNum(b) && b !== 0 ? (a - b) / Math.abs(b) : null
-              const dT = pct(costEnd.total, prevMonth?.total), dL = pct(left, prevMonth?.left)
+              const dL = pct(left, prevMonth?.left)
+              // v1.72.0: no change on the total; each variable part (electricity, gas, phone) has its change from last
+              // month (last month's measured kWh priced as last month, its gas and phone bills)
+              const px = monthExtras(pfMs, pn, contract)
+              const dE = pct(costEnd.elec, costLimit?.elec), dG = pct(costEnd.gasOnly, px.gas), dPh = pct(costEnd.phone, px.phone)
               const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
               // v1.66.0: the change from last month in the gap colours (spending up worse, savings up better), 0 % in white
               // v1.70.0: one decimal (a ¥600 change of a ¥124,000 month was "0%")
@@ -1341,15 +1345,16 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                 return [{ text: ` (${r > 0 ? '+' : ''}${r.toFixed(1)}%)`, fill: r === 0 ? 'var(--text)' : gapColor(worseUp ? x : -x), bold: true, size: 'var(--fs-sm)' }] }
               return <>
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
-                  { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' }, ...pctPart(dT, true),
+                  { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' },
                 ] }]} />
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="below-right" lines={[
-                  { parts: [{ text: `⚡${fmtYen(costEnd.elec)}`, ...big }, { text: `  ${monthTotal.toFixed(1)}kWh`, ...grey }, ...(isNum(gap) ? [{ text: ` vs ${limit.toFixed(1)}kWh`, ...grey }] : [])] },
+                  // v1.72.0: the variable parts first (electricity, gas, phone), each with its change; last month's kWh → this one's
+                  { parts: [{ text: `⚡${fmtYen(costEnd.elec)}`, ...big }, ...pctPart(dE, true), { text: isNum(gap) ? `  ${limit.toFixed(1)}kWh → ${monthTotal.toFixed(1)}kWh` : `  ${monthTotal.toFixed(1)}kWh`, ...grey }] },
+                  ...(costEnd.gasOnly > 0 ? [{ parts: [{ text: `🔥${fmtYen(costEnd.gasOnly)}`, ...big }, ...pctPart(dG, true)] }] : []),
+                  ...(costEnd.phone > 0 ? [{ parts: [{ text: `📱${fmtYen(costEnd.phone)}`, ...big }, ...pctPart(dPh, true)] }] : []),
                   ...(costEnd.water > 0 ? [{ parts: [{ text: `💧${fmtYen(costEnd.water)}`, ...big }] }] : []),
                   ...(costEnd.internet > 0 ? [{ parts: [{ text: <><NetIcon />{fmtYen(costEnd.internet)}</>, ...big }] }] : []),
                   ...(costEnd.rent > 0 ? [{ parts: [{ text: <><HomeIcon />{fmtYen(costEnd.rent)}</>, ...big }] }] : []),
-                  ...(costEnd.gasOnly > 0 ? [{ parts: [{ text: `🔥${fmtYen(costEnd.gasOnly)}`, ...big }, ...(costEnd.gasEst ? [{ text: '  estimated', ...grey }] : [])] }] : []),
-                  ...(costEnd.phone > 0 ? [{ parts: [{ text: `📱${fmtYen(costEnd.phone)}`, ...big }, ...(costEnd.phoneEst ? [{ text: '  estimated', ...grey }] : [])] }] : []),
                   ...costEnd.subList.filter(x => x.amount > 0).map(x => ({ parts: [{ text: <><SubIcon />{fmtYen(x.amount)}</>, ...big }, { text: `  ${x.name || 'subscription'}`, ...grey }] })),
                 ]} />
                 {isNum(salary) && <PointLabel x={P.left} y={Y(salary)} W={CW} H={Hc} place="above-right" lines={[{ parts: [

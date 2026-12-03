@@ -132,3 +132,43 @@ export function savingsMargins(days, dayInfo) {
   }
   return { months: [...months.values()], weekdays: wd.map(x => ({ avg: x.n ? x.sum / x.n : null, n: x.n })) }
 }
+
+// ── The year calendar's filter (v1.72.0): one category's spending day by day, to see how what varies varies.
+// cat: 'electricity' (measured days: their electricity; days without data: their month's entered bill / days, else
+// the estimate, partial), 'gas' or 'phone' (their month's bill / days; a month gone whose bill is missing is
+// partial). Map key -> { v (¥, null when the category is off or not started), partial }.
+export function categoryDays(cat, fromMs, toMs, { elecOf, coverageOf, contract, estElec = null }) {
+  const out = new Map(), el = contract?.utilities?.electricity, u = contract?.utilities?.[cat]
+  for (let d = new Date(fromMs); d.getTime() <= toMs; d.setDate(d.getDate() + 1)) {
+    const t = d.getTime(), key = keyOfDay(t), nd = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+    const monthGone = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= toMs
+    let v = null, partial = false
+    if (cat === 'electricity') {
+      if (elecOn(contract, t)) {
+        const e = elecOf(key), b = elecBill(contract, t)
+        if (e != null) { v = e; const c = coverageOf(key); partial = c != null && c < 0.8 }
+        else if (b != null) v = b / nd
+        else { v = estElec ?? standingOfDay(el, t); partial = true }
+      }
+    } else if (u?.enabled && (!u.startDate || key >= u.startDate)) {
+      v = (cat === 'gas' ? gasOfDay : phoneOfDay)(t, contract)
+      partial = monthGone && variableEstimated(t, { utilities: { [cat]: u } })
+    }
+    out.set(key, { v, partial })
+  }
+  return out
+}
+
+// A day series (Map key -> { v, partial }) by month, in order: { key 'YYYY-MM', v (sum), days, complete (every day
+// of the month in the series), partial (a day partial or without a value) }
+export function monthTotals(series) {
+  const months = new Map()
+  for (const [key, x] of series) {
+    const mk = key.slice(0, 7), [y, m] = mk.split('-').map(Number), o = months.get(mk) || { key: mk, v: 0, days: 0, complete: false, partial: false }
+    if (x.v != null) o.v += x.v; else o.partial = true
+    if (x.partial) o.partial = true
+    o.days++; o.complete = o.days === new Date(y, m, 0).getDate()
+    months.set(mk, o)
+  }
+  return [...months.values()]
+}

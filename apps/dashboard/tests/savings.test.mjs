@@ -1,4 +1,4 @@
-import { salaryByMonth, spentOfDay, salaryOfDay, savingsOverDays, yearForecast, avgElec, savingsMargins } from '../src/energy/savings.js'
+import { salaryByMonth, spentOfDay, salaryOfDay, savingsOverDays, yearForecast, avgElec, savingsMargins, categoryDays, monthTotals } from '../src/energy/savings.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6, ms = (y, m, d) => new Date(y, m - 1, d).getTime()
 const income = { salary: { enabled: true, startDate: '2026-10-01', payDay: { mode: 'last' }, amounts: { '2026-10': 310000, '2026-11': 300000 } } }
@@ -41,4 +41,15 @@ const rb = savingsOverDays(ms(2026, 6, 1), ms(2026, 6, 30), () => null, CB, new 
 ok(rb.missing === 0 && !rb.days.get('2026-06-10').estimated && near([...rb.days.values()].reduce((a, d) => a + d.spent, 0), 9000 + 93000 + 3100), 'June billed: no gap, the month adds up to its bill')
 const yb = yearForecast(ms(2026, 12, 3), k => measured(k) ? 400 : null, CB, S, inc2, k => measured(k) ? 370 : null)
 ok(yb.noData === yf.noData - 30, `the billed June is no longer missing: ${yb.noData} days`)
+// v1.72.0: one category day by day, and by month
+{ const CE = { utilities: { electricity: { enabled: true, startDate: '2026-11-01', baseFeePerMonth: 900, tiers: [{ from: 0, to: null, ratePerKwh: 30 }], payment: { bills: { '2026-11': 9000 } } },
+    gas: { enabled: true, startDate: '2026-11-01', payment: { method: 'paper', bills: { '2026-11': 3000 } } } } }
+  const el = categoryDays('electricity', ms(2026, 10, 31), ms(2026, 12, 3), { elecOf: k => k === '2026-12-02' ? 333 : null, coverageOf: k => k === '2026-12-02' ? 1 : null, contract: CE, estElec: 250 })
+  ok(el.get('2026-10-31').v === null && near(el.get('2026-11-10').v, 300) && !el.get('2026-11-10').partial, 'electricity: nothing before its start; November from its bill, not partial')
+  ok(el.get('2026-12-02').v === 333 && el.get('2026-12-01').v === 250 && el.get('2026-12-01').partial, 'December: the measured day, else the estimate (partial)')
+  const g = categoryDays('gas', ms(2026, 11, 29), ms(2026, 12, 3), { contract: CE })
+  ok(near(g.get('2026-11-29').v, 100) && !g.get('2026-11-29').partial && near(g.get('2026-12-01').v, 3000 / 31) && !g.get('2026-12-01').partial, 'gas: its bill / days; December estimated but not a gap yet')
+  const mt = monthTotals(el)
+  ok(mt.length === 3 && mt[1].key === '2026-11' && near(mt[1].v, 9000) && mt[1].complete && !mt[1].partial && mt[2].partial && !mt[2].complete && mt[0].partial,
+    'monthTotals: November whole = its bill; December partial, not whole; October without values partial') }
 console.log('FAILS:', f); process.exit(f ? 1 : 0)
