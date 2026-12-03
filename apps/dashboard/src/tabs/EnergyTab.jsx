@@ -256,7 +256,9 @@ const ROUTINE = '#9887ef'
 export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.3   // v1.58.0: 0.8 was far too opaque
 // v1.60.0: internet purple; a fixed amount (water, internet) a solid area, a part that follows the consumption
 // (electricity) fine hatching; the day chart's areas much lighter than the month's bars
-export const INTERNET_C = '#B48CFF', AREA_OPACITY_DAY = 0.1, HATCH_OPACITY_DAY = 0.45, HATCH_OPACITY_MONTH = 0.9
+export const INTERNET_C = '#B48CFF', AREA_OPACITY_DAY = 0.1, HATCH_OPACITY_DAY = 0.45, HATCH_OPACITY_MONTH = 1
+// the month's bars (v1.63.0): their parts stronger than the day chart's areas
+export const BAR_OPACITY = 0.6
 // the internet's icon in its purple (v1.61.0): the 🌐 emoji is blue on every system and cannot be recoloured
 export const NetIcon = () => (
   <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: '-0.15em' }} fill="none" stroke={INTERNET_C} strokeWidth="2.2" strokeLinecap="round">
@@ -952,7 +954,7 @@ const MPAD = { top: 10, right: 14, bottom: 36, left: 50 }
 const keyOfYmd = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`
 const msOfKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getTime() }
 
-function MonthChart({ energy, weather, routines, contract, minCoverage, todayPred = null, H = 260 }) {
+function MonthChart({ energy, weather, routines, contract, income = null, minCoverage, todayPred = null, H = 260 }) {
   const { byKey, days, archiveSince } = energy
   const now = new Date(), todayMs = midnightOf(now).getTime(), todayKey = dayKeyOf(new Date(todayMs))
   const [offset, setOffset] = useState(0)                     // 0 = this month, -1 = last month...
@@ -996,7 +998,8 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, todayPre
   const limit = rows.reduce((s, r) => s + (r.lim?.best || 0), 0), limitDays = rows.filter(r => r.lim).length
   // Projection: a day still running counts as at least its similar days' median, a day to come as that median
   const proj = isCurrent ? rows.reduce((s, r) => s + (r.future ? (r.lim?.median || 0) : r.today ? Math.max(r.kwh || 0, r.lim?.median || 0) : (r.kwh || 0)), 0) : soFar
-  const monthTotal = isCurrent ? proj : soFar
+  // v1.63.0: the current month's total is the bars' own projection (today at the day chart's prediction)
+  const monthTotal = isCurrent ? (acc.at(-1)?.cumProj ?? proj) : soFar
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
   const costEnd = monthCost(monthTotal, nDays, contract, first.getTime())   // with the month's water (v1.53.0)
   const costLimit = limit > 0 ? monthCost(limit, nDays, contract, first.getTime()) : null
@@ -1011,7 +1014,15 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, todayPre
   const P = { ...MPAD, bottom: Math.round(12 + 18 * k), left: MPAD.right }, pw = CW - P.left - P.right, slot = pw / nDays
   const vMax = Math.max(...acc.flatMap(r => [V(r.d, r.cum) || 0, V(r.d, r.cumLim) || 0, V(r.d, r.cumProj) || 0]), 1)
   // v1.57.0: in yen the top is the highest bar rounded up to ¥100, drawn as a line with its value
-  const yMax = yen ? Math.ceil(vMax / 100) * 100 : niceScale(vMax).max
+  const yMax = yen ? Math.ceil(Math.max(vMax, costEnd?.total || 0) / 100) * 100 : niceScale(vMax).max
+  // the last month's salary spread over this one (v1.63.0): what is left at the month's end after these bills.
+  // Not drawn: a salary is some fifteen times the bills, on the same axis the bars would be flattened
+  const salary = useMemo(() => {
+    const prev = new Date(y, m - 1, 1), key = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
+    const p = payments(income, new Date(y, m + 1, 0).getTime(), 24).find(q => q.kind === 'salary' && q.key === key)
+    return p?.amount ?? null
+  }, [income, y, m])
+  const left = yen && isNum(salary) && costEnd ? salary - costEnd.total : null
   const cx = i => P.left + (i + 0.5) * slot
   const { value: hi, bind, active } = useChartCursor()
   const gestures = bind(
@@ -1042,16 +1053,18 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, todayPre
         // too close to the top for its label (v1.22.0: the label always above the bar, as on the day chart)
         const last = acc[lastI], lastTop = Math.max(V(nDays, last?.cum) || 0, V(nDays, last?.cumProj) || 0, V(nDays, last?.cumLim) || 0)
         const ph0 = Hc - P.top - P.bottom
-        const top = P.top + Math.round(monthTotal > 0 ? headroom(labelPx(billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: limit, digits: 1 }).length, k) * 1.15 / px, 1 - lastTop / yMax, ph0) : 0)
+        const top = P.top + Math.round(yen ? labelPx(1, k) * 1.3 / px
+          : monthTotal > 0 ? headroom(labelPx(billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: limit, digits: 1 }).length, k) * 1.15 / px, 1 - lastTop / yMax, ph0) : 0)
         const phc = Hc - top - P.bottom, Y = v => top + (1 - v / yMax) * phc, B = top + phc
         return (
           <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
             <svg width="100%" viewBox={`0 0 ${CW} ${Hc}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img"
               aria-label={`Energy accumulated in ${label}: ${fmtKwh(soFar, 1)}${limit > 0 ? `, limit ${fmtKwh(limit, 1)}` : ''}`} {...gestures}>
               <defs><pattern id="mc-hatch-elec" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="3" stroke={ELEC_C} strokeWidth="0.8" opacity={HATCH_OPACITY_MONTH} /></pattern></defs>
-              {yen && <line x1={P.left} y1={Y(yMax)} x2={CW - P.right} y2={Y(yMax)} stroke="var(--border)" strokeWidth=".6" />}
-              <text x={P.left + 2} y={Y(yMax) + 7 * k} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{yen ? fmtYen(yMax) : `${yMax} kWh`}</text>
+                <line x1="0" y1="0" x2="0" y2="3" stroke={ELEC_C} strokeWidth="1.1" opacity={HATCH_OPACITY_MONTH} /></pattern></defs>
+              {/* yen (v1.63.0): the line is the month's (predicted) total; its figures are written above and under it */}
+              {yen && costEnd && <line x1={P.left} y1={Y(costEnd.total)} x2={CW - P.right} y2={Y(costEnd.total)} stroke="var(--text2)" strokeWidth=".8" />}
+              {!yen && <text x={P.left + 2} y={Y(yMax) + 7 * k} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{`${yMax} kWh`}</text>}
               {acc.map((r, i) => {
                 const fw = slot * 0.84, bw = slot * 0.56
                 return (
@@ -1063,8 +1076,8 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, todayPre
                       const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
-                        <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={AREA_OPACITY * f} />
-                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={AREA_OPACITY * f} />
+                        <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />)}
@@ -1074,8 +1087,8 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, todayPre
                       const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
-                        <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={AREA_OPACITY * f} />
-                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={AREA_OPACITY * f} />
+                        <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, B - Y(b.total))} rx={Math.min(3, bw / 3)} fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="4 2" />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
@@ -1095,8 +1108,28 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, todayPre
                 "vs best : 61.4kWh (+38%)", the gap coloured by gapColor; no "so far" label */}
             {/* the predicted month (v1.56.0), the same form as the day's: "⚡¥9,911 : 200.5kWh・257.0kWh", "💧¥3,100",
                 "¥10,867・¥13,011", then what it costs beyond the limit in yen and percent, coloured like the day's */}
-            {hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left"
+            {!yen && hi == null && monthTotal > 0 && <PointLabel x={cx(lastI)} y={Y(lastTop)} W={CW} H={Hc} place="above-left"
               lines={billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: isNum(gap) ? limit : null, digits: 1 })} />}
+            {/* yen (v1.63.0): above the total's line, at the left, the total and its gap to the reference; under it,
+                one line per part, then the salary and what is left */}
+            {yen && costEnd && monthTotal > 0 && (() => {
+              const d = costLimit?.total > 0 && isNum(gap) ? costEnd.total / costLimit.total - 1 : null
+              const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
+              return <>
+                <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
+                  { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' },
+                  ...(isCurrent ? [{ text: ' predicted', ...grey }] : []),
+                  ...(isNum(d) ? [{ text: ` (${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true, size: 'var(--fs-sm)' }, { text: ` vs ${fmtYen(costLimit.total)}`, ...grey }] : []),
+                ] }]} />
+                <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="below-right" lines={[
+                  { parts: [{ text: `⚡${fmtYen(costEnd.elec)}`, ...big }, { text: `  ${monthTotal.toFixed(1)}kWh`, ...grey }, ...(isNum(gap) ? [{ text: ` vs ${limit.toFixed(1)}kWh`, ...grey }] : [])] },
+                  ...(costEnd.water > 0 ? [{ parts: [{ text: `💧${fmtYen(costEnd.water)}`, ...big }] }] : []),
+                  ...(costEnd.internet > 0 ? [{ parts: [{ text: <><NetIcon />{fmtYen(costEnd.internet)}</>, ...big }] }] : []),
+                  ...(isNum(salary) ? [{ parts: [{ text: `💴${fmtYen(salary)}`, ...big }, { text: '  last month\'s salary', ...grey }] },
+                    { parts: [{ text: `= ${fmtYen(left)}`, bold: true, size: 'var(--fs-sm)', fill: left >= 0 ? 'var(--ok)' : 'var(--danger)' }, { text: '  left after these bills', ...grey }] }] : []),
+                ]} />
+              </>
+            })()}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
               !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
               !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}</>, value: '', stroke: 'transparent' } })(),
@@ -1347,7 +1380,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           ⚠ {[daily.error && `energy: ${daily.error}`, yearWeather.error && `weather: ${yearWeather.error}`].filter(Boolean).join(' · ')}
         </div>
       )}
-      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} minCoverage={ENERGY.minCoverage} todayPred={pred?.total ?? null} />
+      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} income={income} minCoverage={ENERGY.minCoverage} todayPred={pred?.total ?? null} />
     </div>
   )
   const yearView = (
