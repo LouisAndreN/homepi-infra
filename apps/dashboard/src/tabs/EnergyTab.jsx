@@ -1041,9 +1041,19 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
       kinds: weather.kinds?.get(key) || [], pred: today ? todayPred : null, fallback }
   })
   const acc = monthCumulative(rows)
+  // v1.67.0: the reference is last month, not the best similar days: each day's outline is last month up to the same
+  // day (its last day for a longer month), its kWh and its bill (its own days, contract parts and start)
+  const pf = new Date(y, m - 1, 1), pfMs = pf.getTime(), pn = new Date(y, m, 0).getDate(), pk = `${pf.getFullYear()}-${pad2(pf.getMonth() + 1)}-`
+  const prevCum = useMemo(() => {
+    const c = Array(pn + 1).fill(0); let any = false
+    for (const d of days) if (d.key.startsWith(pk)) { c[+d.key.slice(8)] += d.kwh || 0; any = true }
+    for (let i = 1; i <= pn; i++) c[i] += c[i - 1]
+    return any ? c : null
+  }, [days, pk, pn])
+  for (const r of acc) { r.refD = Math.min(r.d, pn); r.cumLim = prevCum ? prevCum[r.refD] : null }
   const soFar = rows.reduce((s, r) => s + (r.kwh || 0), 0)
   const missing = rows.filter(r => !r.future && r.kwh == null).length, partial = rows.filter(r => r.partial).length
-  const limit = rows.reduce((s, r) => s + (r.lim?.best || 0), 0), limitDays = rows.filter(r => r.lim).length
+  const limit = prevCum ? prevCum[pn] : 0, limitDays = prevCum ? nDays : 0   // last month's kWh (v1.67.0)
   // Projection: a day still running counts as at least its similar days' median, a day to come as that median
   const proj = isCurrent ? rows.reduce((s, r) => s + (r.future ? (r.lim?.median || 0) : r.today ? Math.max(r.kwh || 0, r.lim?.median || 0) : (r.kwh || 0)), 0) : soFar
   // v1.63.0: the current month's total is the bars' own projection (today at the day chart's prediction)
@@ -1052,17 +1062,19 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
   // the month's bill up to day d: electricity, water, internet (monthCost) and (v1.64.0) rent and subscriptions
   const withExtras = (c, d, startMs = first.getTime()) => { if (!c) return c; const x = monthExtras(startMs, d, contract); return { ...c, rent: x.rent, subs: x.subsTotal, subList: x.subs, total: c.total + x.total } }
   const costEnd = withExtras(monthCost(monthTotal, nDays, contract, first.getTime()), nDays)   // with the month's water (v1.53.0)
-  const costLimit = limit > 0 ? withExtras(monthCost(limit, nDays, contract, first.getTime()), nDays) : null
+  const costLimit = limit > 0 ? withExtras(monthCost(limit, pn, contract, pfMs), pn, pfMs) : null   // last month's bill
   // in yen when electricity is priced this month (v1.56.0): each bar is the bill up to that day, its water and its
   // electricity stacked; the limit and the projection priced the same way
   const yen = !!monthCost(0, nDays, contract, first.getTime())
   const billTo = (d, kwh) => isNum(kwh) ? withExtras(monthCost(kwh, d, contract, first.getTime()), d) : null
   const V = (d, kwh) => !isNum(kwh) ? kwh : yen ? billTo(d, kwh).total : kwh
+  // last month up to the same day, priced as last month (v1.67.0)
+  const Vref = r => !isNum(r.cumLim) ? null : yen ? withExtras(monthCost(r.cumLim, r.refD, contract, pfMs), r.refD, pfMs).total : r.cumLim
 
   const k = useChartK()
   // no y values or grid lines (v1.55.0): only the top bound, in kWh and yen, inside the plot; same margin both sides
   const P = { ...MPAD, bottom: Math.round(12 + 18 * k), left: MPAD.right }, pw = CW - P.left - P.right, slot = pw / nDays
-  const vMax = Math.max(...acc.flatMap(r => [V(r.d, r.cum) || 0, V(r.d, r.cumLim) || 0, V(r.d, r.cumProj) || 0]), 1)
+  const vMax = Math.max(...acc.flatMap(r => [V(r.d, r.cum) || 0, Vref(r) || 0, V(r.d, r.cumProj) || 0]), 1)
   // v1.57.0: in yen the top is the highest bar rounded up to ¥100, drawn as a line with its value
   // the salary received the month before (v1.63.0), for month (y, mm): the pay of month mm-1
   const salaryFor = (yy, mm) => {
@@ -1112,7 +1124,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
       <FillChart min={100} render={(Hc, px) => {
         // the bars are drawn in a viewBox of height Hc (FillChart). The plot starts lower when the last bar is
         // too close to the top for its label (v1.22.0: the label always above the bar, as on the day chart)
-        const last = acc[lastI], lastTop = Math.max(V(nDays, last?.cum) || 0, V(nDays, last?.cumProj) || 0, V(nDays, last?.cumLim) || 0)
+        const last = acc[lastI], lastTop = Math.max(V(nDays, last?.cum) || 0, V(nDays, last?.cumProj) || 0, (last ? Vref(last) : 0) || 0)
         const ph0 = Hc - P.top - P.bottom
         const top = P.top + Math.round(yen ? labelPx(1, k) * 1.3 / px
           : monthTotal > 0 ? headroom(labelPx(billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: limit, digits: 1 }).length, k) * 1.15 / px, 1 - lastTop / yMax, ph0) : 0)
@@ -1168,7 +1180,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />)}
-                    {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(V(r.d, r.cumLim))} width={fw} height={Math.max(0, B - Y(V(r.d, r.cumLim)))} rx={Math.min(3, fw / 3)}
+                    {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(Vref(r))} width={fw} height={Math.max(0, B - Y(Vref(r)))} rx={Math.min(3, fw / 3)}
                       fill="none" stroke="var(--text3)" strokeWidth="1" strokeDasharray="2 2" opacity={yen ? 0.5 : 1} />}
                     {r.kinds[0] && slot >= 8 * k && <text x={cx(i)} y={B + 9 * k} textAnchor="middle" fontSize={7 * k}>{iconOf(r.kinds[0])}</text>}
                     {(r.d === 1 || r.d % 5 === 0) && !(isCurrent && Math.abs(r.d - elapsed) === 1) && <text x={cx(i)} y={B + 17 * k} textAnchor="middle" fontSize={7 * k} fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
@@ -1217,9 +1229,8 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
               !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
               !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}{b.rent > 0 && <> + <HomeIcon />{fmtYen(b.rent)}</>}{b.subs > 0 && <> + <SubIcon />{fmtYen(b.subs)}</>}</>, value: '', stroke: 'transparent' } })(),
               cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
-              isNum(cur.cumLim) && { label: 'Limit up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumLim))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
+              isNum(cur.cumLim) && { label: 'Last month up to this day', value: yen ? `${fmtYen(Vref(cur))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
               !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
-              cur.lim && { label: `Its limit (best similar, ${cur.lim.bestKey.slice(5).replace('-', '/')})`, value: fmtKwh(cur.lim.best), stroke: 'transparent' },
               cur.lim && { label: `Median of ${cur.lim.n} similar day${cur.lim.n > 1 ? 's' : ''}`, value: fmtKwh(cur.lim.median), stroke: 'transparent' },
               cur.kinds.length > 0 && { label: cur.kinds.map(x => `${iconOf(x)} ${WEATHER_KINDS[x].label}`).join(' · '), value: '', stroke: 'transparent' },
             ].filter(Boolean)} />}
@@ -1237,7 +1248,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             ...(contract?.subscriptions?.length ? [{ label: 'Subscriptions (fixed)', swatch: <span style={{ width: 10, height: 10, background: SUBS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
           ] : [{ label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
           { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Limit (best similar days)', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
+          { label: 'Last month', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
           { label: 'Partial day', swatch: <span style={{ width: 10, height: 10, background: yen ? ELEC_C : 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
         ]} />
       </div>

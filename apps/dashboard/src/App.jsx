@@ -308,7 +308,9 @@ function AppInner(){
   // the tab shown survives a reload (the Reload button, v1.34.0): kept by id for this browser tab's session
   const[tab,setTab]=useState(()=>{try{const id=sessionStorage.getItem('homepi_tab');const i=TABS_META.filter(m=>!(navModeNow()!=='bottom'&&m.id==='sensors')).findIndex(m=>m.id===id);return i>=0?i:0}catch{return 0}})
   // Energy sub-tab (Overview, Week, Calendar, Per-device): here so that a swipe goes through them first
-  const[energySub,setEnergySub]=useState(0)
+  // v1.67.0: the Energy chart shown (day, month, year) survives a reload, like the tab
+  const[energySub,setEnergySub]=useState(()=>{try{const v=parseInt(sessionStorage.getItem('homepi_energy_sub'),10);return v>=0&&v<ENERGY_SUB_TABS.length?v:0}catch{return 0}})
+  useEffect(()=>{ try{sessionStorage.setItem('homepi_energy_sub',String(energySub))}catch{} },[energySub])
   // A tab is mounted the first time it or a neighbour is shown, then kept: the neighbours must be there
   // for the page to show under the finger during a swipe (its queries do not run before)
   const touch=useRef(null)

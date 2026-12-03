@@ -3,7 +3,7 @@ import { calendarGrid } from '../energy/calendar.js'
 import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { useStore } from '../store/index.jsx'
 import { dailyCosts } from '../energy/tariff.js'
-import { salaryByMonth, savingsOverDays } from '../energy/savings.js'
+import { salaryByMonth, savingsOverDays, yearForecast } from '../energy/savings.js'
 
 // GitHub-style calendar of the daily bill over a year: one cell per day, columns are weeks (Monday first).
 // Colour (v1.53.0) = the day's cost, electricity + water (energy/tariff.js dailyCosts), on a continuous scale
@@ -12,13 +12,15 @@ import { salaryByMonth, savingsOverDays } from '../energy/savings.js'
 // and the water are paid every day, so a ¥0 floor would leave every day in the upper half of the scale. Without a priced day (no contract, or before its
 // start) the scale is the day's kWh. Partial days (data coverage < 80%) are outlined; days without data stay
 // empty. Data: hooks/useDailyEnergy.js.
+// v1.67.0: green; under the grid the calendar year predicted (income, spending, savings), not the subtraction.
 // v1.66.0: with a salary entered, the colour is what each day saves (energy/savings.js: the salary received the
 // month before, spread over its days, less the day's spending), brighter = more saved, and under the grid the
 // year's salary, spending and savings over the days with a known salary.
 // The weather of each day is in the tooltip: an 11 px cell cannot carry icons (the month view does).
 // v1.14.0: the grid fits the width it is given (no sideways scrolling, so a swipe over it changes tab).
 
-export const SEQ = ['var(--bg3)', '#173a61', '#1f5a9c', '#2f7fd8', '#7fb8ff']   // level 0..4, validated hue (blue)
+// level 0..4, one hue light to bright on the dark background; v1.67.0: green (savings), was blue
+export const SEQ = ['var(--bg3)', '#163a26', '#1f6138', '#2e9150', '#6fdc94']
 const CELL = 11, GAP = 3
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAYS = ['Mon', '', 'Wed', '', 'Fri', '', '']
@@ -47,7 +49,8 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
     // the year's figures over the days with a known salary
     let salary = 0, spent = 0, from = null
     for (const [key, d] of r.days) if (d.salary != null) { salary += d.salary; spent += d.spent; from = from || key }
-    return { days: r.days, salary, spent, saved: salary - spent, from, n: r.withSalary }
+    return { days: r.days, salary, spent, saved: salary - spent, from, n: r.withSalary,
+      year: yearForecast(Date.now(), k => costs.get(k)?.total ?? null, contract, salMap, income) }
   }, [income, days, costs, contract, grid0])
   // the scale: what the day saved when a salary is known (v1.66.0), else the day's bill when any day is priced, else
   // its kWh; top = the highest complete day so far
@@ -110,14 +113,25 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           </div>
         )}
       </div>
-      {/* the year (v1.66.0): salary, spending and savings over the days with a known salary */}
-      {sav && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: 'var(--sp-4)', flexWrap: 'wrap', marginTop: 'var(--sp-3)',
-        fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700 }}>
-        <span>💴{yen(sav.salary)}</span>
-        <span style={{ color: 'var(--text2)' }}>−{yen(sav.spent)}</span>
-        <span style={{ color: sav.saved >= 0 ? 'var(--ok)' : 'var(--danger)' }}>={yen(sav.saved)}</span>
-        {sav.n < 360 && <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 400, color: 'var(--text3)' }}>since {(([y, m, d]) => new Date(y, m - 1, d))(sav.from.split('-').map(Number)).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
-      </div>}
+      {/* the calendar year predicted (v1.67.0, energy/savings.js yearForecast): income, spending, savings, each named
+          (the "salary − spending = savings" line of v1.66.0 was unclear) */}
+      {sav?.year && (() => { const f = sav.year, fromJan = new Date(f.from).getMonth() === 0 && new Date(f.from).getDate() === 1
+        const stat = (label, v, color) => (
+          <div style={{ textAlign: 'center', minWidth: 120 }}>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>{label}</div>
+            <div style={{ fontFamily: 'var(--mono)', fontSize: 'var(--fs-lg)', fontWeight: 700, color: color || 'var(--text)' }}>{yen(v)}</div>
+          </div>)
+        return (
+          <div style={{ marginTop: 'var(--sp-3)' }}>
+            <div style={{ textAlign: 'center', fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 4 }}>
+              {f.year} predicted{fromJan ? '' : `, from ${new Date(f.from).toLocaleDateString('en', { month: 'short', day: 'numeric' })} (the salary's start)`}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--sp-5)', flexWrap: 'wrap' }}>
+              {stat(f.bonuses > 0 ? 'Income (salary + bonuses)' : 'Income (salary)', f.income)}
+              {stat('Spending', f.spent, 'var(--text2)')}
+              {stat('Savings', f.saved, f.saved >= 0 ? 'var(--ok)' : 'var(--danger)')}
+            </div>
+          </div>)
+      })()}
       {/* the colour scale alone (v1.55.0), centred under the grid: the lowest and the highest day so far, large;
           their dates in the tooltip */}
       {top && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
