@@ -70,12 +70,23 @@ export function waterOfDays(startMs, days, contract) {
   return s
 }
 
+// ── Internet (v1.60.0): a fixed amount per month from its start date, a day costing that amount / days of its
+// month
+export function internetOfDay(dayMs, contract) {
+  const n = contract?.utilities?.internet
+  if (!n?.enabled || !(n.amountPerMonth > 0) || !isNum(dayMs) || !started(n, dayMs)) return 0
+  const d = new Date(dayMs)
+  return n.amountPerMonth / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+}
+// The fixed parts of a day (¥): water + internet, each 0 when off
+export const fixedOfDay = (dayMs, contract) => ({ water: waterOfDay(dayMs, contract), internet: internetOfDay(dayMs, contract) })
+
 // One day: its energy priced on top of what the month already used, one day of standing charge, and (with
-// dayMs) that day's water. Null when electricity is off or, with dayMs, before its start.
+// dayMs) that day's water and internet. Null when electricity is off or, with dayMs, before its start.
 export function dayCost(kwh, monthBefore, contract, dayMs) {
   const el = contract?.utilities?.electricity
   if (!el?.enabled || !isNum(kwh) || !isNum(monthBefore) || !started(el, dayMs)) return null
-  return energyCost(monthBefore, monthBefore + kwh, contract) + (el.standingChargePerDay || 0) + (isNum(dayMs) ? waterOfDay(dayMs, contract) : 0)
+  return energyCost(monthBefore, monthBefore + kwh, contract) + (el.standingChargePerDay || 0) + (isNum(dayMs) ? waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) : 0)
 }
 
 // A month (or the part of it so far): energy from 0 to kwh, the standing charge of `days` days and, with the
@@ -91,7 +102,9 @@ export function monthCost(kwh, days, contract, monthStartMs) {
   }
   const energy = elecDays ? energyCost(0, kwh, contract) : 0, standing = (el.standingChargePerDay || 0) * elecDays
   const water = isNum(monthStartMs) ? waterOfDays(monthStartMs, days, contract) : 0
-  return { energy, standing, water, elec: energy + standing, total: energy + standing + water }
+  let internet = 0
+  if (isNum(monthStartMs)) for (let i = 0; i < days; i++) { const d = new Date(monthStartMs); d.setDate(d.getDate() + i); internet += internetOfDay(d.getTime(), contract) }
+  return { energy, standing, water, internet, elec: energy + standing, total: energy + standing + water + internet }
 }
 
 // Cost of every day of a list ({key 'YYYY-MM-DD', t, kwh}), each priced on top of the earlier days of its month
@@ -100,23 +113,23 @@ export function dailyCosts(days, contract) {
   const out = new Map(), month = new Map()
   for (const d of [...days].sort((a, b) => a.t - b.t)) {
     const mk = d.key.slice(0, 7), before = month.get(mk) || 0
-    const water = waterOfDay(d.t, contract), all = dayCost(d.kwh, before, contract, d.t)
-    out.set(d.key, isNum(all) ? { elec: all - water, water, total: all } : { elec: null, water, total: null })
+    const water = waterOfDay(d.t, contract), internet = internetOfDay(d.t, contract), all = dayCost(d.kwh, before, contract, d.t)
+    out.set(d.key, isNum(all) ? { elec: all - water - internet, water, internet, total: all } : { elec: null, water, internet, total: null })
     month.set(mk, before + (d.kwh || 0))
   }
   return out
 }
 
 // The day's bill accumulated up to minute m (0..1440) with kwh used by then (v1.54.0, the day chart in ¥): the
-// energy priced on top of the month so far, the standing charge and the day's water spread evenly over the
-// day. At 1440 it equals dayCost(kwh, monthBefore, contract, dayMs). Null when electricity is not priced.
+// energy priced on top of the month so far, the standing charge and the day's water and internet (v1.60.0) spread
+// evenly over the day. At 1440 it equals dayCost(kwh, monthBefore, contract, dayMs). Null when electricity is not priced.
 export function cumulativeYen(m, kwh, monthBefore, contract, dayMs) {
   const el = contract?.utilities?.electricity
   if (!el?.enabled || !isNum(kwh) || !isNum(monthBefore) || !started(el, dayMs)) return null
   const f = Math.max(0, Math.min(1, m / 1440))
   const elec = energyCost(monthBefore, monthBefore + kwh, contract) + (el.standingChargePerDay || 0) * f
-  const water = waterOfDay(dayMs, contract) * f
-  return { elec, water, total: elec + water }
+  const water = waterOfDay(dayMs, contract) * f, internet = internetOfDay(dayMs, contract) * f
+  return { elec, water, internet, total: elec + water + internet }
 }
 
 export function tierAt(kwh, contract) {

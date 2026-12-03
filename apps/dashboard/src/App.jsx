@@ -13,6 +13,7 @@ import { swipeIntent, applySwipe, mainAxisOf } from './swipe.js'
 import { useRoutines } from './hooks/useRoutines.js'
 import { RoutinesEditor } from './components/RoutinesEditor.jsx'
 import { Modal } from './components/Modal.jsx'
+import { PayPrompt } from './components/PayPrompt.jsx'
 import { APP_VERSION } from './version.js'
 import './styles/tokens.css'
 import { createPortal } from 'react-dom'
@@ -446,6 +447,7 @@ function AppInner(){
 
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
+          <PayPrompt/>
 
           {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in
               landscape (horizontal swipe), a column on the right in portrait (vertical swipe) */}

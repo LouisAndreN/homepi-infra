@@ -30,8 +30,11 @@ export function dailyTotals(sumRows, countRows, legs) {
 }
 
 // Merge the archived days (iot-archives nilm_daily: wh and n5 per leg) with the live days computed
-// from iot-hot. Both describe the same 5-min means; the live value wins for a day and leg it has
-// (fresher: the archive of today lags up to an hour). Output is in the dailyTotals input format.
+// from iot-hot. Both describe the same 5-min means. For a day and leg both have, the one with more 5-min
+// means wins, its sum with it (v1.60.0): before, the live one always won, but the live window starts at
+// "now - 31 days", in the middle of its oldest day, so that day had only its last hours and showed as
+// partial although the archive held all of it. Today the live one has more (the archive lags up to an hour);
+// equal counts keep the live one. Output is in the dailyTotals input format.
 export function mergeDaily(archiveRows, liveSums, liveCounts) {
   const sums = new Map(), counts = new Map()
   const k = (t, f) => `${dayKey(new Date(Date.parse(t)))}|${f}`
@@ -40,8 +43,15 @@ export function mergeDaily(archiveRows, liveSums, liveCounts) {
     if (r._field === 'wh') sums.set(k(r._time, r.leg), { _time: r._time, _field: r.leg, _value: v * 60 / 5 })
     else if (r._field === 'n5') counts.set(k(r._time, r.leg), { _time: r._time, _field: r.leg, _value: v })
   }
-  for (const r of liveSums) sums.set(k(r._time, r._field), r)
-  for (const r of liveCounts) counts.set(k(r._time, r._field), r)
+  const liveSum = new Map(liveSums.map(r => [k(r._time, r._field), r]))
+  for (const r of liveCounts) {
+    const key = k(r._time, r._field), arch = counts.get(key), n = parseFloat(r._value)
+    if (arch && parseFloat(arch._value) > n) continue   // the archive has more of that day
+    counts.set(key, r)
+    if (liveSum.has(key)) sums.set(key, liveSum.get(key))
+  }
+  // a live sum without its count (should not happen): kept only where the archive has nothing
+  for (const [key, r] of liveSum) if (!sums.has(key)) sums.set(key, r)
   return { sumRows: [...sums.values()], countRows: [...counts.values()] }
 }
 

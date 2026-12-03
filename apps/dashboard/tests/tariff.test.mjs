@@ -1,4 +1,4 @@
-import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen } from '../src/energy/tariff.js'
+import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen, internetOfDay } from '../src/energy/tariff.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6
 const ms = (y, m, d) => new Date(y, m - 1, d).getTime()
@@ -48,5 +48,11 @@ ok(c0.total === 0, 'midnight: nothing yet')
 ok(near(c12.water, 50) && near(c12.elec, 4 * 30 + 25), `noon: half the water and standing charge, ¥${c12.total}`)
 ok(near(c24.total, dayCost(10, 50, C(), ms(2026, 12, 1))), `24:00 = the day's bill ¥${c24.total.toFixed(0)}`)
 ok(cumulativeYen(600, 3, 0, C({}, { enabled: false }), ms(2026, 12, 1)) === null, 'no electricity contract: not in yen')
+
+// internet (v1.60.0): a fixed amount per month, spread over its days
+const N = C({}, {}); N.utilities.internet = { enabled: true, startDate: '2026-12-10', amountPerMonth: 6200 }
+ok(internetOfDay(ms(2026, 12, 9), N) === 0 && near(internetOfDay(ms(2026, 12, 10), N), 200), 'internet: nothing before its start, then ¥6200 / 31 days')
+ok(near(monthCost(0, 31, N, ms(2026, 12, 1)).internet, 22 * 200), 'month: internet from its start date')
+ok(near(cumulativeYen(1440, 10, 50, N, ms(2026, 12, 10)).total, dayCost(10, 50, N, ms(2026, 12, 10))) && near(cumulativeYen(720, 0, 0, N, ms(2026, 12, 10)).internet, 100), 'day in yen: internet spread over the day')
 
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

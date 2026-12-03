@@ -38,7 +38,8 @@ const DEFAULT_SETTINGS = {
 function load() {
   try { const r=localStorage.getItem(STORE_KEY); return r?JSON.parse(r):null } catch { return null }
 }
-function persist(s) { try { localStorage.setItem(STORE_KEY,JSON.stringify(s)) } catch {} }
+// the income (salary, bonuses: v1.60.0) is never cached in the browser, it stays on the Pi
+function persist(s) { try { localStorage.setItem(STORE_KEY,JSON.stringify({...s,contracts:{activeId:s.contracts.activeId,list:s.contracts.list}})) } catch {} }
 
 const saved=load()
 const initialState={
@@ -46,6 +47,7 @@ const initialState={
   contracts:{
     activeId: saved?.contracts?.activeId||'default',
     list:     saved?.contracts?.list?.length ? saved.contracts.list : [DEFAULT_CONTRACT],
+    income:   null,   // read from the Pi only (null until then)
   },
 }
 
@@ -70,7 +72,9 @@ function reducer(state,action){
     case 'SET_ACTIVE_CONTRACT':
       return {...state,contracts:{...state.contracts,activeId:action.id}}
     case 'SET_CONTRACTS':   // the Pi's copy (v1.54.0)
-      return {...state,contracts:{activeId:action.contracts.activeId||action.contracts.list[0]?.id||null,list:action.contracts.list}}
+      return {...state,contracts:{activeId:action.contracts.activeId||action.contracts.list[0]?.id||null,list:action.contracts.list,income:action.contracts.income??state.contracts.income}}
+    case 'SET_INCOME':      // salary and bonuses (v1.60.0)
+      return {...state,contracts:{...state.contracts,income:action.income}}
     default: return state
   }
 }
@@ -89,7 +93,7 @@ export function StoreProvider({children}){
   const pushNext=useRef(false)
   const putContracts=useCallback(c=>{
     setSync(s=>({...s,state:'saving'}))
-    return fetch(`${API_BASE}/api/admin/contracts`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({activeId:c.activeId,list:c.list})})
+    return fetch(`${API_BASE}/api/admin/contracts`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({activeId:c.activeId,list:c.list,...(c.income?{income:c.income}:{})})})   // no income sent before the Pi's was read: the Pi keeps its own
       .then(async r=>{ if(!r.ok) throw new Error(`HTTP ${r.status}${r.status===422?': '+((await r.json().catch(()=>null))?.detail?.[0]?.msg||'invalid'):''}`)
         const d=await r.json(); dispatch({type:'SET_CONTRACTS',contracts:d}); setSync({state:'pi',error:null}) })
       .catch(e=>setSync({state:'error',error:e.message}))
@@ -99,6 +103,7 @@ export function StoreProvider({children}){
     fetch(`${API_BASE}/api/admin/contracts`).then(r=>{ if(!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() }).then(d=>{
       if(gone) return
       if(d?.list?.length){ dispatch({type:'SET_CONTRACTS',contracts:d}); setSync({state:'pi',error:null}); return }
+      if(d?.income) dispatch({type:'SET_INCOME',income:d.income})
       const local=initialState.contracts
       if(JSON.stringify(local.list)!==JSON.stringify([DEFAULT_CONTRACT])) putContracts(local)
       else setSync({state:'example',error:null})
@@ -114,11 +119,12 @@ export function StoreProvider({children}){
   const addContract       = useCallback(c=>mutate({type:'ADD_CONTRACT',contract:c}),[])          // eslint-disable-line react-hooks/exhaustive-deps
   const updateContract    = useCallback(c=>mutate({type:'UPDATE_CONTRACT',contract:c}),[])       // eslint-disable-line react-hooks/exhaustive-deps
   const deleteContract    = useCallback(id=>mutate({type:'DELETE_CONTRACT',id}),[])              // eslint-disable-line react-hooks/exhaustive-deps
-  const setActiveContract = useCallback(id=>mutate({type:'SET_ACTIVE_CONTRACT',id}),[])          // eslint-disable-line react-hooks/exhaustive-deps
+  const setActiveContract = useCallback(id=>mutate({type:'SET_ACTIVE_CONTRACT',id}),[])
+  const setIncome         = useCallback(income=>mutate({type:'SET_INCOME',income}),[])          // eslint-disable-line react-hooks/exhaustive-deps
   const activeContract    = state.contracts.list.find(c=>c.id===state.contracts.activeId)||state.contracts.list[0]||DEFAULT_CONTRACT
 
   return(
-    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync}}>
+    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync,income:state.contracts.income,setIncome}}>
       {children}
     </StoreContext.Provider>
   )

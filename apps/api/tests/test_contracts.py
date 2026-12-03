@@ -49,7 +49,7 @@ def test_save_load_atomic(tmp_path):
     p = tmp_path / "contracts.json"
     contracts.save(contracts.ContractList(**OK), p)
     assert contracts.load(p)["list"][0]["utilities"]["water"]["amount"] == 6100
-    assert contracts.load(tmp_path / "none.json") == {"activeId": None, "list": []}
+    assert contracts.load(tmp_path / "none.json")["list"] == []
     assert not list(tmp_path.glob(".*.tmp"))
 
 
@@ -62,7 +62,7 @@ def test_routes(monkeypatch, tmp_path):
     monkeypatch.setattr(provisioning_api.contracts, "STATE_FILE", tmp_path / "contracts.json")
     monkeypatch.setattr(provisioning_api, "audit", lambda *a, **k: None)
     c = TestClient(provisioning_api.app)
-    assert c.get("/api/admin/contracts").json() == {"activeId": None, "list": []}
+    assert c.get("/api/admin/contracts").json()["list"] == []
     assert c.put("/api/admin/contracts", json={**OK, "activeId": "x"}).status_code == 422
     assert c.put("/api/admin/contracts", json=OK).status_code == 200
     assert c.get("/api/admin/contracts").json()["list"][0]["utilities"]["electricity"]["tiers"][0]["from"] == 0
@@ -75,3 +75,36 @@ def test_device_surface_has_no_contracts(monkeypatch):
     import provisioning_api
     importlib.reload(provisioning_api)
     assert TestClient(provisioning_api.app).get("/api/admin/contracts").status_code == 404
+
+
+INCOME = {"salary": {"enabled": True, "startDate": "2026-09-01", "payDay": {"mode": "day", "day": 25}, "amounts": {"2026-09": 310000}},
+          "bonuses": {"enabled": True, "items": [{"id": "summer", "label": "Summer", "month": 6, "day": None}], "amounts": {"2026:summer": 400000}}}
+
+
+def test_internet_and_income():
+    data = {**OK, "list": [{**OK["list"][0], "utilities": {**OK["list"][0]["utilities"], "internet": {"enabled": True, "startDate": "2026-04-01", "amountPerMonth": 6200}}}], "income": INCOME}
+    out = contracts.ContractList(**data).model_dump(by_alias=True)
+    assert out["list"][0]["utilities"]["internet"]["amountPerMonth"] == 6200
+    assert out["income"]["salary"]["amounts"] == {"2026-09": 310000} and out["income"]["bonuses"]["items"][0]["day"] is None
+    assert contracts.ContractList(**OK).income is None   # not sent
+
+
+def test_save_without_income_keeps_it(tmp_path):
+    p = tmp_path / "contracts.json"
+    contracts.save(contracts.ContractList(**{**OK, "income": INCOME}), p)
+    contracts.save(contracts.ContractList(**OK), p)
+    assert contracts.load(p)["income"]["salary"]["amounts"] == {"2026-09": 310000}
+
+
+@pytest.mark.parametrize("income", [
+    {"salary": {"amounts": {"2026-13": 1}}},
+    {"salary": {"amounts": {"2026-09": -5}}},
+    {"salary": {"amounts": {"2026-09": True}}},
+    {"salary": {"payDay": {"mode": "weekly"}}},
+    {"bonuses": {"amounts": {"2026:../x": 1}}},
+    {"bonuses": {"items": [{"id": "a", "month": 6}, {"id": "a", "month": 12}]}},
+    {"bonuses": {"items": [{"id": "a", "month": 13}]}},
+])
+def test_invalid_income(income):
+    with pytest.raises(Exception):
+        contracts.ContractList(**{**OK, "income": income})

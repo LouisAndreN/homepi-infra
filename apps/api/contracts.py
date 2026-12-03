@@ -4,6 +4,8 @@ DECLARED by the user, not measured. Stored on the Pi (v1.54.0) so every device s
 each browser kept its own copy. Runtime state in /var/lib/homepi/dashboard/contracts.json (directory owned
 by homepi-api, created by the provisioning_api role; backed up nightly with /var/lib/homepi), like routines.
 
+v1.60.0: internet (a fixed amount per month) and the income (salary and bonuses, see Income below).
+
 Electricity: monthly kWh tiers, a standing charge per day and a per-kWh adjustment (fuel cost adjustment +
 renewable surcharge). Water: the bill (no water meter here), an amount every N months from one known billing
 date. Dates are local calendar dates, YYYY-MM-DD, or empty. Pricing is done by the dashboard
@@ -75,6 +77,18 @@ class Water(_Model):
         return _date(v)
 
 
+class Internet(_Model):
+    # v1.60.0: a fixed amount per month
+    enabled: bool = False
+    startDate: str = ""
+    amountPerMonth: float = Field(default=0, ge=0, le=1_000_000)
+
+    @field_validator("startDate", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
+
+
 class Gas(_Model):
     enabled: bool = False
 
@@ -82,6 +96,7 @@ class Gas(_Model):
 class Utilities(_Model):
     electricity: Electricity = Field(default_factory=Electricity)
     water: Water = Field(default_factory=Water)
+    internet: Internet = Field(default_factory=Internet)
     gas: Gas = Field(default_factory=Gas)
 
 
@@ -92,9 +107,89 @@ class Contract(_Model):
     utilities: Utilities = Field(default_factory=Utilities)
 
 
+# --- Income (v1.60.0): salary and bonuses, entered by hand as they are received -----------------------------
+# Personal and sensitive: kept on the Pi only (LUKS disk, age-encrypted backups); the dashboard does not cache it
+# in the browser. Amounts: salary by month "YYYY-MM", bonuses by year and bonus id "YYYY:id".
+MONTH_KEY = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+BONUS_KEY = re.compile(r"^\d{4}:[A-Za-z0-9_-]{1,40}$")
+
+
+def _amounts(v, pattern):
+    if not isinstance(v, dict) or len(v) > 400:
+        raise ValueError("amounts: at most 400 entries")
+    out = {}
+    for k, a in v.items():
+        if not pattern.match(str(k)):
+            raise ValueError(f"bad amount key {k!r}")
+        if not isinstance(a, (int, float)) or isinstance(a, bool) or not (0 <= a <= 100_000_000):
+            raise ValueError(f"bad amount for {k}")
+        out[str(k)] = a
+    return out
+
+
+class PayDay(_Model):
+    mode: Literal["day", "last"] = "last"
+    day: Optional[int] = Field(default=None, ge=1, le=31)
+
+
+class Salary(_Model):
+    enabled: bool = False
+    startDate: str = ""
+    payDay: PayDay = Field(default_factory=PayDay)
+    amounts: dict = Field(default_factory=dict)
+
+    @field_validator("startDate", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
+
+    @field_validator("amounts", mode="before")
+    @classmethod
+    def _amts(cls, v):
+        return _amounts(v or {}, MONTH_KEY)
+
+
+class Bonus(_Model):
+    id: str = Field(min_length=1, max_length=40, pattern=ID)
+    label: str = Field(default="", max_length=40)
+    month: int = Field(ge=1, le=12)
+    day: Optional[int] = Field(default=None, ge=1, le=31)
+
+
+class Bonuses(_Model):
+    enabled: bool = False
+    startDate: str = ""
+    items: List[Bonus] = Field(default_factory=list, max_length=12)
+    amounts: dict = Field(default_factory=dict)
+
+    @field_validator("startDate", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
+
+    @field_validator("amounts", mode="before")
+    @classmethod
+    def _amts(cls, v):
+        return _amounts(v or {}, BONUS_KEY)
+
+    @model_validator(mode="after")
+    def _unique(self):
+        ids = [b.id for b in self.items]
+        if len(set(ids)) != len(ids):
+            raise ValueError("bonus ids must be unique")
+        return self
+
+
+class Income(_Model):
+    salary: Salary = Field(default_factory=Salary)
+    bonuses: Bonuses = Field(default_factory=Bonuses)
+
+
 class ContractList(_Model):
     activeId: Optional[str] = None
     contracts: List[Contract] = Field(default_factory=list, alias="list", max_length=20)   # JSON key "list"
+    # None: the request did not carry it (a dashboard that has not read the Pi's copy): the stored one is kept
+    income: Optional[Income] = None
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -109,13 +204,17 @@ class ContractList(_Model):
 def load(path: Path = None) -> dict:
     p = path or STATE_FILE
     if not p.exists():
-        return {"activeId": None, "list": []}
-    return json.loads(p.read_text(encoding="utf-8"))
+        return {"activeId": None, "list": [], "income": Income().model_dump()}
+    data = json.loads(p.read_text(encoding="utf-8"))
+    data.setdefault("income", Income().model_dump())
+    return data
 
 
 def save(data: ContractList, path: Path = None) -> dict:
     p = path or STATE_FILE
     out = data.model_dump(by_alias=True)
+    if out.get("income") is None:   # not sent: keep the stored income, never reset it
+        out["income"] = load(p)["income"]
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, p)

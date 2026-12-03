@@ -14,6 +14,7 @@ import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
 import { dayCost, monthCost, waterOfDay, waterPeriodOf, cumulativeYen } from '../energy/tariff.js'
+import { payments, withAmount } from '../energy/income.js'
 import { isOffDay } from '../energy/jpHolidays.js'
 import { expandRoutines } from '../energy/routines.js'
 import { PRED_CACHE_KEY, storePred, unpackPred } from '../energy/predCache.js'
@@ -253,6 +254,9 @@ const ROUTINE = '#9887ef'
 // the two parts of the bill in yen (v1.54.0). v1.57.0: a light blue and a light yellow, transparent enough to let the
 // lines and the grid through, the hues of today's line and of the ⚡ icon
 export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.3   // v1.58.0: 0.8 was far too opaque
+// v1.60.0: internet purple; a fixed amount (water, internet) a solid area, a part that follows the consumption
+// (electricity) fine hatching; the day chart's areas much lighter than the month's bars
+export const INTERNET_C = '#B48CFF', AREA_OPACITY_DAY = 0.1, HATCH_OPACITY_DAY = 0.45, HATCH_OPACITY_MONTH = 0.9
 const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
 // yenOf(m, kwh) -> { elec, water, total } (v1.54.0): with a priced contract the chart is in yen, the bill so far,
@@ -333,15 +337,18 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const curKwh = todayPts.at(-1)?.kwh, curV = todayPts.at(-1)?.v
   // the stacked areas (yen): water from 0, electricity from the water up to the line; v1.57.0: to the end of the day,
   // under the prediction after now
-  const waterAt = m => yen ? yenOf(m, 0).water : 0
+  // v1.60.0: internet at the bottom, then water (the fixed parts, solid), then electricity (variable, hatched)
+  const netAt = m => yen ? yenOf(m, 0).internet : 0
+  const waterAt = m => yen ? yenOf(m, 0).water + netAt(m) : 0
   const stack = yen && todayPts.length > 1 ? (() => {
     const area = (top, bot) => `${top.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} ${[...bot].reverse().map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')}`
     const wLine = ms => ms.map(m => ({ m, v: waterAt(m) })), zero = ms => ms.map(m => ({ m, v: 0 }))
     const fut = (pred?.curve || []).filter(p => p.m > todayPts.at(-1).m).map(p => ({ m: p.m, v: Y(p.m, p.mid) }))
     const top = [...todayPts, ...fut], pastMs = top.map(p => p.m)
-    return { waterPast: area(wLine(pastMs), zero(pastMs)), elecPast: area(top, wLine(pastMs)) }
+    const nLine = ms => ms.map(m => ({ m, v: netAt(m) }))
+    return { netPast: area(nLine(pastMs), zero(pastMs)), waterPast: area(wLine(pastMs), nLine(pastMs)), elecPast: area(top, wLine(pastMs)) }
   })() : null
-  const split = (m, kwh) => { const c = yenOf(m, kwh); return `⚡${fmtYen(c.elec)} + 💧${fmtYen(c.water)}` }
+  const split = (m, kwh) => { const c = yenOf(m, kwh); return `⚡${fmtYen(c.elec)} + 💧${fmtYen(c.water)}${c.internet > 0 ? ` + 🌐${fmtYen(c.internet)}` : ''}` }
   const nearEnd = !!pred && inWin(DAY_MIN) && mx(DAY_MIN) - mx(nowMin) < 140 / px   // CSS px: the width of the prediction's label
   const rise = sun?.sunrise != null ? toM(sun.sunrise) : null, set = sun?.sunset != null ? toM(sun.sunset) : null
   const laneY = H - laneH - 2, axisY = laneY - 5
@@ -394,7 +401,10 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         role="img" aria-label={yen ? `Cumulative cost today ${fmtYen(curV)} for ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtYen(costBest)}` : ''}` : `Cumulative energy today ${fmtKwh(curKwh)}${best ? `, best similar day ${fmtKwh(best.total)}` : ''}`}>
         <TimeAxes H={H} yMax={yMax} fmtTick={v => String(Math.round(v))} pad={P} k={k} labelY={axisY} xMarks={runs.slice(1).map(r => r.m0)} m0={win.m0} m1={win.m1} />
         {/* what lies outside the window of the day shown is cut at the plot's edges (zoom, v1.35.0) */}
-        <defs><clipPath id="ecj-clip"><rect x={P.left} y={0} width={pw} height={H} /></clipPath></defs>
+        <defs><clipPath id="ecj-clip"><rect x={P.left} y={0} width={pw} height={H} /></clipPath>
+          {/* variable parts hatched, fixed parts solid (v1.60.0) */}
+          <pattern id="ecj-hatch-elec" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="4" stroke={ELEC_C} strokeWidth="0.9" opacity={HATCH_OPACITY_DAY} /></pattern></defs>
         <g clipPath="url(#ecj-clip)">
         {/* Weather strip over the whole day, its run boundaries drawn through the plot. Forecast runs dashed,
             night or unknown runs dimmed. */}
@@ -463,8 +473,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
         {/* yen (v1.54.0): water at the bottom, electricity above it, up to today's line; fainter under the prediction */}
         {/* v1.57.0: to the end of the day (under the prediction after now) */}
         {stack && <>
-          <polygon points={stack.waterPast} fill={WATER_C} opacity={AREA_OPACITY} />
-          <polygon points={stack.elecPast} fill={ELEC_C} opacity={AREA_OPACITY} />
+          <polygon points={stack.netPast} fill={INTERNET_C} opacity={AREA_OPACITY_DAY} />
+          <polygon points={stack.waterPast} fill={WATER_C} opacity={AREA_OPACITY_DAY} />
+          <polygon points={stack.elecPast} fill="url(#ecj-hatch-elec)" />
         </>}
         {!yen && band && <polygon points={band} fill="var(--accent-soft)" opacity="0.6" />}
         {yPts.length > 1 && <polyline points={yPts.map(p => `${mx(p.m)},${vy(p.v)}`).join(' ')} fill="none" stroke="var(--text3)" strokeWidth="1.5" strokeDasharray="5 4" opacity="0.7" />}
@@ -551,7 +562,7 @@ function billLines({ cost, ref, kwh, refKwh, digits = 2 }) {
   if (!cost) return [{ parts: kwhParts }]
   const out = [
     { parts: [...kwhParts, { text: ' : ', ...grey }, { text: `⚡${fmtYen(cost.elec)}`, ...big }] },   // v1.57.0: the yen on the right edge
-    { parts: [{ text: `💧${fmtYen(cost.water)}`, ...big }] },
+    { parts: [{ text: `💧${fmtYen(cost.water)}`, ...big }, ...(cost.internet > 0 ? [{ text: ' ', ...grey }, { text: `🌐${fmtYen(cost.internet)}`, ...big }] : [])] },
     { parts: [...(ref ? [{ text: fmtYen(ref.total), ...grey }, { text: '・', ...grey }] : []), { text: fmtYen(cost.total), bold: true, size: 'var(--fs-base)' }] },
   ]
   if (ref?.total > 0) {
@@ -641,7 +652,68 @@ function PeakTimeline24h(){
 }
 
 // ─── Contract editor modal ─────────────────────────────────────────────────────
-function ContractModal({contract,onSave,onCancel,sync}){
+// Salary and bonuses (v1.60.0, energy/income.js): the pay-day rules, then every pay day so far with its amount;
+// one without an amount is shown in the warning colour (the top-bar prompt asks for it too)
+function IncomeEditor({ inc, setInc, S, lab }) {
+  const sec = { display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--ok)',marginBottom:'var(--sp-2)',cursor:'pointer' }
+  if (!inc) return <div style={{ marginBottom:'var(--sp-4)', fontSize:'var(--fs-xs)', color:'var(--text3)' }}>💴 Income: editable once the Pi's copy is read (it is never kept in this browser).</div>
+  const sal = { enabled:false, startDate:'', payDay:{ mode:'last', day:null }, amounts:{}, ...(inc.salary || {}) }
+  const bon = { enabled:false, startDate:'', items:[], amounts:{}, ...(inc.bonuses || {}) }
+  const setSal = patch => setInc(i => ({ ...i, salary:{ ...sal, ...(i.salary || {}), ...patch } }))
+  const setBon = patch => setInc(i => ({ ...i, bonuses:{ ...bon, ...(i.bonuses || {}), ...patch } }))
+  const pays = payments(inc, Date.now(), 12)
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+  const amountRow = p => {
+    const missing = p.amount == null
+    return (
+      <div key={p.key} style={{ display:'grid', gridTemplateColumns:'1fr 120px', gap:'var(--sp-2)', alignItems:'center', padding:'2px 0' }}>
+        <span style={{ fontSize:'var(--fs-xs)', color: missing ? 'var(--warn)' : 'var(--text2)', fontWeight: missing ? 700 : 400 }}>
+          {missing && '⚠ '}{p.label} · {new Date(p.date).toLocaleDateString('en', { month:'short', day:'numeric' })}</span>
+        <input inputMode="numeric" style={{ ...S, borderColor: missing ? 'var(--warn)' : undefined, borderWidth: missing ? 1.5 : undefined }} placeholder="missing"
+          value={p.amount ?? ''} onChange={e => { const v = parseFloat(e.target.value.replace(/[,¥\s]/g, '')); setInc(i => withAmount(i, p, Number.isFinite(v) ? v : null)) }} />
+      </div>
+    )
+  }
+  return (
+    <div style={{ marginBottom:'var(--sp-4)' }}>
+      <label style={sec}><input type="checkbox" checked={!!sal.enabled} onChange={e => setSal({ enabled:e.target.checked })}/>💴 Salary</label>
+      {sal.enabled && <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'var(--sp-2)', marginBottom:'var(--sp-3)' }}>
+        <div>{lab('From')}<input type="date" style={S} value={sal.startDate || ''} onChange={e => setSal({ startDate:e.target.value })}/></div>
+        <div>{lab('Paid on')}
+          <select style={S} value={sal.payDay?.mode || 'last'} onChange={e => setSal({ payDay:{ ...sal.payDay, mode:e.target.value } })}>
+            <option value="last">the last business day</option><option value="day">a day of the month</option></select></div>
+        {sal.payDay?.mode === 'day' && <div>{lab('Day')}
+          <input type="number" min="1" max="31" style={S} value={sal.payDay?.day || ''} onChange={e => setSal({ payDay:{ ...sal.payDay, day:parseInt(e.target.value, 10) || null } })}/></div>}
+      </div>}
+      <label style={sec}><input type="checkbox" checked={!!bon.enabled} onChange={e => setBon({ enabled:e.target.checked })}/>🎁 Bonuses</label>
+      {bon.enabled && <div style={{ marginBottom:'var(--sp-3)' }}>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)', marginBottom:'var(--sp-2)' }}>
+          <div>{lab('From')}<input type="date" style={S} value={bon.startDate || ''} onChange={e => setBon({ startDate:e.target.value })}/></div>
+          <div>{lab('Per year')}<div style={{ fontSize:'var(--fs-sm)', padding:'6px 0' }}>{bon.items.length}</div></div>
+        </div>
+        {bon.items.map((b, i) => (
+          <div key={b.id} style={{ display:'grid', gridTemplateColumns:'1fr 90px 70px 24px', gap:'var(--sp-2)', marginBottom:4 }}>
+            <input style={S} value={b.label || ''} placeholder="Summer bonus" onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, label:e.target.value } : x) })}/>
+            <select style={S} value={b.month} onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, month:parseInt(e.target.value, 10) } : x) })}>
+              {MONTHS.map((m, k) => <option key={m} value={k + 1}>{m}</option>)}</select>
+            <input type="number" min="1" max="31" style={S} value={b.day || ''} placeholder="last" title="Day of the month (empty: the month's last business day)"
+              onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, day:parseInt(e.target.value, 10) || null } : x) })}/>
+            <button onClick={() => setBon({ items: bon.items.filter((_, j) => j !== i) })} aria-label="Remove bonus" style={{ background:'none', border:'none', color:'var(--text3)', cursor:'pointer' }}>✕</button>
+          </div>
+        ))}
+        <button onClick={() => setBon({ items:[...bon.items, { id:`b${Date.now().toString(36)}`, label:'', month:6, day:null }] })} className="hp-focus-visible"
+          style={{ fontSize:'var(--fs-xs)', fontWeight:600, color:'var(--text3)', background:'none', border:'none', cursor:'pointer' }}>+ Add bonus</button>
+      </div>}
+      {pays.length > 0 && <div>
+        {lab('Received (the last 12 months)')}
+        {pays.map(amountRow)}
+      </div>}
+      <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:'var(--sp-1)' }}>A pay day on a weekend or a national holiday moves to the business day before. Kept on the Pi only.</div>
+    </div>
+  )
+}
+
+function ContractModal({contract,onSave,onCancel,sync,income}){
   const [form,setForm]=useState(JSON.parse(JSON.stringify(contract||{
     name:'',validFrom:new Date().toISOString().slice(0,10),currency:'JPY',
     scope:{type:'global',id:null},
@@ -661,6 +733,10 @@ function ContractModal({contract,onSave,onCancel,sync}){
   const today0=midnightOf(new Date()).getTime(), wDay=waterOfDay(today0,{utilities:{water:wf}}), wPer=waterPeriodOf(today0,{utilities:{water:wf}})
   const fmtD=ms=>new Date(ms).toLocaleDateString(undefined,{month:'short',day:'numeric'})
   const lab=t=><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>{t}</div>
+  const nf={startDate:'',amountPerMonth:0,...(form.utilities.internet||{}),enabled:!!form.utilities.internet?.enabled}
+  const setN=patch=>setForm(f=>({...f,utilities:{...f.utilities,internet:{startDate:'',amountPerMonth:0,...(f.utilities.internet||{}),...patch}}}))
+  // the income is edited here and saved with the contract; null when the Pi's copy could not be read
+  const [inc,setInc]=useState(()=>income?JSON.parse(JSON.stringify(income)):null)
 
   const mkTierId=()=>`t${Date.now()}`
   const S={width:'100%',padding:'var(--sp-2) var(--sp-3)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg3)',color:'var(--text)',fontSize:'var(--fs-sm)',fontFamily:'var(--mono)',outline:'none'}
@@ -738,9 +814,24 @@ function ContractModal({contract,onSave,onCancel,sync}){
           </>}
         </div>
 
+        {/* Internet (v1.60.0): a fixed amount per month */}
+        <div style={{marginBottom:'var(--sp-4)'}}>
+          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:INTERNET_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
+            <input type="checkbox" checked={!!nf.enabled} onChange={e=>setN({enabled:e.target.checked})}/>🌐 Internet</label>
+          {nf.enabled&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)'}}>
+            <div>{lab('Start date')}
+              <input type="date" style={S} value={nf.startDate||''} onChange={e=>setN({startDate:e.target.value})}/></div>
+            <div>{lab('Amount per month (¥)')}
+              <input type="number" style={S} value={nf.amountPerMonth||''} placeholder="e.g. 6200" onChange={e=>setN({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
+          </div>}
+        </div>
+
+        {/* Income (v1.60.0): salary and bonuses, kept on the Pi only */}
+        <IncomeEditor inc={inc} setInc={setInc} S={S} lab={lab} />
+
         <div style={{display:'flex',gap:'var(--sp-2)'}}>
           <button className="hp-focus-visible" style={{flex:1,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-sm)'}} onClick={onCancel}>Cancel</button>
-          <button className="hp-focus-visible" style={{flex:2,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',cursor:'pointer',fontSize:'var(--fs-sm)',fontWeight:700}} onClick={()=>onSave(form)}>Save</button>
+          <button className="hp-focus-visible" style={{flex:2,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',cursor:'pointer',fontSize:'var(--fs-sm)',fontWeight:700}} onClick={()=>onSave(form,inc)}>Save</button>
         </div>
       </div>
     </Modal>
@@ -901,6 +992,8 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
           <div data-no-swipe={active || undefined} style={{ position: 'relative' }}>
             <svg width="100%" viewBox={`0 0 ${CW} ${Hc}`} style={{ display: 'block', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img"
               aria-label={`Energy accumulated in ${label}: ${fmtKwh(soFar, 1)}${limit > 0 ? `, limit ${fmtKwh(limit, 1)}` : ''}`} {...gestures}>
+              <defs><pattern id="mc-hatch-elec" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="3" stroke={ELEC_C} strokeWidth="0.8" opacity={HATCH_OPACITY_MONTH} /></pattern></defs>
               {yen && <line x1={P.left} y1={Y(yMax)} x2={CW - P.right} y2={Y(yMax)} stroke="var(--border)" strokeWidth=".6" />}
               <text x={P.left + 2} y={Y(yMax) + 7 * k} fontSize={7 * k} fill="var(--text3)" fontFamily="monospace">{yen ? fmtYen(yMax) : `${yMax} kWh`}</text>
               {acc.map((r, i) => {
@@ -909,10 +1002,13 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
                   <g key={r.key}>
                     {hi === i && <rect x={P.left + i * slot} y={top - 4} width={slot} height={B - top + 4} fill="var(--bg2)" />}
                     {/* yen (v1.56.0): the water at the bottom, the electricity above it, in the day chart's colours */}
-                    {isNum(r.cum) && r.cum > 0 && (yen ? (() => { const b = billTo(r.d, r.cum), op = r.partial ? 0.35 : r.today ? 0.65 : AREA_OPACITY
+                    {/* v1.60.0: internet, then water (solid), then electricity (hatched); a partial day or today fainter */}
+                    {isNum(r.cum) && r.cum > 0 && (yen ? (() => { const b = billTo(r.d, r.cum), f = r.partial ? 0.45 : r.today ? 0.75 : 1
+                      const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
-                        <rect x={cx(i) - bw / 2} y={Y(b.total)} width={bw} height={Math.max(0, Y(b.water) - Y(b.total))} rx={Math.min(3, bw / 3)} fill={ELEC_C} opacity={op} />
-                        <rect x={cx(i) - bw / 2} y={Y(b.water)} width={bw} height={Math.max(0, B - Y(b.water))} fill={WATER_C} opacity={op} />
+                        <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
+                        <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={AREA_OPACITY * f} />
+                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={AREA_OPACITY * f} />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />)}
@@ -937,7 +1033,7 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
               lines={billLines({ cost: costEnd, ref: isNum(gap) ? costLimit : null, kwh: monthTotal, refKwh: isNum(gap) ? limit : null, digits: 1 })} />}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
               !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
-              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: `⚡${fmtYen(b.elec)} + 💧${fmtYen(b.water)}`, value: '', stroke: 'transparent' } })(),
+              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: `⚡${fmtYen(b.elec)} + 💧${fmtYen(b.water)}${b.internet > 0 ? ` + 🌐${fmtYen(b.internet)}` : ''}`, value: '', stroke: 'transparent' } })(),
               cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
               isNum(cur.cumLim) && { label: 'Limit up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumLim))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
               !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
@@ -951,8 +1047,9 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
         <Legend items={[
           ...(yen ? [
-            { label: 'Electricity', swatch: <span style={{ width: 10, height: 10, background: ELEC_C, opacity: 0.9, display: 'inline-block', borderRadius: 2 }} /> },
-            { label: 'Water', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.9, display: 'inline-block', borderRadius: 2 }} /> },
+            { label: 'Electricity (by use)', swatch: <span style={{ width: 10, height: 10, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 3px)`, display: 'inline-block', borderRadius: 2 }} /> },
+            { label: 'Water (fixed)', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
+            ...(contract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 10, height: 10, background: INTERNET_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
           ] : [{ label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
           { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
           { label: 'Limit (best similar days)', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
@@ -971,7 +1068,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // the app's top bar keeps two places for the tab shown (App.jsx Topbar): its status and its actions
   const [slots, setSlots] = useState({})
   useEffect(() => { setSlots({ status: document.getElementById('hp-topbar-status'), actions: document.getElementById('hp-topbar-actions'), title: document.getElementById('hp-topbar-title') }) }, [])
-  const { activeContract, addContract, updateContract, contractSync } = useStore()
+  const { activeContract, addContract, updateContract, contractSync, income, setIncome } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
   // the page's name shows in the pager for a moment after a change, then folds into its dot (v1.26.0)
@@ -1130,9 +1227,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const routinesToday = useMemo(() => expandRoutines(routines, todayMs, todayMs + DAY_MIN * 60000 - 1), [routines, todayMs])
 
 
-  function handleSaveContract(form) {
+  function handleSaveContract(form, inc) {
     if (editingContract === 'new') addContract(form)
     else updateContract({ ...form, id: editingContract.id })
+    if (inc && JSON.stringify(inc) !== JSON.stringify(income)) setIncome(inc)   // one save on the Pi (batched)
     setEditingContract(null)
   }
 
@@ -1161,8 +1259,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               { label: 'Today', stroke: 'var(--accent)' },
               { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
               ...(yenOf ? [
-                { label: 'Electricity', swatch: <span style={{ width: 16, height: 8, background: ELEC_C, opacity: AREA_OPACITY, display: 'inline-block', borderRadius: 2 }} /> },
-                { label: 'Water (bill spread over the day)', swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: AREA_OPACITY, display: 'inline-block', borderRadius: 2 }} /> },
+                { label: 'Electricity (by use)', swatch: <span style={{ width: 16, height: 8, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 4px)`, display: 'inline-block', borderRadius: 2 }} /> },
+                { label: 'Water (fixed)', swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> },
+                ...(activeContract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 16, height: 8, background: INTERNET_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
               ] : [{ label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> }]),
               { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
               ...(yenOf ? [] : [{ label: 'Range of similar days', band: true }]),
@@ -1367,7 +1466,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <ContractModal
           contract={editingContract === 'new' ? null : editingContract}
           onSave={handleSaveContract}
-          onCancel={() => setEditingContract(null)} sync={contractSync} />
+          onCancel={() => setEditingContract(null)} sync={contractSync} income={income} />
       )}
     </div>
   )

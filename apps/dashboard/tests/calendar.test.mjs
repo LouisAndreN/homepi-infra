@@ -24,4 +24,10 @@ const m = mergeDaily(arch, [{ _time: recent, _field: 'P_L1', _value: 288 * 375 }
 const md = dailyTotals(m.sumRows, m.countRows, [{ field: 'P_L1', inTotal: true, since: null }])
 ok(md.length === 2 && Math.abs(md[0].kwh - 12) < 1e-9 && md[0].coverage === 1, `archived old day: ${md[0].kwh} kWh, coverage ${md[0].coverage}`)
 ok(Math.abs(md[1].kwh - 9) < 1e-9 && md[1].coverage === 1, `live value wins over the archive: ${md[1].kwh} kWh`)
+// the live window's oldest day starts mid-day: only its last 2 hours live, all of it in the archive (v1.60.0)
+const cut = day(2026, 10, 2)
+const m2 = mergeDaily([{ _time: cut, leg: 'P_L1', _field: 'wh', _value: 12000 }, { _time: cut, leg: 'P_L1', _field: 'n5', _value: 288 }],
+  [{ _time: cut, _field: 'P_L1', _value: 24 * 500 }], [{ _time: cut, _field: 'P_L1', _value: 24 }])
+const md2 = dailyTotals(m2.sumRows, m2.countRows, [{ field: 'P_L1', inTotal: true, since: null }])
+ok(md2[0].coverage === 1 && Math.abs(md2[0].kwh - 12) < 1e-9, `truncated live day: the fuller archive wins (coverage ${md2[0].coverage}, ${md2[0].kwh} kWh)`)
 console.log('FAILS:', f); process.exit(f ? 1 : 0)
