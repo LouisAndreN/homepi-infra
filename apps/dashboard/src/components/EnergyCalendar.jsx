@@ -201,7 +201,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
         // v1.70.0: what is missing in the tooltip only; the dashed outline says partial
         const missing = [
           f.noSalary.length && `no salary for ${monthRanges(f.noSalary)}`,
-          f.noGas?.length && `gas bill missing for ${monthRanges(f.noGas)}`,
+          f.noGas?.length && `gas or phone bill missing for ${monthRanges(f.noGas)}`,
           f.noData && `${f.noData} day${f.noData > 1 ? 's' : ''} without energy data nor a monthly electricity amount (estimated)`,
         ].filter(Boolean)
         const acc = income?.account

@@ -23,11 +23,13 @@ export const paperBill = (u, key) => isPaper(u) ? billOf(u, key) : null
 // measurements, or any bill) replaces what is computed
 export const elecBill = (contract, ms) => billOf(contract?.utilities?.electricity, monthKeyOf(ms))
 
-// ── Gas: { enabled, provider, plan, startDate, baseFeePerMonth, payment } ──
+// ── Gas and (v1.71.0) phone, the variable monthly bills: { enabled, provider, plan, startDate, baseFeePerMonth,
+// payment } in contract.utilities.gas / .phone ──
 const started = (u, ms) => !u?.startDate || ms >= (ymd(u.startDate) ?? -Infinity)
-// The gas of a month: { amount, estimated } (amount null when gas is off or the month is before its start)
-export function gasOfMonth(monthMs, contract) {
-  const g = contract?.utilities?.gas, d = new Date(monthMs), first = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+export const VARIABLE = ['gas', 'phone']
+// The bill of a month of a variable category: { amount, estimated } (amount null when off or before its start)
+export function variableOfMonth(cat, monthMs, contract) {
+  const g = contract?.utilities?.[cat], d = new Date(monthMs), first = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
   const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getTime()
   if (!g?.enabled || !started(g, last)) return { amount: null, estimated: false }
   const key = monthKeyOf(first), b = billOf(g, key)
@@ -37,17 +39,25 @@ export function gasOfMonth(monthMs, contract) {
   const amount = prev.length ? prev.reduce((a, [, v]) => a + v, 0) / prev.length : g.baseFeePerMonth > 0 ? g.baseFeePerMonth : null
   return { amount, estimated: amount != null }
 }
-// The gas of a day: its month's amount / days of the month (0 when off or before its start)
-export function gasOfDay(dayMs, contract) {
-  const g = contract?.utilities?.gas
+// A day: its month's amount / days of the month (0 when off or before its start)
+export function variableOfDay(cat, dayMs, contract) {
+  const g = contract?.utilities?.[cat]
   if (!g?.enabled || !started(g, dayMs)) return 0
-  return (gasOfMonth(dayMs, contract).amount || 0) / daysIn(dayMs)
+  return (variableOfMonth(cat, dayMs, contract).amount || 0) / daysIn(dayMs)
 }
+export const gasOfMonth = (ms, contract) => variableOfMonth('gas', ms, contract)
+export const gasOfDay = (ms, contract) => variableOfDay('gas', ms, contract)
+export const phoneOfMonth = (ms, contract) => variableOfMonth('phone', ms, contract)
+export const phoneOfDay = (ms, contract) => variableOfDay('phone', ms, contract)
+// A month whose variable bill (gas or phone) is not entered: its estimate counts
+export const variableEstimated = (ms, contract) => VARIABLE.some(c => contract?.utilities?.[c]?.enabled && variableOfMonth(c, ms, contract).estimated)
 
 // ── The bill rows of one category: every month that has ended (water: every billing period) since its start, at
 // most `months` back, newest first: { cat, id (subscription id or null), key, label, end (ms), amount (null: missing) }
-export function billRows(contract, cat, x, todayMs, months = 12, { waterPeriodOf, id = null, name } = {}) {
+// v1.71.0: months = how far back without a start date; with one, every month back to it (at most 10 years)
+export function billRows(contract, cat, x, todayMs, months = 12, { waterPeriodOf, id = null, name, toStart = false } = {}) {
   const out = [], t = new Date(todayMs), start = ymd(x?.startDate)
+  if (toStart && start != null) months = Math.min(120, (t.getFullYear() - new Date(start).getFullYear()) * 12 + t.getMonth() - new Date(start).getMonth() + 1)
   if (cat === 'water') {
     if (!waterPeriodOf) return out
     const oldest = new Date(t.getFullYear(), t.getMonth() - months, 1).getTime()
@@ -75,6 +85,7 @@ export function billRows(contract, cat, x, todayMs, months = 12, { waterPeriodOf
 export function billedCategories(contract) {
   const u = contract?.utilities || {}, out = []
   if (u.gas?.enabled) out.push({ cat: 'gas', x: u.gas, name: 'Gas' })
+  if (u.phone?.enabled) out.push({ cat: 'phone', x: u.phone, name: 'Phone' })
   if (u.electricity && u.electricity.enabled !== false && isPaper(u.electricity)) out.push({ cat: 'electricity', x: u.electricity, name: 'Electricity' })
   if (u.water?.enabled && isPaper(u.water)) out.push({ cat: 'water', x: u.water, name: 'Water' })
   if (u.internet?.enabled && isPaper(u.internet)) out.push({ cat: 'internet', x: u.internet, name: 'Internet' })

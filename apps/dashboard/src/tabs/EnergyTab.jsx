@@ -263,6 +263,8 @@ export const RENT_C = '#FF9E7A', SUBS_C = '#4FD1C5'
 // gas (v1.69.0): pink, between the rent and the subscriptions in the month's bars (its 🔥 in the lists carries it
 // too: pink and teal are close for deuteranopes)
 export const GAS_C = '#F472B6'
+// phone (v1.71.0): slate, a neutral apart from the other hues; its 📱 in the lists carries it too
+export const PHONE_C = '#94A3B8'
 export const HomeIcon = () => (
   <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: '-0.15em' }} fill="none" stroke={RENT_C} strokeWidth="2.2" strokeLinejoin="round">
     <path d="M3 11l9-7 9 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></svg>)
@@ -775,11 +777,15 @@ function IncomeEditor({ inc, setInc, S, lab }) {
 // first; a missing one in the warning colour, as the top-bar prompt asks for it.
 // v1.70.0, optional (the electricity): the month rows always shown, debited or not, a missing one not highlighted
 // (only a month entered replaces the computed electricity: the months before the measurements)
-function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, optional, months = 12 }) {
+// v1.71.0: every month back to the start date (without one: a year, then "an earlier year" a year at a time);
+// computedOf(key) -> { yen, kwh, days, nd } shows what the dashboard computed beside what was paid, and the gap
+function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, optional, months = 12, computedOf }) {
   const pay = { method: gas ? 'paper' : 'auto', account: '', bills: {}, ...(x?.payment || {}) }
   const setPay = patch => setX({ payment: { ...pay, ...patch } })
   const showBills = gas || optional || pay.method === 'paper'
-  const rows = showBills ? billRows(form, cat, { ...x, payment: pay }, Date.now(), months, { waterPeriodOf, id, name }) : []
+  const [back, setBack] = useState(months)
+  const rows = showBills ? billRows(form, cat, { ...x, payment: pay }, Date.now(), back, { waterPeriodOf, id, name, toStart: true }) : []
+  const noStart = !x?.startDate
   const warnMissing = gas || pay.method === 'paper'
   const num = v => { const n = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(n) && n >= 0 ? n : null }
   const setBill = (key, v) => { const bills = { ...(pay.bills || {}) }; if (v == null) delete bills[key]; else bills[key] = v; setPay({ bills }) }
@@ -797,16 +803,28 @@ function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, opt
           : <div style={{ alignSelf: 'end', fontSize: 'var(--fs-2xs)', color: 'var(--text3)', paddingBottom: 6 }}>paid at a konbini</div>}
       </div>
       {showBills && rows.length > 0 && <div style={{ marginTop: 'var(--sp-2)' }}>
-        {shown.map(r => { const missing = r.amount == null && warnMissing
+        {computedOf && <div style={{ display: 'grid', gridTemplateColumns: '1fr 150px 100px 50px', gap: 'var(--sp-2)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
+          <span /><span style={{ textAlign: 'right' }}>computed</span><span>paid</span><span style={{ textAlign: 'right' }}>gap</span></div>}
+        {shown.map(r => { const missing = r.amount == null && warnMissing, c = computedOf?.(r.key)
+          const gap = c && c.yen > 0 && r.amount != null ? r.amount / c.yen - 1 : null
+          const gapC = gap == null ? 'var(--text3)' : Math.abs(gap) < 0.03 ? 'var(--ok)' : Math.abs(gap) < 0.1 ? '#E3C341' : Math.abs(gap) < 0.2 ? 'var(--warn)' : 'var(--danger)'
           return (
-            <div key={r.key} style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 'var(--sp-2)', alignItems: 'center', padding: '2px 0' }}>
+            <div key={r.key} style={{ display: 'grid', gridTemplateColumns: computedOf ? '1fr 150px 100px 50px' : '1fr 120px', gap: 'var(--sp-2)', alignItems: 'center', padding: '2px 0' }}>
               <span style={{ fontSize: 'var(--fs-xs)', color: missing ? 'var(--warn)' : 'var(--text2)', fontWeight: missing ? 700 : 400 }}>{missing && '⚠ '}{r.label}</span>
-              <input inputMode="numeric" style={{ ...S, padding: '4px 8px', borderColor: missing ? 'var(--warn)' : undefined }} placeholder={missing ? 'missing' : r.amount == null ? 'computed' : '¥'}
+              {computedOf && <span style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 'var(--fs-xs)', color: c ? 'var(--text2)' : 'var(--text3)' }}
+                title={c ? `${c.kwh.toFixed(1)} kWh measured over ${c.days} of ${c.nd} days` : 'no measurements this month'}>
+                {c ? <>{fmtYen(c.yen)} <span style={{ color: 'var(--text3)' }}>{Math.round(c.kwh)}kWh{c.days < c.nd ? ` ${c.days}/${c.nd}d` : ''}</span></> : '—'}</span>}
+              <input inputMode="numeric" style={{ ...S, padding: '4px 8px', borderColor: missing ? 'var(--warn)' : undefined }} placeholder={missing ? 'missing' : r.amount == null ? (computedOf ? 'paid ¥' : 'computed') : '¥'}
                 aria-label={`${r.label} bill`} defaultValue={r.amount ?? ''} onBlur={e => setBill(r.key, num(e.target.value))} />
+              {computedOf && <span style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 'var(--fs-xs)', fontWeight: 700, color: gapC }}
+                title={gap != null ? 'Paid vs computed: the computed amount leaves out the fuel cost adjustment and the renewable surcharge' : ''}>
+                {gap == null ? '' : `${gap > 0 ? '+' : ''}${(gap * 100).toFixed(1)}%`}</span>}
             </div>) })}
         {rows.length > 3 && <button onClick={() => setOpen(o => !o)} className="hp-focus-visible"
           style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0' }}>
           {open ? 'Show fewer' : `Show ${rows.length - 3} more${warnMissing ? ` (${rows.filter(r => r.amount == null).length} missing)` : ''}`}</button>}
+        {open && noStart && cat !== 'water' && <button onClick={() => setBack(b => b + 12)} className="hp-focus-visible"
+          style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', marginLeft: 'var(--sp-3)' }}>+ An earlier year</button>}
       </div>}
       {!compact && showBills && <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 4 }}>
         {gas ? 'Not measured here: enter each bill. Until it comes, a month counts the average of the last 3 bills (else the base fee).'
@@ -816,8 +834,15 @@ function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, opt
   )
 }
 
-function ContractModal({contract,onSave,onCancel,sync,income}){
-  const [form,setForm]=useState(JSON.parse(JSON.stringify(contract||{
+function migrateElec(c){
+  const e=c?.utilities?.electricity
+  if(!e||e.baseFeePerMonth!=null) return c
+  return {...c,utilities:{...c.utilities,electricity:{...e,baseFeePerMonth:Math.round((e.standingChargePerDay||0)*30),standingChargePerDay:0,adjustPerKwh:0}}}
+}
+
+function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
+  // v1.71.0: an older electricity gets its base fee from its standing charge (×30) and no adjustment
+  const [form,setForm]=useState(()=>migrateElec(JSON.parse(JSON.stringify(contract||{
     name:'',validFrom:new Date().toISOString().slice(0,10),currency:'JPY',
     scope:{type:'global',id:null},
     utilities:{
@@ -827,7 +852,7 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
       water:{enabled:false},
       gas:{enabled:false},
     }
-  })))
+  }))))
   // water (v1.53.0): the bill, not a rate per m3 (no water meter here); an older contract gets the new fields empty
   const w0=form.utilities.water||{}
   const wf={startDate:'',amount:0,everyMonths:2,billDate:'',...w0,enabled:!!w0.enabled&&'amount' in w0}   // the old rate-per-m3 water starts off
@@ -843,7 +868,17 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
   // gas (v1.69.0): a bill entered every month, paid on paper by default
   const gf={provider:'',plan:'',startDate:'',baseFeePerMonth:0,payment:{method:'paper',account:'',bills:{}},...(form.utilities.gas||{}),enabled:!!form.utilities.gas?.enabled}
   const setG=patch=>setForm(f=>({...f,utilities:{...f.utilities,gas:{...gf,...(f.utilities.gas||{}),...patch}}}))
+  // phone (v1.71.0): a variable bill every month, like the gas, debited by default
+  const pf={provider:'',plan:'',startDate:'',baseFeePerMonth:0,payment:{method:'auto',account:'',bills:{}},...(form.utilities.phone||{}),enabled:!!form.utilities.phone?.enabled}
+  const setP=patch=>setForm(f=>({...f,utilities:{...f.utilities,phone:{...pf,...(f.utilities.phone||{}),...patch}}}))
   const subs=form.subscriptions||[]
+  // v1.71.0: what the dashboard computed for each month (its measured kWh priced with this form's tiers and base
+  // fee, the entered bills left out), beside what was paid
+  const kwhByMonth=useMemo(()=>{ const m=new Map(); for(const d of days){ const k=d.key.slice(0,7), o=m.get(k)||{kwh:0,days:0}; o.kwh+=d.kwh||0; o.days++; m.set(k,o) } return m },[days])
+  const elecComputed=key=>{ const o=kwhByMonth.get(key); if(!o||!(o.kwh>0)) return null
+    const [yy,mm]=key.split('-').map(Number), nd=new Date(yy,mm,0).getDate()
+    const c=monthCost(o.kwh,nd,{...form,utilities:{...form.utilities,electricity:{...form.utilities.electricity,payment:undefined}}},new Date(yy,mm-1,1).getTime())
+    return c?{yen:c.elec,kwh:o.kwh,days:o.days,nd}:null }
   const setSubs=list=>setForm(f=>({...f,subscriptions:list}))
   // the income is edited here and saved with the contract; null when the Pi's copy could not be read
   const [inc,setInc]=useState(()=>income?JSON.parse(JSON.stringify(income)):null)
@@ -886,13 +921,13 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
             <div>{lab('Start date')}
               <input type="date" style={S} value={el.startDate||''} onChange={e=>setEl({startDate:e.target.value})}/></div>
-            <div>{lab('Standing charge / day (¥)')}
-              <input type="number" style={S} value={el.standingChargePerDay} onChange={e=>setEl({standingChargePerDay:parseFloat(e.target.value)||0})}/></div>
-            <div>{lab('Adjustment ¥/kWh')}
-              <input type="number" step="0.01" style={S} value={el.adjustPerKwh??0} onChange={e=>setEl({adjustPerKwh:parseFloat(e.target.value)||0})} title="Fuel cost adjustment (燃料費調整額) + renewable surcharge (再エネ賦課金), per kWh, from your latest bill; may be negative"/></div>
+            {/* v1.71.0: a base fee per month (基本料金), no standing charge per day nor per-kWh adjustment */}
+            <div>{lab('Base fee / month (¥)')}
+              <input type="number" style={S} value={el.baseFeePerMonth??''} placeholder="基本料金" onChange={e=>setEl({baseFeePerMonth:e.target.value===''?null:parseFloat(e.target.value)||0})}/></div>
+            <div/>
           </div>
           <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-3)'}}>
-            Days before the start date are not priced. Adjustment: fuel cost (燃料費調整額) + renewable surcharge (再エネ賦課金) per kWh, from your latest bill.
+            Days before the start date are not priced. The base fee is shared by the days of each month. The bill's fuel cost adjustment (燃料費調整額) and renewable surcharge (再エネ賦課金) are not counted: compare the kWh below to judge the measurements.
           </div>
           <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-2)'}}>Consumption tiers</div>
           {el.tiers.map((tier,i)=>(
@@ -906,7 +941,7 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
           ))}
           <button onClick={()=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:[...f.utilities.electricity.tiers,{id:mkTierId(),label:`Tier ${f.utilities.electricity.tiers.length+1}`,from:f.utilities.electricity.tiers.at(-1)?.to||0,to:null,ratePerKwh:31}]}}}))}
             className="hp-focus-visible" style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer',marginBottom:'var(--sp-3)'}}>+ Add tier</button>
-          <PaymentEditor cat="electricity" x={el} setX={setEl} form={form} S={S} lab={lab} name="Electricity" optional months={24}/>
+          <PaymentEditor cat="electricity" x={el} setX={setEl} form={form} S={S} lab={lab} name="Electricity" optional months={24} computedOf={elecComputed}/>
           </>}
         </div>
 
@@ -982,6 +1017,20 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
           <PaymentEditor cat="gas" x={gf} setX={setG} form={form} S={S} lab={lab} name="Gas" gas/></>}
         </div>
 
+        {/* Phone (v1.71.0): variable, a bill entered every month like the gas */}
+        <div style={{marginBottom:'var(--sp-4)'}}>
+          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:PHONE_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
+            <input type="checkbox" checked={!!pf.enabled} onChange={e=>setP({enabled:e.target.checked})}/>📱 Phone</label>
+          {pf.enabled&&<>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
+            <div>{lab('Company')}<input style={S} value={pf.provider||''} placeholder="e.g. ahamo" onChange={e=>setP({provider:e.target.value})}/></div>
+            <div>{lab('Plan (optional)')}<input style={S} value={pf.plan||''} onChange={e=>setP({plan:e.target.value})}/></div>
+            <div>{lab('Start date')}<input type="date" style={S} value={pf.startDate||''} onChange={e=>setP({startDate:e.target.value})}/></div>
+            <div>{lab('Plan amount / month (¥)')}<input type="number" style={S} value={pf.baseFeePerMonth||''} placeholder="the estimate before a bill" onChange={e=>setP({baseFeePerMonth:parseFloat(e.target.value)||0})}/></div>
+          </div>
+          <PaymentEditor cat="phone" x={pf} setX={setP} form={form} S={S} lab={lab} name="Phone" gas/></>}
+        </div>
+
         {/* Subscriptions (v1.64.0): any, a name and an amount per month */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <div style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:SUBS_C,marginBottom:'var(--sp-2)'}}><SubIcon/> Subscriptions</div>
@@ -997,7 +1046,7 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
           ))}
           <button onClick={()=>setSubs([...subs,{id:`s${Date.now().toString(36)}`,name:'',amountPerMonth:0,startDate:''}])} className="hp-focus-visible"
             style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer'}}>+ Add subscription</button>
-          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginTop:4}}>Rent, gas and subscriptions count in the month (its bars, its total, what is left of the salary), not in the day chart.</div>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginTop:4}}>Rent, gas, phone and subscriptions count in the month (its bars, its total, what is left of the salary), not in the day chart.</div>
         </div>
 
         {/* Income (v1.60.0): salary and bonuses, kept on the Pi only */}
@@ -1137,7 +1186,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
   // the month's bill up to day d: electricity, water, internet (monthCost) and (v1.64.0) rent and subscriptions
   // v1.69.0: and the gas (its bill, or its estimate until the bill comes); monthCost gets the month's whole kWh so a
   // paper electricity bill entered for the month replaces the computed electricity (energy/bills.js)
-  const withExtras = (c, d, startMs = first.getTime()) => { if (!c) return c; const x = monthExtras(startMs, d, contract); return { ...c, rent: x.rent, gas: x.gas, gasEst: x.gasEstimated, subs: x.subsTotal, subList: x.subs, total: c.total + x.total } }
+  const withExtras = (c, d, startMs = first.getTime()) => { if (!c) return c; const x = monthExtras(startMs, d, contract); return { ...c, rent: x.rent, gas: x.gas + x.phone, gasOnly: x.gas, phone: x.phone, gasEst: x.gasEstimated, phoneEst: x.phoneEstimated, subs: x.subsTotal, subList: x.subs, total: c.total + x.total } }
   const costEnd = withExtras(monthCost(monthTotal, nDays, contract, first.getTime(), monthTotal), nDays)   // with the month's water (v1.53.0)
   const costLimit = limit > 0 ? withExtras(monthCost(limit, pn, contract, pfMs, limit), pn, pfMs) : null   // last month's bill
   // in yen when electricity is priced this month (v1.56.0): each bar is the bill up to that day, its water and its
@@ -1238,7 +1287,8 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                         <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={yN} width={bw} height={Math.max(0, yS - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={yS} width={bw} height={Math.max(0, yG - yS)} fill={SUBS_C} opacity={BAR_OPACITY * f} />
-                        <rect x={xb} y={yG} width={bw} height={Math.max(0, yR - yG)} fill={GAS_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yG} width={bw} height={Math.max(0, Y(b.rent + (b.gasOnly || 0)) - yG)} fill={PHONE_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={Y(b.rent + (b.gasOnly || 0))} width={bw} height={Math.max(0, yR - Y(b.rent + (b.gasOnly || 0)))} fill={GAS_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={yR} width={bw} height={Math.max(0, B - yR)} fill={RENT_C} opacity={BAR_OPACITY * f} />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
@@ -1253,7 +1303,8 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                         <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={yN} width={bw} height={Math.max(0, yS - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={yS} width={bw} height={Math.max(0, yG - yS)} fill={SUBS_C} opacity={BAR_OPACITY * f} />
-                        <rect x={xb} y={yG} width={bw} height={Math.max(0, yR - yG)} fill={GAS_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yG} width={bw} height={Math.max(0, Y(b.rent + (b.gasOnly || 0)) - yG)} fill={PHONE_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={Y(b.rent + (b.gasOnly || 0))} width={bw} height={Math.max(0, yR - Y(b.rent + (b.gasOnly || 0)))} fill={GAS_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={yR} width={bw} height={Math.max(0, B - yR)} fill={RENT_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, B - Y(b.total))} rx={Math.min(3, bw / 3)} fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="4 2" />
                       </> })()
@@ -1297,7 +1348,8 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                   ...(costEnd.water > 0 ? [{ parts: [{ text: `💧${fmtYen(costEnd.water)}`, ...big }] }] : []),
                   ...(costEnd.internet > 0 ? [{ parts: [{ text: <><NetIcon />{fmtYen(costEnd.internet)}</>, ...big }] }] : []),
                   ...(costEnd.rent > 0 ? [{ parts: [{ text: <><HomeIcon />{fmtYen(costEnd.rent)}</>, ...big }] }] : []),
-                  ...(costEnd.gas > 0 ? [{ parts: [{ text: `🔥${fmtYen(costEnd.gas)}`, ...big }, ...(costEnd.gasEst ? [{ text: '  estimated', ...grey }] : [])] }] : []),
+                  ...(costEnd.gasOnly > 0 ? [{ parts: [{ text: `🔥${fmtYen(costEnd.gasOnly)}`, ...big }, ...(costEnd.gasEst ? [{ text: '  estimated', ...grey }] : [])] }] : []),
+                  ...(costEnd.phone > 0 ? [{ parts: [{ text: `📱${fmtYen(costEnd.phone)}`, ...big }, ...(costEnd.phoneEst ? [{ text: '  estimated', ...grey }] : [])] }] : []),
                   ...costEnd.subList.filter(x => x.amount > 0).map(x => ({ parts: [{ text: <><SubIcon />{fmtYen(x.amount)}</>, ...big }, { text: `  ${x.name || 'subscription'}`, ...grey }] })),
                 ]} />
                 {isNum(salary) && <PointLabel x={P.left} y={Y(salary)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
@@ -1308,7 +1360,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             })()}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
               !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
-              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}{b.rent > 0 && <> + <HomeIcon />{fmtYen(b.rent)}</>}{b.gas > 0 && <> + 🔥{fmtYen(b.gas)}</>}{b.subs > 0 && <> + <SubIcon />{fmtYen(b.subs)}</>}</>, value: '', stroke: 'transparent' } })(),
+              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}{b.rent > 0 && <> + <HomeIcon />{fmtYen(b.rent)}</>}{b.gasOnly > 0 && <> + 🔥{fmtYen(b.gasOnly)}</>}{b.phone > 0 && <> + 📱{fmtYen(b.phone)}</>}{b.subs > 0 && <> + <SubIcon />{fmtYen(b.subs)}</>}</>, value: '', stroke: 'transparent' } })(),
               cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
               isNum(cur.cumLim) && { label: 'Last month up to this day', value: yen ? `${fmtYen(Vref(cur))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
               !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
@@ -1325,6 +1377,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             { label: 'Water (fixed)', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
             ...(contract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 10, height: 10, background: INTERNET_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
             ...(contract?.utilities?.rent?.enabled ? [{ label: 'Rent (fixed)', swatch: <span style={{ width: 10, height: 10, background: RENT_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.utilities?.phone?.enabled ? [{ label: 'Phone (bill)', swatch: <span style={{ width: 10, height: 10, background: PHONE_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
             ...(contract?.utilities?.gas?.enabled ? [{ label: 'Gas (bill)', swatch: <span style={{ width: 10, height: 10, background: GAS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
             ...(yen && isNum(salary) ? [{ label: "Last month's salary, day by day", swatch: <span style={{ width: 10, height: 10, background: SALARY_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
             ...(contract?.subscriptions?.length ? [{ label: 'Subscriptions (fixed)', swatch: <span style={{ width: 10, height: 10, background: SUBS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
@@ -1744,7 +1797,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <ContractModal
           contract={editingContract === 'new' ? null : editingContract}
           onSave={handleSaveContract}
-          onCancel={() => setEditingContract(null)} sync={contractSync} income={income} />
+          onCancel={() => setEditingContract(null)} sync={contractSync} income={income} days={daily.days || []} />
       )}
     </div>
   )

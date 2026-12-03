@@ -9,8 +9,8 @@
 // v1.69.0: a category paid on paper (energy/bills.js) uses its entered bill for the month instead of the computed
 // amount: water (by billing period), internet, rent, each subscription, and the electricity (spread over the
 // month's days in proportion to their kWh). Gas: a monthly amount, counted in the month like the rent.
-import { paperBill, monthKeyOf, gasOfDay, gasOfMonth, elecBill } from './bills.js'
-export { gasOfDay, gasOfMonth }
+import { paperBill, monthKeyOf, gasOfDay, gasOfMonth, phoneOfDay, phoneOfMonth, elecBill } from './bills.js'
+export { gasOfDay, gasOfMonth, phoneOfDay, phoneOfMonth }
 const isNum = v => v != null && Number.isFinite(v)
 const DAY = 864e5
 
@@ -21,6 +21,18 @@ export function msOfYmd(s) {
 }
 const midnight = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime() }
 const started = (u, dayMs) => !isNum(dayMs) || !u?.startDate || midnight(dayMs) >= (msOfYmd(u.startDate) ?? -Infinity)
+
+// v1.71.0: the electricity's base fee is monthly (基本料金, baseFeePerMonth), a day carrying base / days of its
+// month; a contract from before keeps its standing charge per day until a base fee is entered. No per-kWh
+// adjustment any more (removed from the contract by the user's choice: the bill's 燃料費調整額 and 再エネ賦課金 are then
+// not in the computed amounts).
+export function standingOfDay(el, dayMs) {
+  if (el?.baseFeePerMonth != null && el.baseFeePerMonth >= 0) {
+    if (!isNum(dayMs)) return el.baseFeePerMonth / 30
+    const d = new Date(dayMs); return el.baseFeePerMonth / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  }
+  return el?.standingChargePerDay || 0
+}
 
 // Electricity is priced on this day (enabled and started)
 export function elecOn(contract, dayMs) {
@@ -37,7 +49,7 @@ export function energyCost(fromKwh, toKwh, contract) {
     const lo = Math.max(fromKwh, t.from || 0), hi = Math.min(toKwh, t.to ?? Infinity)
     if (hi > lo) c += (hi - lo) * t.ratePerKwh
   }
-  return c + (toKwh - fromKwh) * (el.adjustPerKwh || 0)
+  return c
 }
 
 // ── Water ──
@@ -103,15 +115,16 @@ export function subscriptionsOfDay(dayMs, contract) {
 // The month's rent, subscriptions and (v1.69.0) gas from monthStartMs over `days` days:
 // { rent, gas, gasEstimated, subs: [{ id, name, amount }], subsTotal, total }
 export function monthExtras(monthStartMs, days, contract) {
-  let rent = 0, gas = 0; const subs = new Map()
+  let rent = 0, gas = 0, phone = 0; const subs = new Map()
   for (let i = 0; i < days; i++) {
     const d = new Date(monthStartMs); d.setDate(d.getDate() + i); const t = d.getTime()
-    rent += rentOfDay(t, contract); gas += gasOfDay(t, contract)
+    rent += rentOfDay(t, contract); gas += gasOfDay(t, contract); phone += phoneOfDay(t, contract)
     for (const x of subscriptionsOfDay(t, contract)) { const o = subs.get(x.id) || { id: x.id, name: x.name, amount: 0 }; o.amount += x.amount; subs.set(x.id, o) }
   }
   const list = [...subs.values()], subsTotal = list.reduce((a, x) => a + x.amount, 0)
   const gasEstimated = gas > 0 && gasOfMonth(monthStartMs, contract).estimated
-  return { rent, gas, gasEstimated, subs: list, subsTotal, total: rent + gas + subsTotal }
+  const phoneEstimated = phone > 0 && phoneOfMonth(monthStartMs, contract).estimated   // v1.71.0
+  return { rent, gas, gasEstimated, phone, phoneEstimated, subs: list, subsTotal, total: rent + gas + phone + subsTotal }
 }
 
 // The fixed parts of a day (¥): water + internet, each 0 when off
@@ -122,7 +135,7 @@ export const fixedOfDay = (dayMs, contract) => ({ water: waterOfDay(dayMs, contr
 export function dayCost(kwh, monthBefore, contract, dayMs) {
   const el = contract?.utilities?.electricity
   if (!el?.enabled || !isNum(kwh) || !isNum(monthBefore) || !started(el, dayMs)) return null
-  return energyCost(monthBefore, monthBefore + kwh, contract) + (el.standingChargePerDay || 0) + (isNum(dayMs) ? waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) : 0)
+  return energyCost(monthBefore, monthBefore + kwh, contract) + standingOfDay(el, dayMs) + (isNum(dayMs) ? waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) : 0)
 }
 
 // A month (or the part of it so far): energy from 0 to kwh, the standing charge of `days` days and, with the
@@ -133,12 +146,12 @@ export function dayCost(kwh, monthBefore, contract, dayMs) {
 export function monthCost(kwh, days, contract, monthStartMs, fullKwh = null) {
   const el = contract?.utilities?.electricity
   if (!el?.enabled || !isNum(kwh)) return null
-  let elecDays = days
+  let elecDays = days, standing = standingOfDay(el, null) * days
   if (isNum(monthStartMs)) {
-    elecDays = 0
-    for (let i = 0; i < days; i++) { const d = new Date(monthStartMs); d.setDate(d.getDate() + i); if (started(el, d.getTime())) elecDays++ }
+    elecDays = 0; standing = 0
+    for (let i = 0; i < days; i++) { const d = new Date(monthStartMs); d.setDate(d.getDate() + i); if (started(el, d.getTime())) { elecDays++; standing += standingOfDay(el, d.getTime()) } }
   }
-  const energy = elecDays ? energyCost(0, kwh, contract) : 0, standing = (el.standingChargePerDay || 0) * elecDays
+  const energy = elecDays ? energyCost(0, kwh, contract) : 0
   const water = isNum(monthStartMs) ? waterOfDays(monthStartMs, days, contract) : 0
   let internet = 0
   if (isNum(monthStartMs)) for (let i = 0; i < days; i++) { const d = new Date(monthStartMs); d.setDate(d.getDate() + i); internet += internetOfDay(d.getTime(), contract) }
@@ -189,7 +202,7 @@ export function cumulativeYen(m, kwh, monthBefore, contract, dayMs) {
   const el = contract?.utilities?.electricity
   if (!el?.enabled || !isNum(kwh) || !isNum(monthBefore) || !started(el, dayMs)) return null
   const f = Math.max(0, Math.min(1, m / 1440))
-  const elec = energyCost(monthBefore, monthBefore + kwh, contract) + (el.standingChargePerDay || 0) * f
+  const elec = energyCost(monthBefore, monthBefore + kwh, contract) + standingOfDay(el, dayMs) * f
   const water = waterOfDay(dayMs, contract) * f, internet = internetOfDay(dayMs, contract) * f
   return { elec, water, internet, total: elec + water + internet }
 }

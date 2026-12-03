@@ -1,4 +1,4 @@
-import { gasOfMonth, gasOfDay, dueBills, withBill, paperBill } from '../src/energy/bills.js'
+import { gasOfMonth, gasOfDay, phoneOfMonth, dueBills, withBill, paperBill, billRows, variableEstimated } from '../src/energy/bills.js'
 import { internetOfDay, waterOfDay, waterPeriodOf, monthCost, dailyCosts, monthExtras, rentOfDay } from '../src/energy/tariff.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6, ms = (y, m, d) => new Date(y, m - 1, d).getTime()
@@ -38,4 +38,11 @@ ok(due.some(b => b.cat === 'internet' && b.key === '2026-10') && !due.some(b => 
 ok(due.some(b => b.cat === 'water' && b.key === '2026-07') && !due.some(b => b.cat === 'water' && b.key === '2026-09'), 'water: the periods ended without a bill (the current one not yet)')
 const G2 = withBill(G, { cat: 'gas', key: '2026-07' }, 2500)
 ok(G2.utilities.gas.payment.bills['2026-07'] === 2500 && G.utilities.gas.payment.bills['2026-07'] === undefined && paperBill(G2.utilities.gas, '2026-07') === 2500, 'withBill: a new contract')
+// v1.71.0: the phone, a variable bill like the gas; bill rows back to the start date
+const P = { utilities: { phone: { enabled: true, startDate: '2024-03-15', baseFeePerMonth: 3000, payment: { method: 'auto', bills: { '2026-10': 4200 } } } } }
+ok(phoneOfMonth(ms(2026, 10, 1), P).amount === 4200 && phoneOfMonth(ms(2026, 11, 1), P).amount === 4200 && phoneOfMonth(ms(2026, 11, 1), P).estimated, 'phone: its bill, then the last bills\' average')
+ok(variableEstimated(ms(2026, 11, 1), P) && !variableEstimated(ms(2026, 10, 1), P), 'variableEstimated: November\'s phone missing, October\'s entered')
+ok(dueBills(P, ms(2026, 12, 3)).some(b => b.cat === 'phone' && b.key === '2026-11'), 'the phone bills are asked for')
+const rowsP = billRows(P, 'phone', P.utilities.phone, ms(2026, 12, 3), 12, { name: 'Phone', toStart: true })
+ok(rowsP.length === 33 && rowsP.at(-1).key === '2024-03', `rows back to the start date: ${rowsP.length}, the oldest ${rowsP.at(-1).key}`)
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

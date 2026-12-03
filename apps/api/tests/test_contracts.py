@@ -63,6 +63,14 @@ def test_payment_invalid(pay):
         contracts.ContractList(**{**OK, "list": [{**OK["list"][0], "utilities": {"rent": {"enabled": True, "payment": pay}}}]})
 
 
+def test_phone_and_base_fee():
+    # v1.71.0
+    c = contracts.ContractList(**{**OK, "list": [{**OK["list"][0], "utilities": {"electricity": {**ELEC, "baseFeePerMonth": 935},
+        "phone": {"enabled": True, "provider": "ahamo", "baseFeePerMonth": 2970, "payment": {"bills": {"2026-11": 3410}}}}}]}).contracts[0]
+    assert c.utilities.electricity.baseFeePerMonth == 935 and c.utilities.phone.payment.method == "auto"
+    assert c.utilities.phone.payment.bills["2026-11"] == 3410 and contracts.Contract(id="x").utilities.electricity.baseFeePerMonth is None
+
+
 def test_save_load_atomic(tmp_path):
     p = tmp_path / "contracts.json"
     contracts.save(contracts.ContractList(**OK), p)

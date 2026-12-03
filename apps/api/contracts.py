@@ -5,6 +5,7 @@ each browser kept its own copy. Runtime state in /var/lib/homepi/dashboard/contr
 by homepi-api, created by the provisioning_api role; backed up nightly with /var/lib/homepi), like routines.
 
 v1.60.0: internet (a fixed amount per month) and the income (salary and bonuses, see Income below).
+v1.71.0: phone (a bill every month, like the gas); electricity's base fee per month.
 v1.69.0: gas (a bill entered every month) and, for every category, how it is paid (Payment).
 
 Electricity: monthly kWh tiers, a standing charge per day and a per-kWh adjustment (fuel cost adjustment +
@@ -91,7 +92,8 @@ class Electricity(_Model):
     plan: str = Field(default="", max_length=60)       # v1.61.0: the plan subscribed to (optional)
     payment: Payment = Field(default_factory=Payment)   # v1.69.0
     startDate: str = ""
-    standingChargePerDay: float = Field(default=0, ge=0, le=10000)
+    standingChargePerDay: float = Field(default=0, ge=0, le=10000)                 # before v1.71.0
+    baseFeePerMonth: Optional[float] = Field(default=None, ge=0, le=1_000_000)      # v1.71.0: replaces it when set
     adjustPerKwh: float = Field(default=0, ge=-100, le=100)
     tiers: list[Tier] = Field(default_factory=list, max_length=10)
     peakSchedule: list[PeakPeriod] = Field(default_factory=list, max_length=10)
@@ -175,12 +177,18 @@ class Gas(_Model):
         return _date(v)
 
 
+class Phone(Gas):
+    # v1.71.0: a variable bill like the gas, debited by default
+    payment: Payment = Field(default_factory=Payment)
+
+
 class Utilities(_Model):
     electricity: Electricity = Field(default_factory=Electricity)
     water: Water = Field(default_factory=Water)
     internet: Internet = Field(default_factory=Internet)
     rent: Rent = Field(default_factory=Rent)
     gas: Gas = Field(default_factory=Gas)
+    phone: Phone = Field(default_factory=Phone)
 
 
 class Contract(_Model):

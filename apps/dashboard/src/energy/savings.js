@@ -3,8 +3,8 @@
 // Pure functions, unit-tested with node (tests/savings.test.mjs). What a day "saves" is an allocation: the salary and
 // the fixed parts are the same every day of a month, so from one day to the next only the electricity changes it.
 import { payments, bonusDate, bonusKey } from './income.js'
-import { elecBill } from './bills.js'
-import { rentOfDay, subscriptionsOfDay, waterOfDay, internetOfDay, elecOn, gasOfDay, gasOfMonth } from './tariff.js'
+import { elecBill, variableEstimated } from './bills.js'
+import { rentOfDay, subscriptionsOfDay, waterOfDay, internetOfDay, elecOn, gasOfDay, phoneOfDay, standingOfDay } from './tariff.js'
 
 const pad2 = n => String(n).padStart(2, '0')
 const keyOfDay = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` }
@@ -26,10 +26,10 @@ export function salaryByMonth(income, todayMs) {
 export function spentOfDay(dayMs, bill, contract, estElec = null) {
   const el = contract?.utilities?.electricity, mb = elecOn(contract, dayMs) ? elecBill(contract, dayMs) : null
   // v1.70.0: a month's electricity bill entered by hand: its share of the day (the months before the measurements)
-  const elec = !elecOn(contract, dayMs) ? 0 : mb != null ? mb / new Date(new Date(dayMs).getFullYear(), new Date(dayMs).getMonth() + 1, 0).getDate() : estElec ?? (el.standingChargePerDay || 0)
+  const elec = !elecOn(contract, dayMs) ? 0 : mb != null ? mb / new Date(new Date(dayMs).getFullYear(), new Date(dayMs).getMonth() + 1, 0).getDate() : estElec ?? standingOfDay(el, dayMs)
   const base = bill != null ? bill : waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) + elec
-  // v1.69.0: plus the gas (its month's bill, or its estimate, spread over the month)
-  return base + rentOfDay(dayMs, contract) + gasOfDay(dayMs, contract) + subscriptionsOfDay(dayMs, contract).reduce((a, x) => a + x.amount, 0)
+  // v1.69.0: plus the gas; v1.71.0: and the phone (its month's bill, or its estimate, spread over the month)
+  return base + rentOfDay(dayMs, contract) + gasOfDay(dayMs, contract) + phoneOfDay(dayMs, contract) + subscriptionsOfDay(dayMs, contract).reduce((a, x) => a + x.amount, 0)
 }
 
 // The average electricity (with its standing charge) of the days measured among the 30 before todayMs, or null.
@@ -59,9 +59,9 @@ export function savingsOverDays(fromMs, toMs, billOf, contract, salMap, estElec 
     const est = bill == null && !(elecOn(contract, t) && elecBill(contract, t) != null)   // v1.70.0: a bill entered is data
     if (est) missing++
     const s = salaryOfDay(t, salMap), x = spentOfDay(t, bill, contract, estElec)
-    // gasEstimated (v1.69.0): a month gone whose gas bill is not entered (its estimate counts): shown as partial;
+    // gasEstimated (v1.69.0; v1.71.0: gas or phone): a month gone whose variable bill is not entered (its estimate counts): shown as partial;
     // the current month's bill cannot have come yet, its estimate is not a gap
-    days.set(key, { salary: s, spent: x, saved: s == null ? null : s - x, estimated: est, gasEstimated: !!contract?.utilities?.gas?.enabled && new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= toMs && gasOfMonth(t, contract).estimated })
+    days.set(key, { salary: s, spent: x, saved: s == null ? null : s - x, estimated: est, gasEstimated: new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= toMs && variableEstimated(t, contract) })
     spent += x
     if (s != null) { salary += s; withSalary++ }
   }
@@ -96,7 +96,7 @@ export function yearForecast(todayMs, billOf, contract, salMap, income, elecOf =
     const bill = future ? null : billOf(key)
     const billed = elecOn(contract, t) && elecBill(contract, t) != null
     if (!future && bill == null && !billed && t !== today) noData++
-    if (!future && contract?.utilities?.gas?.enabled && gasOfMonth(t, contract).estimated && new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= today) noGas.add(key.slice(0, 7))
+    if (!future && variableEstimated(t, contract) && new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() <= today) noGas.add(key.slice(0, 7))
     // v1.70.0: today counts at least its estimate (its bill so far grows all day; without this the year would dip
     // every morning and climb back by midnight)
     if (t === today) spent += Math.max(spentOfDay(t, bill, contract, estElec), estElec == null && avgBill != null ? spentOfDay(t, avgBill, contract) : spentOfDay(t, null, contract, estElec))

@@ -1,4 +1,4 @@
-import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen, internetOfDay, monthExtras, rentOfDay } from '../src/energy/tariff.js'
+import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen, internetOfDay, monthExtras, rentOfDay, standingOfDay } from '../src/energy/tariff.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6
 const ms = (y, m, d) => new Date(y, m - 1, d).getTime()
@@ -9,7 +9,7 @@ const C = (water = {}, elec = {}) => ({ utilities: {
 // electricity, unchanged without a date
 ok(near(energyCost(100, 130, C()), 20 * 30 + 10 * 40), `tiers across the 120 kWh band: ${energyCost(100, 130, C())}`)
 ok(near(dayCost(10, 0, C()), 350), `a day without date has no water: ${dayCost(10, 0, C())}`)
-ok(near(energyCost(0, 10, C({}, { adjustPerKwh: -2.5 })), 275), 'per-kWh adjustment (fuel cost, renewables) added to every kWh, may be negative')
+ok(near(energyCost(0, 10, C({}, { adjustPerKwh: -2.5 })), 300), 'v1.71.0: no per-kWh adjustment any more (a stored one is ignored)')
 
 // water: bimonthly bills on the 20th, from the reference 2026-11-20
 const p = waterPeriodOf(ms(2026, 12, 1), C())
@@ -62,4 +62,8 @@ const ex = monthExtras(ms(2026, 12, 1), 31, RS)
 ok(near(ex.rent, 93000) && near(ex.subs.find(x => x.id === 's1').amount, 1490) && near(ex.subs.find(x => x.id === 's2').amount, 7700 * 16 / 31), `month: rent, a subscription, another from the 16th (¥${ex.total.toFixed(0)})`)
 ok(near(dayCost(10, 0, RS, ms(2026, 12, 5)), dayCost(10, 0, C(), ms(2026, 12, 5))) && rentOfDay(ms(2026, 11, 30), RS) === 0, 'not in the day; no rent before its start')
 
+// v1.71.0: a monthly base fee, a day carrying base / days of its month; it replaces the standing charge per day
+{ const B = { utilities: { electricity: { enabled: true, standingChargePerDay: 50, baseFeePerMonth: 930, tiers: [{ from: 0, to: null, ratePerKwh: 30 }] } } }
+  ok(near(standingOfDay(B.utilities.electricity, new Date(2026, 10, 5).getTime()), 31) && near(monthCost(0, 30, B, new Date(2026, 10, 1).getTime()).standing, 930), 'base fee: ¥930 in November, ¥31 a day')
+  ok(near(standingOfDay({ standingChargePerDay: 50 }, 0), 50), 'without a base fee: the old standing charge per day') }
 console.log('FAILS:', f); process.exit(f ? 1 : 0)
