@@ -126,3 +126,12 @@ def test_fixed_salary():
     assert out["income"]["salary"]["fixed"] is True and out["income"]["salary"]["fixedAmount"] == 300000
     with pytest.raises(Exception):
         contracts.ContractList(**{**OK, "income": {"salary": {"fixedAmount": -1}}})
+
+
+def test_rent_and_subscriptions():
+    c = {**OK["list"][0], "utilities": {**OK["list"][0]["utilities"], "rent": {"enabled": True, "provider": "Agency", "amountPerMonth": 93000}},
+         "subscriptions": [{"id": "s1", "name": "Netflix", "amountPerMonth": 1490}]}
+    out = contracts.ContractList(**{**OK, "list": [c]}).model_dump(by_alias=True)
+    assert out["list"][0]["utilities"]["rent"]["amountPerMonth"] == 93000 and out["list"][0]["subscriptions"][0]["name"] == "Netflix"
+    with pytest.raises(Exception):
+        contracts.ContractList(**{**OK, "list": [{**c, "subscriptions": [{"id": "s1"}, {"id": "s1"}]}]})

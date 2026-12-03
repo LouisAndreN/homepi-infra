@@ -95,6 +95,32 @@ class Internet(_Model):
         return _date(v)
 
 
+class Rent(_Model):
+    # v1.64.0: a fixed amount per month (counted in the month, not in the day)
+    enabled: bool = False
+    provider: str = Field(default="", max_length=60)   # landlord or agency
+    startDate: str = ""
+    amountPerMonth: float = Field(default=0, ge=0, le=10_000_000)
+
+    @field_validator("startDate", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
+
+
+class Subscription(_Model):
+    # v1.64.0: any subscription, a name and an amount per month
+    id: str = Field(min_length=1, max_length=40, pattern=ID)
+    name: str = Field(default="", max_length=60)
+    amountPerMonth: float = Field(default=0, ge=0, le=10_000_000)
+    startDate: str = ""
+
+    @field_validator("startDate", mode="before")
+    @classmethod
+    def _dates(cls, v):
+        return _date(v)
+
+
 class Gas(_Model):
     enabled: bool = False
 
@@ -103,6 +129,7 @@ class Utilities(_Model):
     electricity: Electricity = Field(default_factory=Electricity)
     water: Water = Field(default_factory=Water)
     internet: Internet = Field(default_factory=Internet)
+    rent: Rent = Field(default_factory=Rent)
     gas: Gas = Field(default_factory=Gas)
 
 
@@ -111,6 +138,14 @@ class Contract(_Model):
     name: str = Field(default="", max_length=60)
     currency: Literal["JPY"] = "JPY"
     utilities: Utilities = Field(default_factory=Utilities)
+    subscriptions: List[Subscription] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def _unique_subs(self):
+        ids = [x.id for x in self.subscriptions]
+        if len(set(ids)) != len(ids):
+            raise ValueError("subscription ids must be unique")
+        return self
 
 
 # --- Income (v1.60.0): salary and bonuses, entered by hand as they are received -----------------------------

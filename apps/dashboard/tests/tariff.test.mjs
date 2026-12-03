@@ -1,4 +1,4 @@
-import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen, internetOfDay } from '../src/energy/tariff.js'
+import { energyCost, dayCost, monthCost, waterPeriodOf, waterOfDay, waterOfDays, dailyCosts, elecOn, cumulativeYen, internetOfDay, monthExtras, rentOfDay } from '../src/energy/tariff.js'
 let f = 0; const ok = (c, m) => { if (!c) f++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const near = (a, b) => Math.abs(a - b) < 1e-6
 const ms = (y, m, d) => new Date(y, m - 1, d).getTime()
@@ -54,5 +54,12 @@ const N = C({}, {}); N.utilities.internet = { enabled: true, startDate: '2026-12
 ok(internetOfDay(ms(2026, 12, 9), N) === 0 && near(internetOfDay(ms(2026, 12, 10), N), 200), 'internet: nothing before its start, then ¥6200 / 31 days')
 ok(near(monthCost(0, 31, N, ms(2026, 12, 1)).internet, 22 * 200), 'month: internet from its start date')
 ok(near(cumulativeYen(1440, 10, 50, N, ms(2026, 12, 10)).total, dayCost(10, 50, N, ms(2026, 12, 10))) && near(cumulativeYen(720, 0, 0, N, ms(2026, 12, 10)).internet, 100), 'day in yen: internet spread over the day')
+
+// rent and subscriptions (v1.64.0): in the month, not in the day
+const RS = C(); RS.utilities.rent = { enabled: true, startDate: '2026-12-01', amountPerMonth: 93000 }
+RS.subscriptions = [{ id: 's1', name: 'Netflix', amountPerMonth: 1490 }, { id: 's2', name: 'Gym', amountPerMonth: 7700, startDate: '2026-12-16' }]
+const ex = monthExtras(ms(2026, 12, 1), 31, RS)
+ok(near(ex.rent, 93000) && near(ex.subs.find(x => x.id === 's1').amount, 1490) && near(ex.subs.find(x => x.id === 's2').amount, 7700 * 16 / 31), `month: rent, a subscription, another from the 16th (¥${ex.total.toFixed(0)})`)
+ok(near(dayCost(10, 0, RS, ms(2026, 12, 5)), dayCost(10, 0, C(), ms(2026, 12, 5))) && rentOfDay(ms(2026, 11, 30), RS) === 0, 'not in the day; no rent before its start')
 
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

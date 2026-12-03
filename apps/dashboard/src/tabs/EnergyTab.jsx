@@ -13,7 +13,7 @@ import { useWeather, useForecast } from '../hooks/useWeather.js'
 import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
-import { dayCost, monthCost, waterOfDay, waterPeriodOf, cumulativeYen } from '../energy/tariff.js'
+import { dayCost, monthCost, monthExtras, waterOfDay, waterPeriodOf, cumulativeYen } from '../energy/tariff.js'
 import { payments, withAmount } from '../energy/income.js'
 import { isOffDay } from '../energy/jpHolidays.js'
 import { expandRoutines } from '../energy/routines.js'
@@ -257,6 +257,14 @@ export const WATER_C = '#5AAEFF', ELEC_C = '#FFD54F', AREA_OPACITY = 0.3   // v1
 // v1.60.0: internet purple; a fixed amount (water, internet) a solid area, a part that follows the consumption
 // (electricity) fine hatching; the day chart's areas much lighter than the month's bars
 export const INTERNET_C = '#B48CFF', AREA_OPACITY_DAY = 0.1, HATCH_OPACITY_DAY = 0.45, HATCH_OPACITY_MONTH = 1
+// rent and subscriptions (v1.64.0): in the month only; their icons drawn in their colours like the internet's
+export const RENT_C = '#FF9E7A', SUBS_C = '#4FD1C5'
+export const HomeIcon = () => (
+  <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: '-0.15em' }} fill="none" stroke={RENT_C} strokeWidth="2.2" strokeLinejoin="round">
+    <path d="M3 11l9-7 9 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></svg>)
+export const SubIcon = () => (
+  <svg width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: '-0.15em' }} fill="none" stroke={SUBS_C} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20 12a8 8 0 0 1-14 5.3" /><path d="M4 12a8 8 0 0 1 14-5.3" /><path d="M18 3v4h-4" /><path d="M6 21v-4h4" /></svg>)
 // the month's bars (v1.63.0): their parts stronger than the day chart's areas
 export const BAR_OPACITY = 0.6
 // the internet's icon in its purple (v1.61.0): the 🌐 emoji is blue on every system and cannot be recoloured
@@ -770,6 +778,10 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
   const lab=t=><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>{t}</div>
   const nf={startDate:'',amountPerMonth:0,...(form.utilities.internet||{}),enabled:!!form.utilities.internet?.enabled}
   const setN=patch=>setForm(f=>({...f,utilities:{...f.utilities,internet:{startDate:'',amountPerMonth:0,...(f.utilities.internet||{}),...patch}}}))
+  const rf={provider:'',startDate:'',amountPerMonth:0,...(form.utilities.rent||{}),enabled:!!form.utilities.rent?.enabled}
+  const setR=patch=>setForm(f=>({...f,utilities:{...f.utilities,rent:{provider:'',startDate:'',amountPerMonth:0,...(f.utilities.rent||{}),...patch}}}))
+  const subs=form.subscriptions||[]
+  const setSubs=list=>setForm(f=>({...f,subscriptions:list}))
   // the income is edited here and saved with the contract; null when the Pi's copy could not be read
   const [inc,setInc]=useState(()=>income?JSON.parse(JSON.stringify(income)):null)
 
@@ -876,6 +888,33 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
             <div>{lab('Amount per month (¥)')}
               <input type="number" style={S} value={nf.amountPerMonth||''} placeholder="e.g. 6200" onChange={e=>setN({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
           </div></>}
+        </div>
+
+        {/* Rent (v1.64.0): a fixed amount per month, in the month's bars and total (not in the day) */}
+        <div style={{marginBottom:'var(--sp-4)'}}>
+          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:RENT_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
+            <input type="checkbox" checked={!!rf.enabled} onChange={e=>setR({enabled:e.target.checked})}/><HomeIcon/> Rent</label>
+          {rf.enabled&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'var(--sp-2)'}}>
+            <div>{lab('Landlord or agency')}<input style={S} value={rf.provider||''} onChange={e=>setR({provider:e.target.value})}/></div>
+            <div>{lab('Start date')}<input type="date" style={S} value={rf.startDate||''} onChange={e=>setR({startDate:e.target.value})}/></div>
+            <div>{lab('Amount per month (¥)')}<input type="number" style={S} value={rf.amountPerMonth||''} onChange={e=>setR({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
+          </div>}
+        </div>
+
+        {/* Subscriptions (v1.64.0): any, a name and an amount per month */}
+        <div style={{marginBottom:'var(--sp-4)'}}>
+          <div style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:SUBS_C,marginBottom:'var(--sp-2)'}}><SubIcon/> Subscriptions</div>
+          {subs.map((x,i)=>(
+            <div key={x.id} style={{display:'grid',gridTemplateColumns:'1fr 100px 130px 24px',gap:'var(--sp-2)',marginBottom:4}}>
+              <input style={S} value={x.name||''} placeholder="Name" aria-label="Subscription name" onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,name:e.target.value}:y))}/>
+              <input type="number" style={S} value={x.amountPerMonth||''} placeholder="¥/month" aria-label="Amount per month" onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,amountPerMonth:parseFloat(e.target.value)||0}:y))}/>
+              <input type="date" style={S} value={x.startDate||''} title="Start date (optional)" aria-label="Start date" onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,startDate:e.target.value}:y))}/>
+              <button onClick={()=>setSubs(subs.filter((_,j)=>j!==i))} aria-label="Remove subscription" style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer'}}>✕</button>
+            </div>
+          ))}
+          <button onClick={()=>setSubs([...subs,{id:`s${Date.now().toString(36)}`,name:'',amountPerMonth:0,startDate:''}])} className="hp-focus-visible"
+            style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer'}}>+ Add subscription</button>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginTop:4}}>Rent and subscriptions count in the month (its bars, its total, what is left of the salary), not in the day chart.</div>
         </div>
 
         {/* Income (v1.60.0): salary and bonuses, kept on the Pi only */}
@@ -1001,12 +1040,14 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
   // v1.63.0: the current month's total is the bars' own projection (today at the day chart's prediction)
   const monthTotal = isCurrent ? (acc.at(-1)?.cumProj ?? proj) : soFar
   const gap = limit > 0 && limitDays === nDays ? monthTotal / limit - 1 : null
-  const costEnd = monthCost(monthTotal, nDays, contract, first.getTime())   // with the month's water (v1.53.0)
-  const costLimit = limit > 0 ? monthCost(limit, nDays, contract, first.getTime()) : null
+  // the month's bill up to day d: electricity, water, internet (monthCost) and (v1.64.0) rent and subscriptions
+  const withExtras = (c, d) => { if (!c) return c; const x = monthExtras(first.getTime(), d, contract); return { ...c, rent: x.rent, subs: x.subsTotal, subList: x.subs, total: c.total + x.total } }
+  const costEnd = withExtras(monthCost(monthTotal, nDays, contract, first.getTime()), nDays)   // with the month's water (v1.53.0)
+  const costLimit = limit > 0 ? withExtras(monthCost(limit, nDays, contract, first.getTime()), nDays) : null
   // in yen when electricity is priced this month (v1.56.0): each bar is the bill up to that day, its water and its
   // electricity stacked; the limit and the projection priced the same way
   const yen = !!monthCost(0, nDays, contract, first.getTime())
-  const billTo = (d, kwh) => isNum(kwh) ? monthCost(kwh, d, contract, first.getTime()) : null
+  const billTo = (d, kwh) => isNum(kwh) ? withExtras(monthCost(kwh, d, contract, first.getTime()), d) : null
   const V = (d, kwh) => !isNum(kwh) ? kwh : yen ? billTo(d, kwh).total : kwh
 
   const k = useChartK()
@@ -1073,22 +1114,28 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                     {/* yen (v1.56.0): the water at the bottom, the electricity above it, in the day chart's colours */}
                     {/* v1.60.0: internet, then water (solid), then electricity (hatched); a partial day or today fainter */}
                     {isNum(r.cum) && r.cum > 0 && (yen ? (() => { const b = billTo(r.d, r.cum), f = r.partial ? 0.45 : r.today ? 0.75 : 1
-                      const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
+                      // v1.64.0, bottom up: rent, subscriptions, internet, water, electricity
+                      const yR = Y(b.rent), yS = Y(b.rent + b.subs), yN = Y(b.rent + b.subs + b.internet), yW = Y(b.rent + b.subs + b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
                         <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={BAR_OPACITY * f} />
-                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yN} width={bw} height={Math.max(0, yS - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yS} width={bw} height={Math.max(0, yR - yS)} fill={SUBS_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yR} width={bw} height={Math.max(0, B - yR)} fill={RENT_C} opacity={BAR_OPACITY * f} />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />)}
                     {/* projected days (v1.61.0, yen): the same three parts stacked under a dashed outline; v1.62.0: nearly
                         as strong as the measured days (0.45 was lost among the outlines), the outline in the accent */}
                     {r.future && isNum(r.cumProj) && (yen ? (() => { const b = billTo(r.d, r.cumProj), f = 0.8
-                      const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
+                      // v1.64.0, bottom up: rent, subscriptions, internet, water, electricity
+                      const yR = Y(b.rent), yS = Y(b.rent + b.subs), yN = Y(b.rent + b.subs + b.internet), yW = Y(b.rent + b.subs + b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
                         <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={BAR_OPACITY * f} />
-                        <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yN} width={bw} height={Math.max(0, yS - yN)} fill={INTERNET_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yS} width={bw} height={Math.max(0, yR - yS)} fill={SUBS_C} opacity={BAR_OPACITY * f} />
+                        <rect x={xb} y={yR} width={bw} height={Math.max(0, B - yR)} fill={RENT_C} opacity={BAR_OPACITY * f} />
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, B - Y(b.total))} rx={Math.min(3, bw / 3)} fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="4 2" />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
@@ -1113,18 +1160,23 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             {/* yen (v1.63.0): above the total's line, at the left, the total and its gap to the reference; under it,
                 one line per part, then the salary and what is left */}
             {yen && costEnd && monthTotal > 0 && (() => {
-              const d = costLimit?.total > 0 && isNum(gap) ? costEnd.total / costLimit.total - 1 : null
+              // v1.64.0: the gap measured on the electricity, the only part that differs from the reference (the fixed
+              // ones are the same in both, and with the rent they shrank the percentage to almost nothing)
+              const dy = costLimit && isNum(gap) ? costEnd.total - costLimit.total : null
+              const d = isNum(dy) && costLimit.elec > 0 ? dy / costLimit.elec : null
               const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
               return <>
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
                   { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' },
                   ...(isCurrent ? [{ text: ' predicted', ...grey }] : []),
-                  ...(isNum(d) ? [{ text: ` (${d > 0 ? '+' : ''}${Math.round(d * 100)}%)`, fill: gapColor(d), bold: true, size: 'var(--fs-sm)' }, { text: ` vs ${fmtYen(costLimit.total)}`, ...grey }] : []),
+                  ...(isNum(d) ? [{ text: ` ${dy >= 0 ? '+' : '−'}${fmtYen(Math.abs(dy))} (${d > 0 ? '+' : ''}${Math.round(d * 100)}% ⚡)`, fill: gapColor(d), bold: true, size: 'var(--fs-sm)' }, { text: ` vs ${fmtYen(costLimit.total)}`, ...grey }] : []),
                 ] }]} />
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="below-right" lines={[
                   { parts: [{ text: `⚡${fmtYen(costEnd.elec)}`, ...big }, { text: `  ${monthTotal.toFixed(1)}kWh`, ...grey }, ...(isNum(gap) ? [{ text: ` vs ${limit.toFixed(1)}kWh`, ...grey }] : [])] },
                   ...(costEnd.water > 0 ? [{ parts: [{ text: `💧${fmtYen(costEnd.water)}`, ...big }] }] : []),
                   ...(costEnd.internet > 0 ? [{ parts: [{ text: <><NetIcon />{fmtYen(costEnd.internet)}</>, ...big }] }] : []),
+                  ...(costEnd.rent > 0 ? [{ parts: [{ text: <><HomeIcon />{fmtYen(costEnd.rent)}</>, ...big }, { text: '  rent', ...grey }] }] : []),
+                  ...costEnd.subList.filter(x => x.amount > 0).map(x => ({ parts: [{ text: <><SubIcon />{fmtYen(x.amount)}</>, ...big }, { text: `  ${x.name || 'subscription'}`, ...grey }] })),
                   ...(isNum(salary) ? [{ parts: [{ text: `💴${fmtYen(salary)}`, ...big }, { text: '  last month\'s salary', ...grey }] },
                     { parts: [{ text: `= ${fmtYen(left)}`, bold: true, size: 'var(--fs-sm)', fill: left >= 0 ? 'var(--ok)' : 'var(--danger)' }, { text: '  left after these bills', ...grey }] }] : []),
                 ]} />
@@ -1132,7 +1184,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             })()}
             {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
               !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
-              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}</>, value: '', stroke: 'transparent' } })(),
+              !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}{b.rent > 0 && <> + <HomeIcon />{fmtYen(b.rent)}</>}{b.subs > 0 && <> + <SubIcon />{fmtYen(b.subs)}</>}</>, value: '', stroke: 'transparent' } })(),
               cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
               isNum(cur.cumLim) && { label: 'Limit up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumLim))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
               !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
@@ -1149,6 +1201,8 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
             { label: 'Electricity (by use)', swatch: <span style={{ width: 10, height: 10, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 3px)`, display: 'inline-block', borderRadius: 2 }} /> },
             { label: 'Water (fixed)', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
             ...(contract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 10, height: 10, background: INTERNET_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.utilities?.rent?.enabled ? [{ label: 'Rent (fixed)', swatch: <span style={{ width: 10, height: 10, background: RENT_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.subscriptions?.length ? [{ label: 'Subscriptions (fixed)', swatch: <span style={{ width: 10, height: 10, background: SUBS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
           ] : [{ label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
           { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
           { label: 'Limit (best similar days)', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },

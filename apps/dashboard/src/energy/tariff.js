@@ -78,6 +78,30 @@ export function internetOfDay(dayMs, contract) {
   const d = new Date(dayMs)
   return n.amountPerMonth / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
 }
+// ── Rent and subscriptions (v1.64.0): fixed amounts per month, like the internet. Counted in the month (its bars,
+// its total, what is left of the salary), not in the day: some five times a day's electricity, they would flatten it.
+const perDayOfMonth = (amount, dayMs) => { const d = new Date(dayMs); return amount / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() }
+export function rentOfDay(dayMs, contract) {
+  const r = contract?.utilities?.rent
+  if (!r?.enabled || !(r.amountPerMonth > 0) || !isNum(dayMs) || !started(r, dayMs)) return 0
+  return perDayOfMonth(r.amountPerMonth, dayMs)
+}
+export function subscriptionsOfDay(dayMs, contract) {
+  return (contract?.subscriptions || []).filter(x => x.amountPerMonth > 0 && isNum(dayMs) && started(x, dayMs))
+    .map(x => ({ id: x.id, name: x.name, amount: perDayOfMonth(x.amountPerMonth, dayMs) }))
+}
+// The month's rent and subscriptions from monthStartMs over `days` days: { rent, subs: [{ id, name, amount }], subsTotal, total }
+export function monthExtras(monthStartMs, days, contract) {
+  let rent = 0; const subs = new Map()
+  for (let i = 0; i < days; i++) {
+    const d = new Date(monthStartMs); d.setDate(d.getDate() + i); const t = d.getTime()
+    rent += rentOfDay(t, contract)
+    for (const x of subscriptionsOfDay(t, contract)) { const o = subs.get(x.id) || { id: x.id, name: x.name, amount: 0 }; o.amount += x.amount; subs.set(x.id, o) }
+  }
+  const list = [...subs.values()], subsTotal = list.reduce((a, x) => a + x.amount, 0)
+  return { rent, subs: list, subsTotal, total: rent + subsTotal }
+}
+
 // The fixed parts of a day (¥): water + internet, each 0 when off
 export const fixedOfDay = (dayMs, contract) => ({ water: waterOfDay(dayMs, contract), internet: internetOfDay(dayMs, contract) })
 
