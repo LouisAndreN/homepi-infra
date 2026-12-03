@@ -118,3 +118,11 @@ def test_names_and_account():
     out = contracts.ContractList(**data).model_dump(by_alias=True)
     assert out["list"][0]["utilities"]["electricity"]["provider"] == "TEPCO" and out["list"][0]["utilities"]["water"]["provider"] == ""
     assert out["income"]["account"] == {"balance": 1234567, "asOf": "2026-12-03"} and out["income"]["salary"]["company"] == "ACME"
+
+
+def test_fixed_salary():
+    inc = {"salary": {"enabled": True, "fixed": True, "fixedAmount": 300000}}
+    out = contracts.ContractList(**{**OK, "income": inc}).model_dump(by_alias=True)
+    assert out["income"]["salary"]["fixed"] is True and out["income"]["salary"]["fixedAmount"] == 300000
+    with pytest.raises(Exception):
+        contracts.ContractList(**{**OK, "income": {"salary": {"fixedAmount": -1}}})

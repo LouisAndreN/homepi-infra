@@ -45,6 +45,7 @@ export function bonusDate(y, b) {
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const bonusLabel = (b, y) => `Bonus ${MONTH_NAMES[(b.month || 1) - 1]} ${y}`   // v1.61.0: no name to type
 
+// Salary: fixed (v1.62.0) = the same amount every pay day, entered once (fixedAmount); else entered month by month.
 // Every pay day from the start dates up to today (at most `months` back), newest first:
 // { kind: 'salary'|'bonus', key, date, label, amount (null when not entered) }
 // upcoming (v1.61.0): also the next pay day of each, flagged upcoming, so an amount can be entered before it
@@ -52,6 +53,8 @@ const bonusLabel = (b, y) => `Bonus ${MONTH_NAMES[(b.month || 1) - 1]} ${y}`   /
 export function payments(income, todayMs, months = 24, { upcoming = false } = {}) {
   const out = [], today = new Date(todayMs), oldest = new Date(today.getFullYear(), today.getMonth() - months + 1, 1).getTime()
   const sal = income?.salary
+  // v1.62.0: a fixed salary (fixed + fixedAmount) is that amount every pay day, entered once
+  const salAmount = key => sal.fixed ? (sal.fixedAmount > 0 ? sal.fixedAmount : null) : sal.amounts?.[key] ?? null
   if (sal?.enabled) {
     const from = Math.max(oldest, ymdMs(sal.startDate) ?? oldest)
     for (let i = 0; i < months; i++) {
@@ -59,14 +62,14 @@ export function payments(income, todayMs, months = 24, { upcoming = false } = {}
       const date = salaryDate(first.getFullYear(), first.getMonth(), sal.payDay)
       if (date == null || date > todayMs || date < from) continue
       const key = monthKey(first.getFullYear(), first.getMonth())
-      out.push({ kind: 'salary', key, date, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: sal.amounts?.[key] ?? null })
+      out.push({ kind: 'salary', key, date, fixed: !!sal.fixed, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: salAmount(key) })
     }
     if (upcoming) for (let i = 0; i <= 1; i++) {   // this month's pay day if still ahead, else next month's
       const first = new Date(today.getFullYear(), today.getMonth() + i, 1)
       const date = salaryDate(first.getFullYear(), first.getMonth(), sal.payDay)
       if (date == null || date <= todayMs || date < (ymdMs(sal.startDate) ?? 0)) continue
       const key = monthKey(first.getFullYear(), first.getMonth())
-      out.push({ kind: 'salary', key, date, upcoming: true, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: sal.amounts?.[key] ?? null })
+      out.push({ kind: 'salary', key, date, upcoming: true, fixed: !!sal.fixed, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: salAmount(key) })
       break
     }
   }

@@ -668,7 +668,7 @@ function IncomeEditor({ inc, setInc, S, lab }) {
   const setSal = patch => setInc(i => ({ ...i, salary:{ ...sal, ...(i.salary || {}), ...patch } }))
   const setBon = patch => setInc(i => ({ ...i, bonuses:{ ...bon, ...(i.bonuses || {}), ...patch } }))
   const setAcc = patch => setInc(i => ({ ...i, account:{ ...acc, ...(i.account || {}), ...patch } }))
-  const pays = payments(inc, Date.now(), 12, { upcoming:true })
+  const pays = payments(inc, Date.now(), 12, { upcoming:true }).filter(p => !(p.kind === 'salary' && p.fixed))   // a fixed salary has no rows
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
   const num = v => { const x = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(x) ? x : null }
   const today = new Date().toISOString().slice(0, 10)
@@ -690,7 +690,8 @@ function IncomeEditor({ inc, setInc, S, lab }) {
   }
   return (
     <div style={{ marginBottom:'var(--sp-4)' }}>
-      <label style={sec}><input type="checkbox" checked={!!sal.enabled} onChange={e => setSal({ enabled:e.target.checked })}/>💴 Salary</label>
+      {/* switched on without a start date: from this month (else the last 12 months would all be asked for) */}
+      <label style={sec}><input type="checkbox" checked={!!sal.enabled} onChange={e => setSal({ enabled:e.target.checked, ...(e.target.checked && !sal.startDate ? { startDate:today.slice(0, 8) + '01' } : {}) })}/>💴 Salary</label>
       {sal.enabled && <div style={{ marginBottom:'var(--sp-3)' }}>
         <div style={{ marginBottom:'var(--sp-2)' }}>{lab('Company')}<input style={S} value={sal.company || ''} onChange={e => setSal({ company:e.target.value })}/></div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'var(--sp-2)' }}>
@@ -703,6 +704,14 @@ function IncomeEditor({ inc, setInc, S, lab }) {
               onChange={e => setSal({ payDay:{ ...sal.payDay, day:parseInt(e.target.value, 10) || null } })}/></div>}
         </div>
         {ruleMissing && <div style={{ fontSize:'var(--fs-2xs)', color:'var(--warn)', marginTop:4 }}>Set the day of the month to list the pay days.</div>}
+        {/* v1.62.0: a fixed salary is entered once; a varying one month by month in the list below */}
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)', alignItems:'end', marginTop:'var(--sp-2)' }}>
+          <label style={{ display:'flex', alignItems:'center', gap:'var(--sp-2)', fontSize:'var(--fs-xs)', color:'var(--text2)', cursor:'pointer', paddingBottom:8 }}>
+            <input type="checkbox" checked={!!sal.fixed} onChange={e => setSal({ fixed:e.target.checked })}/>The same amount every month</label>
+          {sal.fixed && <div>{lab('Amount received (¥)')}
+            <input inputMode="numeric" style={{ ...S, borderColor: !(sal.fixedAmount > 0) ? 'var(--warn)' : undefined }} value={sal.fixedAmount ?? ''} placeholder="missing"
+              onChange={e => setSal({ fixedAmount:num(e.target.value) })}/></div>}
+        </div>
       </div>}
       <div style={{ ...sec, cursor:'default' }}>🎁 Bonuses
         <select style={{ ...S, width:'auto', marginLeft:'auto' }} value={bon.enabled ? bon.items.length : 0} onChange={e => setCount(parseInt(e.target.value, 10))} aria-label="Bonuses per year">
@@ -723,7 +732,7 @@ function IncomeEditor({ inc, setInc, S, lab }) {
         ))}
       </div>}
       {pays.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
-        {lab('Received (the last 12 months, and the next pay days)')}
+        {lab(sal.fixed ? 'Bonuses received (and the next ones)' : 'Received (the last 12 months, and the next pay days)')}
         {pays.map(amountRow)}
       </div>}
       <div style={{ ...sec, color:'var(--text)', cursor:'default' }}>🏦 Account</div>
@@ -789,7 +798,10 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
 
         {/* Electricity section */}
         <div style={{marginBottom:'var(--sp-4)'}}>
-          <div style={{fontSize:'var(--fs-sm)',fontWeight:700,color:ELEC_C,marginBottom:'var(--sp-3)'}}>⚡ Electricity</div>
+          {/* v1.62.0: electricity can be switched off like the others (the charts then stay in kWh) */}
+          <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:ELEC_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
+            <input type="checkbox" checked={el.enabled!==false} onChange={e=>setEl({enabled:e.target.checked})}/>⚡ Electricity</label>
+          {el.enabled!==false&&<>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
             <div>{lab('Company')}<input style={S} value={el.provider||''} placeholder="e.g. TEPCO" onChange={e=>setEl({provider:e.target.value})}/></div>
             <div>{lab('Plan (optional)')}<input style={S} value={el.plan||''} onChange={e=>setEl({plan:e.target.value})}/></div>
@@ -817,6 +829,7 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
           ))}
           <button onClick={()=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:[...f.utilities.electricity.tiers,{id:mkTierId(),label:`Tier ${f.utilities.electricity.tiers.length+1}`,from:f.utilities.electricity.tiers.at(-1)?.to||0,to:null,ratePerKwh:31}]}}}))}
             className="hp-focus-visible" style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer',marginBottom:'var(--sp-3)'}}>+ Add tier</button>
+          </>}
         </div>
 
         {/* Water section (v1.53.0): the bill (fixed part + usage + sewerage), spread over its period */}
@@ -939,7 +952,7 @@ const MPAD = { top: 10, right: 14, bottom: 36, left: 50 }
 const keyOfYmd = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`
 const msOfKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getTime() }
 
-function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 }) {
+function MonthChart({ energy, weather, routines, contract, minCoverage, todayPred = null, H = 260 }) {
   const { byKey, days, archiveSince } = energy
   const now = new Date(), todayMs = midnightOf(now).getTime(), todayKey = dayKeyOf(new Date(todayMs))
   const [offset, setOffset] = useState(0)                     // 0 = this month, -1 = last month...
@@ -965,11 +978,17 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
     return similarTotals({ targets, pool, featuresOf, todayMs, poolDays: ENERGY.similarPoolDays, k: ENERGY.similarDays })
   }, [days, weather.hours, routines, y, m, nDays, todayMs, todayKey, minCoverage])
 
+  // v1.62.0: today projected at the day chart's prediction (one figure for both charts); a day to come without
+  // similar days at the median of the last 28 complete days, so the month still has a projection
+  const fallback = useMemo(() => {
+    const v = days.filter(d => d.coverage >= minCoverage && d.key < todayKey).slice(-28).map(d => d.kwh).sort((a, b) => a - b)
+    return v.length ? v[Math.floor(v.length / 2)] : null
+  }, [days, minCoverage, todayKey])
   const rows = Array.from({ length: nDays }, (_, i) => {
     const key = keyOfYmd(y, m, i + 1), e = byKey.get(key), lim = totals.get(key)
     const future = isCurrent && i + 1 > elapsed, today = isCurrent && i + 1 === elapsed
     return { d: i + 1, key, kwh: e?.kwh ?? null, coverage: e?.coverage ?? null, lim, future, today, partial: !!e && !today && e.coverage < minCoverage,
-      kinds: weather.kinds?.get(key) || [] }
+      kinds: weather.kinds?.get(key) || [], pred: today ? todayPred : null, fallback }
   })
   const acc = monthCumulative(rows)
   const soFar = rows.reduce((s, r) => s + (r.kwh || 0), 0)
@@ -1049,19 +1068,20 @@ function MonthChart({ energy, weather, routines, contract, minCoverage, H = 260 
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(r.cum)} width={bw} height={Math.max(0, B - Y(r.cum))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent)" opacity={r.partial ? 0.4 : r.today ? 0.75 : 1} />)}
-                    {/* projected days (v1.61.0, yen): the same three parts stacked, fainter, under a dashed outline */}
-                    {r.future && isNum(r.cumProj) && (yen ? (() => { const b = billTo(r.d, r.cumProj), f = 0.45
+                    {/* projected days (v1.61.0, yen): the same three parts stacked under a dashed outline; v1.62.0: nearly
+                        as strong as the measured days (0.45 was lost among the outlines), the outline in the accent */}
+                    {r.future && isNum(r.cumProj) && (yen ? (() => { const b = billTo(r.d, r.cumProj), f = 0.8
                       const yN = Y(b.internet), yW = Y(b.internet + b.water), xb = cx(i) - bw / 2
                       return <>
                         <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, yW - Y(b.total))} fill="url(#mc-hatch-elec)" opacity={f} />
                         <rect x={xb} y={yW} width={bw} height={Math.max(0, yN - yW)} fill={WATER_C} opacity={AREA_OPACITY * f} />
                         <rect x={xb} y={yN} width={bw} height={Math.max(0, B - yN)} fill={INTERNET_C} opacity={AREA_OPACITY * f} />
-                        <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, B - Y(b.total))} rx={Math.min(3, bw / 3)} fill="none" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />
+                        <rect x={xb} y={Y(b.total)} width={bw} height={Math.max(0, B - Y(b.total))} rx={Math.min(3, bw / 3)} fill="none" stroke="var(--accent)" strokeWidth="1.4" strokeDasharray="4 2" />
                       </> })()
                       : <rect x={cx(i) - bw / 2} y={Y(V(r.d, r.cumProj))} width={bw} height={Math.max(0, B - Y(V(r.d, r.cumProj)))} rx={Math.min(3, bw / 3)}
                         fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1" strokeDasharray="3 2" opacity="0.8" />)}
                     {isNum(r.cumLim) && <rect x={cx(i) - fw / 2} y={Y(V(r.d, r.cumLim))} width={fw} height={Math.max(0, B - Y(V(r.d, r.cumLim)))} rx={Math.min(3, fw / 3)}
-                      fill="none" stroke="var(--text3)" strokeWidth="1.1" strokeDasharray="3 2" />}
+                      fill="none" stroke="var(--text3)" strokeWidth="1" strokeDasharray="2 2" opacity={yen ? 0.5 : 1} />}
                     {r.kinds[0] && slot >= 8 * k && <text x={cx(i)} y={B + 9 * k} textAnchor="middle" fontSize={7 * k}>{iconOf(r.kinds[0])}</text>}
                     {(r.d === 1 || r.d % 5 === 0) && !(isCurrent && Math.abs(r.d - elapsed) === 1) && <text x={cx(i)} y={B + 17 * k} textAnchor="middle" fontSize={7 * k} fill={r.today ? 'var(--text)' : 'var(--text3)'} fontWeight={r.today ? 700 : 400} fontFamily="monospace">{r.d}</text>}
                     {r.today && r.d % 5 !== 0 && r.d !== 1 && <text x={cx(i)} y={B + 17 * k} textAnchor="middle" fontSize={7 * k} fill="var(--text)" fontWeight="700" fontFamily="monospace">{r.d}</text>}
@@ -1327,7 +1347,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           ⚠ {[daily.error && `energy: ${daily.error}`, yearWeather.error && `weather: ${yearWeather.error}`].filter(Boolean).join(' · ')}
         </div>
       )}
-      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} minCoverage={ENERGY.minCoverage} />
+      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} minCoverage={ENERGY.minCoverage} todayPred={pred?.total ?? null} />
     </div>
   )
   const yearView = (

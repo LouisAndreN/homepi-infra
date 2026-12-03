@@ -33,4 +33,9 @@ const fresh = { salary: { enabled: true, startDate: '2026-12-01', payDay: { mode
 ok(payments(fresh, ms(2026, 12, 3), 12, { upcoming: true }).length === 1 && duePayments(fresh, ms(2026, 12, 3)).length === 0, 'a salary starting this month: its first pay day can be entered, nothing due yet')
 ok(payments({ bonuses: { enabled: true, items: [{ id: 'b1', month: 6 }] } }, ms(2026, 12, 3))[0].label === 'Bonus Jun 2026', 'a bonus without a name: "Bonus Jun 2026"')
 
+// a fixed salary (v1.62.0): entered once, every pay day has it, nothing due
+const fx = { salary: { enabled: true, startDate: '2026-09-01', payDay: { mode: 'last' }, fixed: true, fixedAmount: 300000, amounts: {} } }
+ok(payments(fx, ms(2026, 12, 3)).every(x => x.amount === 300000) && duePayments(fx, ms(2026, 12, 3)).length === 0, 'fixed salary: every pay day at the fixed amount, nothing to enter')
+ok(duePayments({ salary: { ...fx.salary, fixedAmount: null } }, ms(2026, 12, 3)).length === 3, 'fixed without its amount: the pay days are due')
+
 console.log('FAILS:', f); process.exit(f ? 1 : 0)

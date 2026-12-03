@@ -143,6 +143,8 @@ class Salary(_Model):
     company: str = Field(default="", max_length=60)   # v1.61.0
     startDate: str = ""
     payDay: PayDay = Field(default_factory=PayDay)
+    fixed: bool = False                                                      # v1.62.0: the same every month
+    fixedAmount: Optional[float] = Field(default=None, ge=0, le=100_000_000)  # entered once when fixed
     amounts: dict = Field(default_factory=dict)
 
     @field_validator("startDate", mode="before")
