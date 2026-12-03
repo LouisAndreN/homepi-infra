@@ -26,6 +26,11 @@ ok(near(full.elec, 12000) && full.billed, 'electricity: the whole month equals t
 ok(near(monthCost(150, 15, E, ms(2026, 11, 1), 300).elec, (150 * 30 + 150) * 12000 / 9300), 'half the month: its share at the bill\'s factor')
 const dc = dailyCosts(Array.from({ length: 30 }, (_, i) => ({ key: `2026-11-${String(i + 1).padStart(2, '0')}`, t: ms(2026, 11, i + 1), kwh: 10 })), E)
 ok(near([...dc.values()].reduce((a, c) => a + c.elec, 0), 12000) && dc.get('2026-11-05').billed, 'dailyCosts: the days of a billed month add up to the bill')
+// v1.70.0: an electricity bill entered while debited counts too; a month not wholly measured gets it evenly
+const ED = { utilities: { electricity: { ...E.utilities.electricity, payment: { method: 'auto', bills: { '2026-11': 12000 } } } } }
+ok(near(monthCost(300, 30, ED, ms(2026, 11, 1), 300).elec, 12000), 'debited: an entered bill replaces the computed electricity')
+const dc2 = dailyCosts([1, 2].map(d => ({ key: `2026-11-0${d}`, t: ms(2026, 11, d), kwh: 10 + d * 20 })), ED)
+ok(near(dc2.get('2026-11-01').elec, 400) && near(dc2.get('2026-11-02').elec, 400), 'a month partly measured: the bill / its days, each day the same')
 // the bills to enter
 const due = dueBills({ ...G, utilities: { ...G.utilities, ...N.utilities, ...W.utilities } }, ms(2026, 12, 3), 12, { waterPeriodOf })
 ok(due.filter(b => b.cat === 'gas').map(b => b.key).join() === '2026-07,2026-06,2026-05,2026-04', 'gas: the months gone since the start without a bill')

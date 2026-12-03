@@ -9,7 +9,7 @@
 // v1.69.0: a category paid on paper (energy/bills.js) uses its entered bill for the month instead of the computed
 // amount: water (by billing period), internet, rent, each subscription, and the electricity (spread over the
 // month's days in proportion to their kWh). Gas: a monthly amount, counted in the month like the rent.
-import { paperBill, monthKeyOf, gasOfDay, gasOfMonth } from './bills.js'
+import { paperBill, monthKeyOf, gasOfDay, gasOfMonth, elecBill } from './bills.js'
 export { gasOfDay, gasOfMonth }
 const isNum = v => v != null && Number.isFinite(v)
 const DAY = 864e5
@@ -151,7 +151,7 @@ export function monthCost(kwh, days, contract, monthStartMs, fullKwh = null) {
 export function elecBillFactor(contract, monthStartMs, fullKwh) {
   const el = contract?.utilities?.electricity
   if (!isNum(monthStartMs) || !(fullKwh >= 0)) return 1
-  const b = paperBill(el, monthKeyOf(monthStartMs))
+  const b = elecBill(contract, monthStartMs)   // v1.70.0: any entered bill, debited or paper
   if (b == null) return 1
   const d = new Date(monthStartMs), full = monthCost(fullKwh, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), contract, new Date(d.getFullYear(), d.getMonth(), 1).getTime())
   return full && full.elec > 0 ? b / full.elec : 1
@@ -167,11 +167,17 @@ export function dailyCosts(days, contract) {
     out.set(d.key, isNum(all) ? { elec: all - water - internet, water, internet, total: all } : { elec: null, water, internet, total: null })
     month.set(mk, before + (d.kwh || 0))
   }
-  // v1.69.0: a month with a paper electricity bill: its days' electricity scaled to the bill
+  // v1.69.0: a month with an electricity bill entered: its days' electricity scaled to the bill when every day of
+  // the month is measured; v1.70.0: else the bill spread evenly over the month's days (the days without data get
+  // the same share, energy/savings.js spentOfDay), so the month adds up to the bill either way
+  const count = new Map()
+  for (const k of out.keys()) count.set(k.slice(0, 7), (count.get(k.slice(0, 7)) || 0) + 1)
   for (const [mk, kwh] of month) {
-    const [yy, mm] = mk.split('-').map(Number), f = elecBillFactor(contract, new Date(yy, mm - 1, 1).getTime(), kwh)
-    if (f === 1) continue
-    for (const [k, c] of out) if (k.startsWith(mk) && isNum(c.elec)) { c.elec *= f; c.total = c.elec + c.water + c.internet; c.billed = true }
+    const [yy, mm] = mk.split('-').map(Number), first = new Date(yy, mm - 1, 1).getTime(), nd = new Date(yy, mm, 0).getDate()
+    const b = elecBill(contract, first)
+    if (b == null || !elecOn(contract, first + (nd - 1) * DAY)) continue
+    const f = count.get(mk) === nd ? elecBillFactor(contract, first, kwh) : null
+    for (const [k, c] of out) if (k.startsWith(mk) && isNum(c.elec)) { c.elec = f != null ? c.elec * f : b / nd; c.total = c.elec + c.water + c.internet; c.billed = true }
   }
   return out
 }

@@ -773,11 +773,14 @@ function IncomeEditor({ inc, setInc, S, lab }) {
 // at a konbini, its amount entered month by month, replacing what is computed for that month. Gas: its bills are
 // always entered (not measured here). The months gone since the start (water: the billing periods), the newest
 // first; a missing one in the warning colour, as the top-bar prompt asks for it.
-function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact }) {
+// v1.70.0, optional (the electricity): the month rows always shown, debited or not, a missing one not highlighted
+// (only a month entered replaces the computed electricity: the months before the measurements)
+function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, optional, months = 12 }) {
   const pay = { method: gas ? 'paper' : 'auto', account: '', bills: {}, ...(x?.payment || {}) }
   const setPay = patch => setX({ payment: { ...pay, ...patch } })
-  const showBills = gas || pay.method === 'paper'
-  const rows = showBills ? billRows(form, cat, { ...x, payment: pay }, Date.now(), 12, { waterPeriodOf, id, name }) : []
+  const showBills = gas || optional || pay.method === 'paper'
+  const rows = showBills ? billRows(form, cat, { ...x, payment: pay }, Date.now(), months, { waterPeriodOf, id, name }) : []
+  const warnMissing = gas || pay.method === 'paper'
   const num = v => { const n = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(n) && n >= 0 ? n : null }
   const setBill = (key, v) => { const bills = { ...(pay.bills || {}) }; if (v == null) delete bills[key]; else bills[key] = v; setPay({ bills }) }
   const [open, setOpen] = useState(false)
@@ -794,19 +797,20 @@ function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact }) {
           : <div style={{ alignSelf: 'end', fontSize: 'var(--fs-2xs)', color: 'var(--text3)', paddingBottom: 6 }}>paid at a konbini</div>}
       </div>
       {showBills && rows.length > 0 && <div style={{ marginTop: 'var(--sp-2)' }}>
-        {shown.map(r => { const missing = r.amount == null
+        {shown.map(r => { const missing = r.amount == null && warnMissing
           return (
             <div key={r.key} style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 'var(--sp-2)', alignItems: 'center', padding: '2px 0' }}>
               <span style={{ fontSize: 'var(--fs-xs)', color: missing ? 'var(--warn)' : 'var(--text2)', fontWeight: missing ? 700 : 400 }}>{missing && '⚠ '}{r.label}</span>
-              <input inputMode="numeric" style={{ ...S, padding: '4px 8px', borderColor: missing ? 'var(--warn)' : undefined }} placeholder={missing ? 'missing' : '¥'}
+              <input inputMode="numeric" style={{ ...S, padding: '4px 8px', borderColor: missing ? 'var(--warn)' : undefined }} placeholder={missing ? 'missing' : r.amount == null ? 'computed' : '¥'}
                 aria-label={`${r.label} bill`} defaultValue={r.amount ?? ''} onBlur={e => setBill(r.key, num(e.target.value))} />
             </div>) })}
         {rows.length > 3 && <button onClick={() => setOpen(o => !o)} className="hp-focus-visible"
           style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0' }}>
-          {open ? 'Show fewer' : `Show ${rows.length - 3} more (${rows.filter(r => r.amount == null).length} missing)`}</button>}
+          {open ? 'Show fewer' : `Show ${rows.length - 3} more${warnMissing ? ` (${rows.filter(r => r.amount == null).length} missing)` : ''}`}</button>}
       </div>}
       {!compact && showBills && <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 4 }}>
         {gas ? 'Not measured here: enter each bill. Until it comes, a month counts the average of the last 3 bills (else the base fee).'
+          : optional && pay.method !== 'paper' ? 'Optional: a month entered replaces the computed electricity (the months before the measurements, for example). Left empty: computed from the measured kWh.'
           : 'Each bill entered replaces the computed amount for its month; until then, the contract amount counts.'}</div>}
     </div>
   )
@@ -902,7 +906,7 @@ function ContractModal({contract,onSave,onCancel,sync,income}){
           ))}
           <button onClick={()=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:[...f.utilities.electricity.tiers,{id:mkTierId(),label:`Tier ${f.utilities.electricity.tiers.length+1}`,from:f.utilities.electricity.tiers.at(-1)?.to||0,to:null,ratePerKwh:31}]}}}))}
             className="hp-focus-visible" style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer',marginBottom:'var(--sp-3)'}}>+ Add tier</button>
-          <PaymentEditor cat="electricity" x={el} setX={setEl} form={form} S={S} lab={lab} name="Electricity"/>
+          <PaymentEditor cat="electricity" x={el} setX={setEl} form={form} S={S} lab={lab} name="Electricity" optional months={24}/>
           </>}
         </div>
 
@@ -1281,8 +1285,9 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
               const dT = pct(costEnd.total, prevMonth?.total), dL = pct(left, prevMonth?.left)
               const grey = { fill: 'var(--text3)', size: 'var(--fs-xs)' }, big = { bold: true, size: 'var(--fs-sm)' }
               // v1.66.0: the change from last month in the gap colours (spending up worse, savings up better), 0 % in white
-              const pctPart = (x, worseUp) => { if (!isNum(x)) return []; const r = Math.round(x * 100)
-                return [{ text: ` (${r > 0 ? '+' : ''}${r}%)`, fill: r === 0 ? 'var(--text)' : gapColor(worseUp ? x : -x), bold: true, size: 'var(--fs-sm)' }] }
+              // v1.70.0: one decimal (a ¥600 change of a ¥124,000 month was "0%")
+              const pctPart = (x, worseUp) => { if (!isNum(x)) return []; const r = Math.round(x * 1000) / 10
+                return [{ text: ` (${r > 0 ? '+' : ''}${r.toFixed(1)}%)`, fill: r === 0 ? 'var(--text)' : gapColor(worseUp ? x : -x), bold: true, size: 'var(--fs-sm)' }] }
               return <>
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
                   { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' }, ...pctPart(dT, true),

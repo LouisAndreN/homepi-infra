@@ -19,6 +19,9 @@ export const isPaper = u => u?.payment?.method === 'paper'
 export const billOf = (u, key) => { const v = u?.payment?.bills?.[key]; return v != null && Number.isFinite(v) ? v : null }
 // The bill that replaces the computed amount: only for a paper category
 export const paperBill = (u, key) => isPaper(u) ? billOf(u, key) : null
+// v1.70.0: the electricity's bill of a month, whatever the method: a month entered by hand (the months before the
+// measurements, or any bill) replaces what is computed
+export const elecBill = (contract, ms) => billOf(contract?.utilities?.electricity, monthKeyOf(ms))
 
 // ── Gas: { enabled, provider, plan, startDate, baseFeePerMonth, payment } ──
 const started = (u, ms) => !u?.startDate || ms >= (ymd(u.startDate) ?? -Infinity)

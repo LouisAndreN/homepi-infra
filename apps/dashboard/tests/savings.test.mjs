@@ -24,7 +24,7 @@ const yf = yearForecast(ms(2026, 12, 3), k => measured(k) ? 400 : null, C, S, in
 ok(yf.from === ms(2026, 1, 1) && near(yf.salary, 310000 + 300000) && yf.bonuses === 400000, 'from January 1st; income: Nov and Dec salaries and the December bonus')
 ok(yf.noSalary.length === 10 && yf.noSalary[0] === '2026-01' && yf.noSalary.at(-1) === '2026-10', `months without a salary: ${yf.noSalary.join(' ')}`)
 const unmeasured = 365 - 32
-ok(yf.noData === 337 - 32 && near(yf.estElec, 370), `days gone without energy data: ${yf.noData}`)
+ok(yf.noData === 337 - 32 - 1 && near(yf.estElec, 370), `days gone without energy data: ${yf.noData}`)
 ok(near(yf.spent, 32 * 400 + unmeasured * 370 + 12 * 93000 + 12 * 3100) && near(yf.saved, yf.income - yf.spent), `spent over the year ¥${Math.round(yf.spent)} (unmeasured and future days at ¥370)`)
 ok(yearForecast(ms(2026, 12, 3), () => 400, C, new Map(), {}) === null, 'no salary: no year figures')
 
@@ -34,4 +34,11 @@ const mg = savingsMargins(rr.days, k => ({ coverage: k === '2026-12-02' ? 0.5 : 
 ok(mg.months.length === 2 && mg.months[0].key === '2026-11' && mg.months[0].days === 1 && !mg.months[0].complete, 'months: November has 1 day, not complete')
 ok(mg.months[1].partial && near(mg.months[1].saved, [...rr.days].filter(([k]) => k >= '2026-12').reduce((a, [, d]) => a + d.saved, 0)), 'December: partial (a day partial, a day without data), its savings summed')
 ok(mg.weekdays[2].n === 0 && mg.weekdays[5].n === 0 && mg.weekdays[3].n === 1 && near(mg.weekdays[3].avg, 300000 / 31 - 3500), 'weekdays: the partial Wed and the unmeasured Sat left out; Thu its saving')
+// v1.70.0: a month's electricity bill entered by hand: the days without data share it, and are not a gap
+const CB = { ...C, utilities: { ...C.utilities, electricity: { ...C.utilities.electricity, payment: { method: 'auto', bills: { '2026-06': 9000 } } } } }
+ok(near(spentOfDay(ms(2026, 6, 10), null, CB, 250), 300 + 93000 / 30 + 3100 / 30), 'a June day without data: its share of the June bill, not the estimate')
+const rb = savingsOverDays(ms(2026, 6, 1), ms(2026, 6, 30), () => null, CB, new Map([['2026-06', 300000]]), 250)
+ok(rb.missing === 0 && !rb.days.get('2026-06-10').estimated && near([...rb.days.values()].reduce((a, d) => a + d.spent, 0), 9000 + 93000 + 3100), 'June billed: no gap, the month adds up to its bill')
+const yb = yearForecast(ms(2026, 12, 3), k => measured(k) ? 400 : null, CB, S, inc2, k => measured(k) ? 370 : null)
+ok(yb.noData === yf.noData - 30, `the billed June is no longer missing: ${yb.noData} days`)
 console.log('FAILS:', f); process.exit(f ? 1 : 0)
