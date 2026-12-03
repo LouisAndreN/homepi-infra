@@ -681,7 +681,8 @@ function IncomeEditor({ inc, setInc, S, lab }) {
   const setBon = patch => setInc(i => ({ ...i, bonuses:{ ...bon, ...(i.bonuses || {}), ...patch } }))
   const setAcc = patch => setInc(i => ({ ...i, account:{ ...acc, ...(i.account || {}), ...patch } }))
   // v1.65.0: the salary's rows under the salary, the bonuses' under the bonuses (they were after both, easy to miss)
-  const pays = payments(inc, Date.now(), 12, { upcoming:true })
+  // v1.68.0: 24 months, as the top-bar prompt asks (12 hid the pay funding January 1st, needed by the year calendar)
+  const pays = payments(inc, Date.now(), 24, { upcoming:true })
   const salPays = pays.filter(p => p.kind === 'salary' && !p.fixed), bonPays = pays.filter(p => p.kind === 'bonus')
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
   const num = v => { const x = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(x) ? x : null }

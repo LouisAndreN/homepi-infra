@@ -20,11 +20,24 @@ export function salaryByMonth(income, todayMs) {
 }
 
 // The spending of a day: its bill when measured (dailyCosts total: electricity with its standing charge, water,
-// internet), else its fixed parts only; plus the rent and the subscriptions
-export function spentOfDay(dayMs, bill, contract) {
+// internet), else its fixed parts with the electricity at estElec when given (v1.68.0: the average of recent
+// measured days, see avgElec) or at its standing charge alone; plus the rent and the subscriptions
+export function spentOfDay(dayMs, bill, contract, estElec = null) {
   const el = contract?.utilities?.electricity
-  const base = bill != null ? bill : waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) + (elecOn(contract, dayMs) ? el.standingChargePerDay || 0 : 0)
+  const elec = elecOn(contract, dayMs) ? estElec ?? (el.standingChargePerDay || 0) : 0
+  const base = bill != null ? bill : waterOfDay(dayMs, contract) + internetOfDay(dayMs, contract) + elec
   return base + rentOfDay(dayMs, contract) + subscriptionsOfDay(dayMs, contract).reduce((a, x) => a + x.amount, 0)
+}
+
+// The average electricity (with its standing charge) of the days measured among the 30 before todayMs, or null.
+// elecOf(key) -> the day's electricity when measured and complete, else null (v1.68.0)
+export function avgElec(todayMs, elecOf) {
+  const t0 = new Date(todayMs); let n = 0, sum = 0
+  for (let i = 1; i <= 30; i++) {
+    const d = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() - i), e = elecOf(keyOfDay(d.getTime()))
+    if (e != null) { sum += e; n++ }
+  }
+  return n ? sum / n : null
 }
 
 // The salary's share of a day, or null when the month's salary is unknown
@@ -34,49 +47,56 @@ export function salaryOfDay(dayMs, salMap) {
 }
 
 // Every day from fromMs to toMs (local days): salary share, spending, saved (null without a salary), and the totals.
-// billOf(key) -> the day's measured bill or null. missing: the days without energy data (their electricity unknown).
-export function savingsOverDays(fromMs, toMs, billOf, contract, salMap) {
+// billOf(key) -> the day's measured bill or null. missing: the days without energy data, their electricity at estElec
+// (v1.68.0; null: the standing charge alone). Each day: estimated (no energy data) to be shown as partial.
+export function savingsOverDays(fromMs, toMs, billOf, contract, salMap, estElec = null) {
   const days = new Map(); let salary = 0, spent = 0, missing = 0, withSalary = 0
   for (let d = new Date(fromMs); d.getTime() <= toMs; d.setDate(d.getDate() + 1)) {
     const t = d.getTime(), key = keyOfDay(t), bill = billOf(key)
     if (bill == null) missing++
-    const s = salaryOfDay(t, salMap), x = spentOfDay(t, bill, contract)
-    days.set(key, { salary: s, spent: x, saved: s == null ? null : s - x })
+    const s = salaryOfDay(t, salMap), x = spentOfDay(t, bill, contract, estElec)
+    days.set(key, { salary: s, spent: x, saved: s == null ? null : s - x, estimated: bill == null })
     spent += x
     if (s != null) { salary += s; withSalary++ }
   }
   return { days, salary, spent, saved: salary - spent, missing, withSalary }
 }
 
-// The calendar year predicted (v1.67.0): what is known up to today, then the rest of the year projected.
-// Income: the salary shares (the last known salary for the months not entered yet) and the bonuses of the year
-// (their entered amounts; a bonus to come without an amount counts nothing). Spending: the days so far as in
-// savingsOverDays, the days to come at their fixed parts plus the average measured bill of the last 30 days.
-// From the salary's start only when it starts this year (from = its first known day).
-export function yearForecast(todayMs, billOf, contract, salMap, income) {
+// The calendar year predicted (v1.67.0; v1.68.0: every day from January 1st, what is missing reported).
+// Income: the salary shares (the last known salary for the months to come not entered yet) and the bonuses of the
+// year with an amount (a bonus to come without one counts nothing). A month gone without a salary counts nothing
+// and is listed in noSalary ('YYYY-MM'). Spending: the measured bill of each day so far; a day without energy data
+// (counted in noData) and every day to come at its fixed parts plus the average electricity of the last 30 measured
+// days (elecOf, see avgElec; without it, the days to come at the average bill and the days gone unmeasured at the
+// standing charge alone). Null without any salary known.
+export function yearForecast(todayMs, billOf, contract, salMap, income, elecOf = null) {
+  if (!salMap.size) return null
   const t0 = new Date(todayMs), y = t0.getFullYear()
   const start = new Date(y, 0, 1).getTime(), end = new Date(y, 11, 31).getTime()
   const today = new Date(y, t0.getMonth(), t0.getDate()).getTime()
   const lastSalary = [...salMap.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).at(-1)?.[1] ?? null
-  // the average measured bill of the last 30 days
+  const estElec = elecOf ? avgElec(todayMs, elecOf) : null
+  // without elecOf (v1.67.0): the average measured bill of the last 30 days for the days to come
   let n = 0, sum = 0
   for (let i = 1; i <= 30; i++) { const d = new Date(today); d.setDate(d.getDate() - i); const b = billOf(keyOfDay(d.getTime())); if (b != null) { sum += b; n++ } }
   const avgBill = n ? sum / n : null
-  let salary = 0, spent = 0, from = null
+  let salary = 0, spent = 0, noData = 0
+  const noSalary = new Set()
   for (let d = new Date(start); d.getTime() <= end; d.setDate(d.getDate() + 1)) {
-    const t = d.getTime(), future = t > today
+    const t = d.getTime(), future = t > today, key = keyOfDay(t)
     let s = salaryOfDay(t, salMap)
     if (s == null && future && lastSalary != null) s = lastSalary / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    if (s == null) continue                      // before the salary's start: outside the year's figures
-    from = from ?? t
-    salary += s
-    spent += spentOfDay(t, future ? avgBill : billOf(keyOfDay(t)), contract)
+    if (s == null) noSalary.add(key.slice(0, 7)); else salary += s
+    const bill = future ? null : billOf(key)
+    if (!future && bill == null) noData++
+    spent += future && estElec == null ? spentOfDay(t, avgBill, contract) : spentOfDay(t, bill, contract, estElec)
   }
   let bonuses = 0
   const bon = income?.bonuses
   if (bon?.enabled) for (const b of bon.items || []) {
     const dt = bonusDate(y, b), a = bon.amounts?.[bonusKey(y, b.id)]
-    if (dt != null && a > 0 && (from == null || dt >= from)) bonuses += a
+    if (dt != null && a > 0) bonuses += a
   }
-  return from == null ? null : { year: y, from, income: salary + bonuses, salary, bonuses, spent, saved: salary + bonuses - spent }
+  return { year: y, from: start, income: salary + bonuses, salary, bonuses, spent, saved: salary + bonuses - spent,
+    noSalary: [...noSalary], noData, estElec }
 }
