@@ -1,0 +1,39 @@
+#!/bin/bash
+# homepi-firewall-metrics: which nftables tables exist, for Prometheus (textfile collector), every minute.
+# On 2026-12-04 an apt upgrade of nftables restarted nftables.service, whose stop flushed the whole
+# ruleset: for about 14 hours no CrowdSec ban was enforced and the IoT masquerade was gone, and nothing
+# alerted (docs/incidents/2026-12-04-nftables-flush.md).
+set -euo pipefail
+OUT=/var/lib/node_exporter/textfile_collector/homepi_firewall.prom
+T=$(mktemp "$OUT.XXXXXX")
+trap 'rm -f "$T"' EXIT
+
+tables=$(nft list tables)
+{
+  echo "# HELP homepi_firewall_table_present 1 when the nftables table exists (owner in the label)"
+  echo "# TYPE homepi_firewall_table_present gauge"
+  while read -r family name owner; do
+    if grep -qx "table $family $name" <<< "$tables"; then v=1; else v=0; fi
+    echo "homepi_firewall_table_present{table=\"$family $name\",owner=\"$owner\"} $v"
+  done << 'TABLES'
+inet filter static-policy
+ip crowdsec crowdsec
+ip6 crowdsec6 crowdsec
+ip netbird netbird
+ip filter iptables-nft
+ip nat iptables-nft
+TABLES
+  sets=$(nft list sets 2>/dev/null | grep -c 'set crowdsec' || true)
+  echo "# HELP homepi_firewall_crowdsec_sets nftables sets of the CrowdSec bouncer"
+  echo "# TYPE homepi_firewall_crowdsec_sets gauge"
+  echo "homepi_firewall_crowdsec_sets $sets"
+  if systemctl show nftables -p ExecStop --value | grep -q flush; then f=1; else f=0; fi
+  echo "# HELP homepi_firewall_stop_flushes 1 when stopping nftables.service would flush the whole ruleset"
+  echo "# TYPE homepi_firewall_stop_flushes gauge"
+  echo "homepi_firewall_stop_flushes $f"
+  echo "# HELP homepi_firewall_metrics_timestamp_seconds Last successful run of homepi-firewall-metrics"
+  echo "# TYPE homepi_firewall_metrics_timestamp_seconds gauge"
+  echo "homepi_firewall_metrics_timestamp_seconds $(date +%s)"
+} > "$T"
+chmod 0644 "$T"
+mv "$T" "$OUT"

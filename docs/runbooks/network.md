@@ -5,10 +5,26 @@
 Until v0.1.49 `/etc/nftables.conf` started with `flush ruleset`: a reload or restart wiped every table
 (CrowdSec bans, NetBird ACL and NAT, Docker chains, the IoT masquerade). It now starts with
 `destroy table inet filter` and replaces only the static policy, atomically. Change it only with
-`scripts/homepi-nft-apply` (automatic rollback after 3 minutes unless confirmed). If the other tables
-were ever wiped:
+`scripts/homepi-nft-apply` (automatic rollback after 3 minutes unless confirmed).
 
-    sudo systemctl restart netfilter-persistent crowdsec-firewall-bouncer netbird docker
+Ubuntu's `nftables.service` also ran `nft flush ruleset` when it stopped, so any restart of the
+service wiped the other tables: on 2026-12-04 an apt upgrade of `nftables` did exactly that
+(`docs/incidents/2026-12-04-nftables-flush.md`). Since v1.81.0 the drop-in
+`/etc/systemd/system/nftables.service.d/homepi-no-flush.conf` (role `firewall_guard`) clears
+`ExecStop`: stopping leaves the ruleset alone, starting still replaces `inet filter` atomically.
+`homepi-firewall-metrics` publishes one gauge per table every minute; `FirewallTableMissing` fires
+after 5 minutes without one.
+
+### If the other tables were wiped
+
+    sudo systemctl restart netfilter-persistent crowdsec-firewall-bouncer netbird
+    sudo /usr/local/sbin/homepi-crowdsec-check crowdsecurity/linux crowdsecurity/sshd crowdsecurity/whitelist-good-actors LePresidente/authelia
+    sudo nft list tables
+
+Do not restart `docker`: it is kept installed but stopped and disabled (role `packages`); until
+v1.81.0 this list started it and the next apply stopped it again. A reload of `inet filter` drops
+the three `wt0` accept rules NetBird injects into it; SSH over NetBird still passes the explicit
+"SSH Netbird" rule, and restarting `netbird` (above) injects its rules again.
 
 ## Layers (measured 2026-11-07)
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=HomePi firewall metrics (nftables tables present, CrowdSec sets, flush on stop)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homepi-firewall-metrics
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile_collector

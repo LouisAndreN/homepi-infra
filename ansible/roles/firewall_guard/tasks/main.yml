@@ -1,0 +1,74 @@
+---
+# v1.81.0: the firewall survives a restart of nftables.service, and a missing table alerts
+# (docs/incidents/2026-12-04-nftables-flush.md, docs/runbooks/network.md). The network role stays
+# verify-only: this role never changes a rule, never loads or reloads the ruleset.
+
+- name: Drop-in directory of nftables.service
+  ansible.builtin.file:
+    path: /etc/systemd/system/nftables.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Stopping nftables.service no longer flushes the ruleset
+  ansible.builtin.copy:
+    src: homepi-no-flush.conf
+    dest: /etc/systemd/system/nftables.service.d/homepi-no-flush.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: firewall_guard_dropin
+
+- name: Firewall metrics exporter
+  ansible.builtin.copy:
+    src: homepi-firewall-metrics
+    dest: /usr/local/sbin/homepi-firewall-metrics
+    owner: root
+    group: root
+    mode: "0755"
+  register: firewall_guard_script
+
+- name: Firewall metrics service and timer
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [homepi-firewall-metrics.service, homepi-firewall-metrics.timer]
+  register: firewall_guard_units
+
+# daemon-reload only: nftables.service is never restarted here (a restart is what this role prevents)
+- name: Reload systemd after a drop-in or unit change
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: firewall_guard_dropin is changed or firewall_guard_units is changed
+
+- name: Stop command of nftables.service (read-only)
+  ansible.builtin.command:
+    argv: [systemctl, show, nftables, -p, ExecStop, --value]
+  register: firewall_guard_execstop
+  changed_when: false
+  check_mode: false
+
+- name: Stopping nftables.service would not flush the ruleset
+  ansible.builtin.assert:
+    that: "'flush' not in firewall_guard_execstop.stdout"
+    fail_msg: "nftables.service still runs 'nft flush ruleset' on stop: {{ firewall_guard_execstop.stdout }}"
+  when: not (ansible_check_mode and firewall_guard_dropin is changed)
+
+- name: Firewall metrics timer enabled and running
+  ansible.builtin.systemd_service:
+    name: homepi-firewall-metrics.timer
+    enabled: true
+    state: started
+  when: not (ansible_check_mode and firewall_guard_units is changed)
+
+- name: Publish the firewall metrics now when the exporter or units changed (fails the run if it fails)
+  ansible.builtin.systemd_service:
+    name: homepi-firewall-metrics.service
+    state: started
+  when:
+    - not (ansible_check_mode and firewall_guard_units is changed)
+    - firewall_guard_script is changed or firewall_guard_units is changed or firewall_guard_dropin is changed

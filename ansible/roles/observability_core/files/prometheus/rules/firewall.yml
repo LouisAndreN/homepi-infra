@@ -1,0 +1,39 @@
+# Managed by Ansible (observability_core). v1.81.0: nftables tables owned by other services
+# (homepi-firewall-metrics, docs/runbooks/network.md). On 2026-12-04 an apt upgrade of nftables flushed
+# the whole ruleset at 06:41: no CrowdSec ban was enforced for about 14 hours and nothing alerted; a
+# failed GitOps apply found it by chance (docs/incidents/2026-12-04-nftables-flush.md).
+groups:
+  - name: firewall
+    rules:
+      - alert: FirewallTableMissing
+        expr: homepi_firewall_table_present == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "nftables table {{ $labels.table }} ({{ $labels.owner }}) is missing"
+          description: "A table the firewall relies on is gone (CrowdSec bans, NetBird ACL, IoT masquerade or the static policy). Its owner does not recreate it until restarted. Repair: docs/runbooks/network.md, 'If the other tables were wiped'."
+      - alert: FirewallCrowdsecSetsMissing
+        expr: homepi_firewall_table_present{table="ip crowdsec"} == 1 and on() homepi_firewall_crowdsec_sets == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The CrowdSec table exists but holds no set: no ban is enforced"
+          description: "The bouncer pulls decisions but has nowhere to put them. Restart it: sudo systemctl restart crowdsec-firewall-bouncer, then homepi-crowdsec-check (docs/runbooks/crowdsec.md)."
+      - alert: FirewallStopFlushes
+        expr: homepi_firewall_stop_flushes == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stopping nftables.service would flush the whole ruleset again"
+          description: "The drop-in /etc/systemd/system/nftables.service.d/homepi-no-flush.conf is missing or overridden: the next apt upgrade of nftables would wipe CrowdSec, NetBird and NAT. GitOps reinstalls it on the next apply (role firewall_guard)."
+      - alert: FirewallMetricsStale
+        expr: (time() - homepi_firewall_metrics_timestamp_seconds > 300) or absent(homepi_firewall_metrics_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Firewall metrics of the Pi are missing or older than 5 minutes"
+          description: "homepi-firewall-metrics.timer stopped or nft failed: a missing firewall table cannot alert. Check: systemctl status homepi-firewall-metrics.service."

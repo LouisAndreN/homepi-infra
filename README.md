@@ -52,7 +52,7 @@ flowchart LR
 | MQTT | Mosquitto mTLS on 8883, CRL enforced, ACL generated from the device registry | `ansible/roles/pki_crl`, `mqtt_acl` |
 | Enrolment | Zero-touch for pre-announced devices; unknown devices stay pending; the API holds no CA secret | `apps/api` |
 | OTA | Signed images, staged rollout with canary and abort | `ansible/roles/ota_rollout` |
-| Observability | 127 Prometheus rules (alerts and SLO recording rules) in 18 files with promtool unit tests, Loki with bounded labels, InfluxDB with per-consumer tokens, Grafana on a unix socket | `ansible/roles/observability_core`, `alloy`, `influxdb`, `grafana` |
+| Observability | 131 Prometheus rules (alerts and SLO recording rules) in 19 files with promtool unit tests, Loki with bounded labels, InfluxDB with per-consumer tokens, Grafana on a unix socket | `ansible/roles/observability_core`, `alloy`, `influxdb`, `grafana` |
 | SLOs | Ingestion 99.5% and device API 99% over 28 days, error budgets, multiwindow burn-rate alerts, a release policy when a budget is spent (`docs/slo.md`) | `observability_core/files/prometheus/rules/slo.yml` |
 | Alerting | Slack routing by severity, plus an independent dead man's switch: Watchdog → CloudWatch → e-mail | `terraform/aws/homepi/heartbeat.tf` |
 | Intrusion detection | CrowdSec + nftables bouncer, auditd rules scoped to login sessions | `ansible/roles/crowdsec`, `auditd` |
@@ -97,6 +97,12 @@ Written up in `docs/incidents` and `docs/game-days`, and in the articles.
   the failing tag was retried every 10 minutes, and the database side files disappeared overnight.
   Detected in 12 minutes, nobody acted before the morning. Telemetry was not affected. Fixes:
   umask 022, side files first, a direct `HomepiApiDown` alert, restart counters in node_exporter.
+- **2026-12-04, firewall tables wiped by a package upgrade, about 14 hours.** unattended-upgrades
+  updated `nftables`; the package restarted `nftables.service`, whose stop runs `nft flush ruleset`.
+  Only the static policy came back: no CrowdSec ban was enforced and the IoT masquerade was gone.
+  The default-drop policy held, so nothing was exposed, but no alert fired; GitOps refused the next
+  release on its CrowdSec check and the cause was found from dpkg.log. Fixes: a drop-in so stopping
+  the service never flushes, a metric and alert per firewall table, the incident written up.
 - **Full rebuild game days.** The production NVMe is removed and the Pi rebuilt on a spare disk
   from this repository and the S3 archives only. C3 (2026-11-21): 5 h 18 min, 44 defects. C4
   (2026-11-22): 4 h 24 min, 17 defects, sensor data loss 54 min. Both **FAIL** the 4-hour target

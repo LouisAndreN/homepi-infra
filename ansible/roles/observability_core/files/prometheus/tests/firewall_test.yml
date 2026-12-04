@@ -1,0 +1,74 @@
+# promtool test rules firewall_test.yml (from this directory): each alert seen firing and seen quiet
+rule_files:
+  - ../rules/firewall.yml
+evaluation_interval: 1m
+tests:
+  # The 2026-12-04 case: every table but inet filter gone at minute 3
+  - interval: 1m
+    input_series:
+      - series: 'homepi_firewall_table_present{table="inet filter",owner="static-policy"}'
+        values: '1x12'
+      - series: 'homepi_firewall_table_present{table="ip crowdsec",owner="crowdsec"}'
+        values: '1 1 1 0 0 0 0 0 0 0 0 0 0'
+      - series: 'homepi_firewall_crowdsec_sets'
+        values: '2 2 2 0 0 0 0 0 0 0 0 0 0'
+      - series: 'homepi_firewall_stop_flushes'
+        values: '0x12'
+      - series: 'homepi_firewall_metrics_timestamp_seconds'
+        values: '0+60x12'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: FirewallTableMissing
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: FirewallTableMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, table: "ip crowdsec", owner: crowdsec}
+            exp_annotations:
+              summary: "nftables table ip crowdsec (crowdsec) is missing"
+              description: "A table the firewall relies on is gone (CrowdSec bans, NetBird ACL, IoT masquerade or the static policy). Its owner does not recreate it until restarted. Repair: docs/runbooks/network.md, 'If the other tables were wiped'."
+      - eval_time: 12m
+        alertname: FirewallCrowdsecSetsMissing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: FirewallStopFlushes
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: FirewallMetricsStale
+        exp_alerts: []
+  # Table present, sets gone; the drop-in removed
+  - interval: 1m
+    input_series:
+      - series: 'homepi_firewall_table_present{table="ip crowdsec",owner="crowdsec"}'
+        values: '1x20'
+      - series: 'homepi_firewall_crowdsec_sets'
+        values: '0x20'
+      - series: 'homepi_firewall_stop_flushes'
+        values: '1x20'
+      - series: 'homepi_firewall_metrics_timestamp_seconds'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: FirewallCrowdsecSetsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, table: "ip crowdsec", owner: crowdsec}
+            exp_annotations:
+              summary: "The CrowdSec table exists but holds no set: no ban is enforced"
+              description: "The bouncer pulls decisions but has nowhere to put them. Restart it: sudo systemctl restart crowdsec-firewall-bouncer, then homepi-crowdsec-check (docs/runbooks/crowdsec.md)."
+      - eval_time: 14m
+        alertname: FirewallStopFlushes
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: FirewallStopFlushes
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Stopping nftables.service would flush the whole ruleset again"
+              description: "The drop-in /etc/systemd/system/nftables.service.d/homepi-no-flush.conf is missing or overridden: the next apt upgrade of nftables would wipe CrowdSec, NetBird and NAT. GitOps reinstalls it on the next apply (role firewall_guard)."
+      - eval_time: 11m
+        alertname: FirewallMetricsStale
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Firewall metrics of the Pi are missing or older than 5 minutes"
+              description: "homepi-firewall-metrics.timer stopped or nft failed: a missing firewall table cannot alert. Check: systemctl status homepi-firewall-metrics.service."

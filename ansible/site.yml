@@ -32,6 +32,9 @@
     - grafana
     - authelia
     - crowdsec
+    # Applies: stopping nftables.service never flushes the ruleset, a metric per firewall table
+    # (v1.81.0, docs/incidents/2026-12-04-nftables-flush.md). Never loads or changes a rule
+    - firewall_guard
     # Verify only: provisioning API code, units and Python packages
     - provisioning_api
     # nginx sites, snippets and TLS files (docs/runbooks/nginx-api.md). After authelia and
