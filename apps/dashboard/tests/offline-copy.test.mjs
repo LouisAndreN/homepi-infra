@@ -43,6 +43,12 @@ ok(textOf((await c.get(k)).bytes) === 'a,b\n3,4' && (await c.get(k)).at === t, '
 const prf = random(32)
 await c.addFingerprint('246810', prf, random(16), random(32)); c.lock()
 ok(!(await c.unlockPrf(random(32))) && await c.unlockPrf(prf) && (await c.get(k)) !== null, 'fingerprint: the right PRF output unlocks, another not')
+// v1.75.0: the fingerprint alone: the PIN's wrap deleted from the device
+c.lock()
+ok(!(await c.hasPin()) && !JSON.stringify(await st.getMeta()).includes('"pin":{') && (await c.unlockPin('246810')).noPin, 'fingerprint on: no PIN kept, the old PIN opens nothing')
+ok(await rejects(c.switchToPin(random(32), '13579135')), 'back to a PIN: refused without the right fingerprint')
+await c.switchToPin(prf, '13579135'); c.lock()
+ok(!(await c.hasFingerprint()) && !(await c.unlockPrf(prf)) && (await c.unlockPin('13579135')).ok && (await c.get(k)) !== null, 'back to a PIN: the new PIN alone opens the same copy')
 // age, failures
 t += MAX_AGE + 1
 ok((await c.get(k)) === null && (await c.purge()).count === 0, 'older than 7 days: dropped')

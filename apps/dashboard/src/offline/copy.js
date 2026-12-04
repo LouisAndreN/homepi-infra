@@ -8,6 +8,10 @@
 // their absolute times masked, so offline the latest response of the same kind answers (the data as of the copy).
 // Responses over 8 MB are not copied (the year's hourly weather is about 4 MB); entries older than 7 days are dropped; 5 wrong PINs in a row erase the copy.
 //
+// v1.75.0: one way to unlock per device, chosen on each device: the fingerprint OR the PIN. With the fingerprint
+// on, the PIN's wrap of the private key is deleted from the device (a PIN kept in reserve could still be forced
+// offline); turning it off asks for the fingerprint and a new PIN.
+//
 // storage: { getMeta(), setMeta(meta|null), getEntry(key), putEntry(key, entry), entries() -> [[key, entry]],
 //            deleteEntry(key), clear() } (offline/idb.js in the browser, a Map in the tests).
 import { newKeyPair, importPrivate, pinKey, prfKey, wrap, unwrap, seal, open, random, b64, unb64, sha256hex } from './crypto.js'
@@ -43,6 +47,7 @@ export function createCopy(storage, { now = () => Date.now() } = {}) {
     unlocked: () => !!priv,
     lock() { priv = null },
     async hasFingerprint() { return !!(await meta())?.prf },
+    async hasPin() { return !!(await meta())?.pin },
 
     // Set up with a PIN: a new key pair, its private key wrapped by the PIN; any earlier copy erased
     async setup(pin) {
@@ -53,20 +58,31 @@ export function createCopy(storage, { now = () => Date.now() } = {}) {
       await storage.setMeta(m); pub = publicJwk; priv = await importPrivate(privatePkcs8)
       return m
     },
-    // Add the fingerprint: needs the copy unlocked (the private key is re-read from the PIN wrap with the PIN)
+    // Switch to the fingerprint: the PIN opens the private key once more, the fingerprint wraps it, and the PIN's wrap
+    // is deleted (v1.75.0: the fingerprint alone from then on)
     async addFingerprint(pin, prfOutput, credentialId, prfSalt) {
-      const m = await meta(); if (!m) throw new Error('Not set up')
+      const m = await meta(); if (!m?.pin) throw new Error('Not set up with a PIN')
       const pkcs8 = await unwrap(await pinKey(pin, unb64(m.pin.salt)), m.pin.w)
       const salt = random(16)
       m.prf = { credentialId: b64(credentialId), prfSalt: b64(prfSalt), salt: b64(salt), w: await wrap(await prfKey(prfOutput, salt), pkcs8) }
+      m.pin = null; m.failures = 0
       await storage.setMeta(m); return m
     },
-    async removeFingerprint() { const m = await meta(); if (m) { m.prf = null; await storage.setMeta(m) } },
+    // Switch back to a PIN: the fingerprint opens the private key, a new PIN wraps it, the fingerprint's wrap deleted
+    async switchToPin(prfOutput, pin) {
+      if (!/^\d{6,12}$/.test(String(pin))) throw new Error('The PIN is 6 to 12 digits')
+      const m = await meta(); if (!m?.prf) throw new Error('The fingerprint is not on')
+      let pkcs8
+      try { pkcs8 = await unwrap(await prfKey(prfOutput, unb64(m.prf.salt)), m.prf.w) } catch { throw new Error('Fingerprint not recognised') }
+      const salt = random(16)
+      m.pin = { salt: b64(salt), w: await wrap(await pinKey(pin, salt), pkcs8) }; m.prf = null; m.failures = 0
+      await storage.setMeta(m); priv = await importPrivate(pkcs8); return m
+    },
     async fingerprintParams() { const m = await meta(); return m?.prf ? { credentialId: unb64(m.prf.credentialId), prfSalt: unb64(m.prf.prfSalt) } : null },
 
     // Unlock with the PIN: a wrong one counts; the 5th in a row erases the copy. -> { ok, left, erased }
     async unlockPin(pin) {
-      const m = await meta(); if (!m) return { ok: false, left: 0, erased: false }
+      const m = await meta(); if (!m?.pin) return { ok: false, left: 0, erased: false, noPin: true }
       try {
         priv = await importPrivate(await unwrap(await pinKey(pin, unb64(m.pin.salt)), m.pin.w))
         if (m.failures) { m.failures = 0; await storage.setMeta(m) }

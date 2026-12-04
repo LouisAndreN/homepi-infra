@@ -1,6 +1,7 @@
 // The offline copy's gate (v1.74.0, offline/install.js): when the Pi cannot be reached and the copy is locked, a
 // sheet asks for the fingerprint (asked at once when one is set up) or the PIN; while the screens are served from
 // the copy, a pill at the top says so with the copy's time. Nothing here is shown online.
+// v1.75.0: only this device's way to unlock: the fingerprint button (asked at once) or the PIN field, never both.
 import { useEffect, useState } from 'react'
 import { copy, offlineState, onOfflineState, unlocked, notNow } from '../offline/install.js'
 import { evaluateFingerprint } from '../offline/fingerprint.js'
@@ -11,10 +12,10 @@ export function OfflineGate() {
   const [st, setSt] = useState(offlineState())
   const [pin, setPin] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [fp, setFp] = useState(false)
   useEffect(() => onOfflineState(setSt), [])
-  useEffect(() => { if (st.needUnlock) copy.hasFingerprint().then(setFp); else { setPin(''); setMsg('') } }, [st.needUnlock])
+  useEffect(() => { if (st.needUnlock) copy.hasFingerprint().then(f => { setFp(f); if (f) finger() }); else { setPin(''); setMsg('') } }, [st.needUnlock]) // eslint-disable-line react-hooks/exhaustive-deps
   async function finger() {
     setBusy(true); setMsg('')
-    try { const p = await copy.fingerprintParams(); if (p && await copy.unlockPrf(await evaluateFingerprint(p.credentialId, p.prfSalt))) unlocked(); else setMsg('Fingerprint not recognised: use the PIN') }
+    try { const p = await copy.fingerprintParams(); if (p && await copy.unlockPrf(await evaluateFingerprint(p.credentialId, p.prfSalt))) unlocked(); else setMsg('Fingerprint not recognised: try again') }
     catch (e) { setMsg(e?.name === 'NotAllowedError' ? 'Fingerprint cancelled' : String(e?.message || e)) }
     setBusy(false)
   }
@@ -39,11 +40,12 @@ export function OfflineGate() {
         {fp && <button type="button" onClick={finger} disabled={busy} className="hp-focus-visible"
           style={{ width: '100%', padding: '10px', borderRadius: 'var(--r-sm)', border: 'none', background: 'var(--accent, #3383d0)', color: '#fff', fontWeight: 700, fontSize: 'var(--fs-base)', cursor: 'pointer', marginBottom: 'var(--sp-3)' }}>
           👆 Unlock with the fingerprint</button>}
+        {!fp && <>
         <input type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]*" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="PIN" aria-label="PIN"
           style={{ width: '100%', padding: '10px', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text)', fontSize: 'var(--fs-md)', textAlign: 'center', letterSpacing: '0.3em' }} />
         <button type="submit" disabled={busy || pin.length < 6} className="hp-focus-visible"
           style={{ width: '100%', marginTop: 'var(--sp-2)', padding: '9px', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg3)', color: 'var(--text)', cursor: 'pointer' }}>
-          {busy ? 'Unlocking…' : 'Unlock with the PIN'}</button>
+          {busy ? 'Unlocking…' : 'Unlock with the PIN'}</button></>}
         {msg && <div role="alert" style={{ marginTop: 'var(--sp-3)', fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>{msg}</div>}
         <button type="button" onClick={notNow} style={{ marginTop: 'var(--sp-3)', background: 'none', border: 'none', color: 'var(--text3)', fontSize: 'var(--fs-xs)', cursor: 'pointer' }}>Not now</button>
       </form>
