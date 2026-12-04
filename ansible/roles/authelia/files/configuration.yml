@@ -23,6 +23,24 @@ access_control:
     - domain: "homepi.internal"
       policy: two_factor              # 2FA for everything
 
+# =================== WEBAUTHN (v1.76.0) ===================
+# Passkey login: on the phone and the tablet, the Android fingerprint prompt replaces the username and the TOTP
+# code; the rule above stays two_factor, so Authelia then asks for the password (a passkey alone counts as one
+# factor). Password + TOTP keep working (laptop, lost phone). user_verification required: the fingerprint (or the
+# screen lock) every time. Backup-eligible passkeys allowed: Google Password Manager passkeys are synced, a
+# prohibition would refuse them. Not enabled: experimental_enable_passkey_uv_two_factors (the passkey alone as
+# two factors), announced to stop Authelia from starting in a future version. See docs/runbooks/authelia.md.
+webauthn:
+  display_name: 'HomePi'
+  enable_passkey_login: true
+  timeout: '60 seconds'
+  filtering:
+    prohibit_backup_eligibility: false
+  selection_criteria:
+    attachment: ''
+    discoverability: 'preferred'
+    user_verification: 'required'
+
 # ================ SESSION MANAGEMENT ===============
 session:
   name: authelia_session

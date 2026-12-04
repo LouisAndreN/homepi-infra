@@ -32,6 +32,21 @@ every user to enroll 2FA again.
   `docker-compose.yml`, `config/` (unused second users file), `configuration.yml.dpkg-old`,
   `/var/lib/authelia/db.sqlite3.bak`.
 
+## Passkey login (v1.76.0)
+
+`webauthn.enable_passkey_login: true`: on a device with a passkey the login page offers "Sign in with a passkey";
+the Android fingerprint prompt replaces the username and the TOTP code, then the password is asked (the rule is
+two_factor and a passkey is one factor). Password + TOTP still work everywhere.
+
+Register a passkey (once per device, from that device): https://auth.homepi.internal/authelia/settings, Two-Factor
+Authentication, WebAuthn credentials, Add. Authelia first asks for a one-time code to confirm the identity; the
+notifier is the filesystem, so the code is on the Pi:
+
+    sudo tail -n 20 /var/lib/authelia/notification.txt
+
+Not enabled on purpose: `experimental_enable_passkey_uv_two_factors` (the passkey alone satisfying two_factor);
+Authelia announces it will refuse to start with it in a future version.
+
 ## Notes
 
 - Notifier: filesystem, `/var/lib/authelia/notification.txt` (0600). 2FA enrollment and reset
