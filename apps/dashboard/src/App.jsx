@@ -304,7 +304,7 @@ function useAppHeight(){
 
 function AppInner(){
   useAppHeight()
-  const{state}=useStore()
+  const{state,presenting}=useStore()
   const t=useT()
   // the tab shown survives a reload (the Reload button, v1.34.0): kept by id for this browser tab's session
   const[tab,setTab]=useState(()=>{try{const id=sessionStorage.getItem('homepi_tab');const i=TABS_META.filter(m=>!(navModeNow()!=='bottom'&&m.id==='sensors')).findIndex(m=>m.id===id);return i>=0?i:0}catch{return 0}})
@@ -450,7 +450,8 @@ function AppInner(){
 
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
-          <PayPrompt/>
+          {/* v1.77.0: no salary or bill prompts in presentation mode */}
+          {!presenting && <PayPrompt/>}
           <OfflineGate/>
 
           {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in

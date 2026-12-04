@@ -90,6 +90,11 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
   const costs = useMemo(() => dailyCosts(days, contract), [days, contract])
   // the savings of every day of the grid (v1.66.0), when a salary is known
   const grid0 = useMemo(() => calendarGrid(Date.now()), [days.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // v1.77.0: what the category filter needs without a salary (presentation mode, or no salary entered)
+  const base = useMemo(() => {
+    const elecOf = k => byKey.get(k)?.coverage >= 0.8 ? costs.get(k)?.elec ?? null : null
+    return { from: grid0.flat().find(Boolean).t, estElec: avgElec(Date.now(), elecOf) }
+  }, [costs, byKey, grid0])
   const sav = useMemo(() => {
     const salMap = salaryByMonth(income, Date.now())
     if (!salMap.size) return null
@@ -105,13 +110,14 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
       yearBefore: yearForecast(Date.now() - 864e5, billOf, contract, salMap, income, elecOf) }
   }, [income, days, costs, contract, grid0, byKey])
   // the filter (v1.72.0), kept across reloads; only the categories that are on
-  const cats = CATS.filter(c => c.id === 'saved' || (c.id === 'electricity' ? contract?.utilities?.electricity?.enabled !== false : contract?.utilities?.[c.id]?.enabled))
+  const cats = CATS.filter(c => c.id === 'saved' ? !!sav : (c.id === 'electricity' ? contract?.utilities?.electricity?.enabled !== false : contract?.utilities?.[c.id]?.enabled))
   const [catId, setCatId] = useState(() => { try { return sessionStorage.getItem('homepi_year_cat') || 'saved' } catch { return 'saved' } })
   useEffect(() => { try { sessionStorage.setItem('homepi_year_cat', catId) } catch {} }, [catId])
   const cat = cats.find(c => c.id === catId) || cats[0]
+  const priced0 = days.some(d => costs.get(d.key)?.elec != null)
   // the series shown: each day { v, partial } of the grid up to today
   const series = useMemo(() => {
-    if (!sav) return null
+    if (!cat) return null
     if (cat.id === 'saved') {
       const m = new Map()
       for (const [key, sd] of sav.days) { const d = byKey.get(key)
@@ -119,8 +125,9 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
       return m
     }
     // electricity measured: the complete days' and the partial ones' (marked partial by their coverage)
-    return categoryDays(cat.id, sav.from, Date.now(), { elecOf: k => costs.get(k)?.elec ?? null, coverageOf: k => byKey.get(k)?.coverage ?? null, contract, estElec: sav.estElec })
-  }, [sav, cat.id, costs, byKey, contract])
+    if (!priced0) return null   // nothing priced: the kWh calendar as before
+    return categoryDays(cat.id, base.from, Date.now(), { elecOf: k => costs.get(k)?.elec ?? null, coverageOf: k => byKey.get(k)?.coverage ?? null, contract, estElec: base.estElec })
+  }, [sav, cat?.id, costs, byKey, contract, base]) // eslint-disable-line react-hooks/exhaustive-deps
   // v1.73.0: one ramp per category, in the month chart's colours (savings green, not the blue of v1.70.0)
   const colorOf = (t, neg) => neg ? 'var(--danger)' : rampColor(cat.color, t)
   const bandColor = colorOf
@@ -193,7 +200,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           </div>) })()}
       {/* the rest centred in the page below the account */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      {sav && cats.length > 1 && <div role="tablist" aria-label="Category" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
+      {series && cats.length > 1 && <div role="tablist" aria-label="Category" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
         {cats.map(c => <button key={c.id} role="tab" aria-selected={c.id === cat.id} onClick={() => setCatId(c.id)} className="hp-focus-visible"
           style={{ padding: '3px 10px', borderRadius: 999, border: '0.5px solid var(--border)', fontSize: 'var(--fs-xs)', cursor: 'pointer',
             background: c.id === cat.id ? 'var(--bg3)' : 'transparent', color: c.id === cat.id ? 'var(--text)' : 'var(--text3)', fontWeight: c.id === cat.id ? 700 : 400 }}>{c.label}</button>)}
@@ -291,7 +298,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
       {/* the colour scale alone (v1.55.0), centred under the grid: the lowest and the highest day so far, large;
           their dates in the tooltip. v1.69.0, savings: no ¥ on the days (an allocation), "less / more saved", and
           the range of the whole months under it */}
-      {top && mode !== 'saved' && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
+      {top && !series && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
         fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text)' }}>
         <span title={`Lowest complete day so far: ${low.key}`}>{fmtV(low.v)}</span>
         <span style={{ width: 160, height: 12, borderRadius: 3, border: '0.5px solid var(--border)', display: 'inline-block',

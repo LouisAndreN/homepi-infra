@@ -1404,7 +1404,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // the app's top bar keeps two places for the tab shown (App.jsx Topbar): its status and its actions
   const [slots, setSlots] = useState({})
   useEffect(() => { setSlots({ status: document.getElementById('hp-topbar-status'), actions: document.getElementById('hp-topbar-actions'), title: document.getElementById('hp-topbar-title') }) }, [])
-  const { activeContract, addContract, updateContract, contractSync, income, setIncome } = useStore()
+  const { activeContract, addContract, updateContract, contractSync, income, setIncome, presenting } = useStore()
   const [editingContract, setEditingContract] = useState(null)
   const subTab = ENERGY_SUB_TABS[Math.max(0, Math.min(ENERGY_SUB_TABS.length - 1, sub))].key
   // the page's name shows in the pager for a moment after a change, then folds into its dot (v1.26.0)
@@ -1573,8 +1573,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const excluded = legs.filter(l => !l.inTotal).map(l => l.label)
 
   const actionButtons = (<>
-    <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
-      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">🧾</span><span className="hp-act-label"> Contract</span></button>
+    {/* v1.77.0: no contract editor in presentation mode (it shows the income, the rent and the bills) */}
+    {!presenting && <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
+      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">🧾</span><span className="hp-act-label"> Contract</span></button>}
     <button onClick={() => setShowDevices(true)} className="hp-focus-visible" aria-label="NILM" title="Circuits, NILM calibration, CT orientation, data sources"
       style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: `0.5px solid ${reversedLegs.length || excluded.length ? 'var(--warn)' : 'var(--border)'}`, background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
       <span aria-hidden="true">{reversedLegs.length || excluded.length ? '⚠' : '⚡'}</span><span className="hp-act-label"> NILM</span></button>

@@ -1,3 +1,4 @@
+import { usePresentation, presentedContract } from '../presentation.js'
 import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState } from 'react'
 import { getTranslations } from '../i18n/index.js'
 import { API_BASE } from '../config.js'
@@ -121,10 +122,13 @@ export function StoreProvider({children}){
   const deleteContract    = useCallback(id=>mutate({type:'DELETE_CONTRACT',id}),[])              // eslint-disable-line react-hooks/exhaustive-deps
   const setActiveContract = useCallback(id=>mutate({type:'SET_ACTIVE_CONTRACT',id}),[])
   const setIncome         = useCallback(income=>mutate({type:'SET_INCOME',income}),[])          // eslint-disable-line react-hooks/exhaustive-deps
-  const activeContract    = state.contracts.list.find(c=>c.id===state.contracts.activeId)||state.contracts.list[0]||DEFAULT_CONTRACT
+  const realContract        = state.contracts.list.find(c=>c.id===state.contracts.activeId)||state.contracts.list[0]||DEFAULT_CONTRACT
+  // v1.77.0: presentation mode (presentation.js): the screens get no income and a contract without rent and subscriptions
+  const presenting        = usePresentation()
+  const activeContract    = presenting ? presentedContract(realContract) : realContract
 
   return(
-    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync,income:state.contracts.income,setIncome}}>
+    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync,income:presenting?null:state.contracts.income,setIncome:presenting?(()=>{}):setIncome,presenting}}>
       {children}
     </StoreContext.Provider>
   )

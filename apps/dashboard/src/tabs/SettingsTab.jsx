@@ -3,9 +3,10 @@ import { useStore, useT } from '../store/index.jsx'
 import { LANGUAGES }      from '../i18n/index.js'
 import { HomeLocation } from '../components/HomeLocation.jsx'
 import { OfflineSettings } from '../components/OfflineSettings.jsx'
+import { PresentationSettings } from '../components/PresentationSettings.jsx'
 
 export function SettingsTab(){
-  const {state,setSettingsBulk}=useStore()
+  const {state,setSettingsBulk,presenting}=useStore()
   const t=useT()
 
   // Local draft — only committed on Apply
@@ -59,6 +60,8 @@ export function SettingsTab(){
         </Row>
 
         {/* v1.74.0: the offline copy of this device (applies at once, not with Apply) */}
+        {/* v1.77.0: presentation mode of this device (applies at once) */}
+        <PresentationSettings S={S}/>
         <OfflineSettings S={S}/>
 
         <Row label="Chart text size" sub="Text in the charts (values, axes, legends, weather); kept on this device">
@@ -83,11 +86,11 @@ export function SettingsTab(){
         {applied ? t.settings.applied : t.settings.apply}
       </button>
 
-      {/* Home location (weather): saved on the Pi at once, resolved locally */}
-      <div style={{marginBottom:'var(--sp-6)'}}>
+      {/* Home location (weather): saved on the Pi at once, resolved locally; v1.77.0: hidden in presentation mode */}
+      {!presenting&&<div style={{marginBottom:'var(--sp-6)'}}>
         <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>Home location (weather)</div>
         <HomeLocation/>
-      </div>
+      </div>}
 
       {/* Danger zone */}
       <div style={{marginBottom:'var(--sp-6)'}}>
