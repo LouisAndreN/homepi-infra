@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState } from 'react'
 import { usePromInstant, usePromRange, Q, scalar, series } from '../hooks/usePrometheus.js'
 import { GrafanaBar, Sparkline, StatCard }                  from '../components/Charts.jsx'
@@ -48,7 +49,7 @@ export function SystemTab(){
     {label:t.system.ram,     value:scalar(ram.value),  min:0, max:100,unit:'%', thresholds:[[0,'var(--info)'],[70,'var(--warn)'],[88,'var(--danger)']],expr:Q.ram,    yMin:0,yMax:100},
     {label:t.system.disk,    value:scalar(disk.value), min:0, max:100,unit:'%', thresholds:[[0,'var(--ok)'],[75,'var(--warn)'],[90,'var(--danger)']],expr:Q.disk,   yMin:0,yMax:100},
     {label:t.system.cpuTemp, value:scalar(cpuT.value), min:30,max:85, unit:'°C',thresholds:[[0,'var(--ok)'],[60,'var(--warn)'],[75,'var(--danger)']],expr:Q.cpuTemp},
-    {label:'NVMe Temp',      value:scalar(nvmeT.value),min:20,max:75, unit:'°C',thresholds:[[0,'var(--ok)'],[50,'var(--warn)'],[65,'var(--danger)']],expr:Q.nvmeTemp},
+    {label:tr('NVMe Temp'),      value:scalar(nvmeT.value),min:20,max:75, unit:'°C',thresholds:[[0,'var(--ok)'],[50,'var(--warn)'],[65,'var(--danger)']],expr:Q.nvmeTemp},
   ]
 
   return(
@@ -64,7 +65,7 @@ export function SystemTab(){
         </Card>
       </Section>
 
-      <Section title="Overview">
+      <Section title={tr('Overview')}>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:'var(--sp-2)'}}>
           <StatCard label={t.system.uptime}  value={`${days}d ${hours}h`}                     color="var(--accent-vivid)"/>
           <StatCard label={t.system.netIn}   value={(scalar(netIn.value)/1024).toFixed(1)}  unit=" KB/s" color="var(--ok)"/>
@@ -72,7 +73,7 @@ export function SystemTab(){
         </div>
       </Section>
 
-      <Section title="1h Trends — click to expand">
+      <Section title={tr('1h Trends — click to expand')}>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:'var(--sp-3)'}}>
           <SparkCard label={t.system.cpu}     vals={series(cpuH.data)}  loading={cpuH.loading}  color="var(--accent-vivid)" unit="%" onClick={()=>setModal({title:t.system.cpu,    unit:'%',  expr:Q.cpu,    yMin:0,yMax:100})}/>
           <SparkCard label={t.system.cpuTemp} vals={series(cpuTH.data)} loading={cpuTH.loading} color="#D85A30" unit="°C" onClick={()=>setModal({title:t.system.cpuTemp,unit:'°C', expr:Q.cpuTemp})}/>

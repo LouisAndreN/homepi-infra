@@ -2,6 +2,7 @@
 // v1.75.0: a switch chooses this device's way to unlock: the fingerprint (the PIN then deleted from the device) or a PIN.
 // v1.76.0: "biometrics or the screen lock": a device without a fingerprint reader (the tablet) uses its screen lock.
 // The copy itself is filled by offline/install.js as the dashboard is used online (no extra download).
+import { locale } from '../i18n/tr.js'
 import { useEffect, useState } from 'react'
 import { copy } from '../offline/install.js'
 import { fingerprintAvailable, registerFingerprint, evaluateFingerprint } from '../offline/fingerprint.js'
@@ -43,7 +44,7 @@ export function OfflineSettings({ S }) {
         <button style={btn} disabled={busy || pin.length < 6} onClick={setup}>{tr('Turn on')}</button>
       </div> : <>
         <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text2)', marginBottom: 'var(--sp-2)' }}>
-          {tr('On · {n} responses kept', { n: info.count })}{info.newest ? ` · ${tr('newest {t}', { t: new Date(info.newest).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) })}` : ''}</div>
+          {tr('On · {n} responses kept', { n: info.count })}{info.newest ? ` · ${tr('newest {t}', { t: new Date(info.newest).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) })}` : ''}</div>
         {/* v1.75.0: the way to unlock on this device: a switch, fingerprint or PIN */}
         <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', fontSize: 'var(--fs-sm)', color: canFp || info.fp ? 'var(--text)' : 'var(--text3)', marginBottom: 'var(--sp-2)', cursor: canFp || info.fp ? 'pointer' : 'default' }}>
           <input type="checkbox" checked={switching ? switching === 'fp' : info.fp} disabled={busy || (!canFp && !info.fp)}

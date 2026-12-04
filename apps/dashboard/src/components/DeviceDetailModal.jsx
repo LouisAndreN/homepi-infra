@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useEffect } from 'react'
 import { usePresenceWindow } from '../hooks/useDeviceStatus.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
@@ -13,11 +14,11 @@ const RANGE_CFG = {
 }
 
 const STATUS_META = {
-  active:         { label:'Active',    color:'var(--ok)' },
-  seen:           { label:'Seen',      color:'var(--accent-vivid)' },
-  suspended:      { label:'Suspended', color:'var(--danger)' },
-  pre_registered: { label:'Pre-reg',   color:'var(--info)' },
-  bootstrapped:   { label:'Bootstrap', color:'var(--warn)' },
+  active:         { get label() { return tr('Active') },    color:'var(--ok)' },
+  seen:           { get label() { return tr('Seen') },      color:'var(--accent-vivid)' },
+  suspended:      { get label() { return tr('Suspended') }, color:'var(--danger)' },
+  pre_registered: { get label() { return tr('Pre-reg') },   color:'var(--info)' },
+  bootstrapped:   { get label() { return tr('Bootstrap') }, color:'var(--warn)' },
 }
 
 function ProvisioningBadge({ status }) {
@@ -41,7 +42,7 @@ function LiveBadge({ isLive, lastSeen }) {
     ? 'LIVE'
     : lastSeen
       ? `Silencieux depuis ${Math.round((Date.now() - lastSeen) / 60000)}min`
-      : 'No data'
+      : tr('No data')
   return (
     <span style={{
       display:'inline-flex', alignItems:'center', gap:5,
@@ -64,7 +65,7 @@ function PresenceTimeline({ deviceId, rangeKey, setRangeKey }) {
   return (
     <div>
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:6 }}>
-        <span style={{ fontSize:'var(--fs-xs)', color:'var(--text3)', fontWeight:600 }}>Connectivity</span>
+        <span style={{ fontSize:'var(--fs-xs)', color:'var(--text3)', fontWeight:600 }}>{tr('Connectivity')}</span>
         <div style={{ display:'flex', gap:3 }}>
           {Object.entries(RANGE_CFG).map(([k, c]) => (
             <button key={k} onClick={() => setRangeKey(k)} className="hp-focus-visible" style={{
@@ -81,7 +82,7 @@ function PresenceTimeline({ deviceId, rangeKey, setRangeKey }) {
         {loading
           ? <div style={{ flex:1, background:'var(--bg3)' }}/>
           : segments.length === 0
-            ? <div style={{ flex:1, background:'var(--bg3)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, color:'var(--text3)' }}>No data</div>
+            ? <div style={{ flex:1, background:'var(--bg3)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, color:'var(--text3)' }}>{tr('No data')}</div>
             : segments.map((s, i) => (
               <div key={i} title={new Date(s.t).toLocaleString()} style={{
                 flex:1, background: s.connected ? 'var(--ok)' : 'var(--danger)', opacity:0.85,
@@ -165,7 +166,7 @@ function MetricTabs({ deviceId, readings, rangeKey }) {
         ))}
       </div>
       {series.length < 2
-        ? <div style={{ height:120, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Not enough data</div>
+        ? <div style={{ height:120, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>{tr('Not enough data')}</div>
         : <MiniAxisChart series={series} metric={shown}/>
       }
     </div>
@@ -209,8 +210,8 @@ export function DeviceDetailModal({ device, readings, onClose }) {
           {[
             ['hw_model',  info.hw_model],
             ['Firmware',  info.fw_version],
-            ['Chip ID',   info.chip_id],
-            ['Cert exp.', info.cert_expiry ? new Date(info.cert_expiry).toLocaleDateString() : null],
+            [tr('Chip ID'),   info.chip_id],
+            [tr('Cert exp.'), info.cert_expiry ? new Date(info.cert_expiry).toLocaleDateString() : null],
           ].filter(([, v]) => v).map(([k, v]) => (
             <div key={k} style={{ display:'flex', justifyContent:'space-between', padding:'3px 0', fontSize:11 }}>
               <span style={{ color:'var(--text3)' }}>{k}</span>

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 // CT polarity guide: animated distribution-board illustration.
 // Japanese single-phase three-wire supply: L1 (R, red), N (white), L2 (T, black)
 // come down from the meter to the main breaker. One CT per live leg, never on N.
@@ -64,10 +65,10 @@ export function CtPolarityDiagram({ legs, states }) {
     <svg viewBox="0 0 360 300" width="100%" style={{ display: 'block', maxWidth: 420, margin: '0 auto' }}
       role="img" aria-label={`Distribution board: ${legs.map(l => `CT ${l.label} ${states[l.field]?.state || 'unknown'}`).join(', ')}`}>
       <style>{CSS}</style>
-      <text x="180" y="12" textAnchor="middle" fontSize="9" fill="var(--text3)">from the meter</text>
+      <text x="180" y="12" textAnchor="middle" fontSize="9" fill="var(--text3)">{tr('from the meter')}</text>
       {/* Board */}
       <rect x="40" y="40" width="280" height="250" rx="10" fill="var(--bg2)" stroke="var(--border)" strokeWidth="1.5" />
-      <text x="52" y="58" fontSize="10" fill="var(--text3)">Board · 分電盤</text>
+      <text x="52" y="58" fontSize="10" fill="var(--text3)">{tr('Board · 分電盤')}</text>
       {/* Cables down to the main breaker, with current flow toward the load */}
       {WIRES.map(w => (
         <g key={w.id}>
@@ -79,12 +80,12 @@ export function CtPolarityDiagram({ legs, states }) {
       ))}
       {/* Main breaker */}
       <rect x="104" y="176" width="152" height="34" rx="4" fill="var(--bg3)" stroke="var(--text3)" strokeWidth="1" />
-      <text x="180" y="197" textAnchor="middle" fontSize="10" fill="var(--text2)">Main breaker · 主幹</text>
+      <text x="180" y="197" textAnchor="middle" fontSize="10" fill="var(--text2)">{tr('Main breaker · 主幹')}</text>
       {/* Branch breakers */}
       {Array.from({ length: 6 }, (_, i) => (
         <rect key={i} x={74 + i * 36} y="232" width="28" height="38" rx="3" fill="var(--bg3)" stroke="var(--border)" strokeWidth="1" />
       ))}
-      <text x="180" y="284" textAnchor="middle" fontSize="8" fill="var(--text3)">branch circuits (load)</text>
+      <text x="180" y="284" textAnchor="middle" fontSize="8" fill="var(--text3)">{tr('branch circuits (load)')}</text>
       {/* CTs */}
       {WIRES.filter(w => byWire[w.id]).map(w => (
         <Ct key={w.id} x={w.x} label={`CT ${byWire[w.id].label}`} state={states[byWire[w.id].field]?.state} />
@@ -98,8 +99,8 @@ export function CtPolarityGuide({ legs, states, onClose }) {
   return (
     <div className="hp-card hp-card--elevated" style={{ boxShadow: 'var(--shadow-3)', padding: 'var(--sp-5)', width: 'min(520px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-3)' }}>
-        <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>CT polarity</div>
-        <button onClick={onClose} className="hp-focus-visible" aria-label="Close"
+        <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{tr('CT polarity')}</div>
+        <button onClick={onClose} className="hp-focus-visible" aria-label={tr('Close')}
           style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 'var(--fs-md)' }}>✕</button>
       </div>
 
@@ -109,14 +110,14 @@ export function CtPolarityGuide({ legs, states, onClose }) {
         {bad.length > 0
           ? <>CT {bad.map(l => l.label).join(' and ')} reads negative power ({bad.map(l => `${Math.round(states[l.field].meanW)} W`).join(', ')} over the last {states[bad[0].field].windowMin} min).
               A home without generation never exports, so the clamp is most likely mounted the wrong way round.</>
-          : <>All CTs read positive power. Arrow (or K→L marking) toward the breakers is the correct orientation.</>}
+          : <>{tr('All CTs read positive power. Arrow (or K→L marking) toward the breakers is the correct orientation.')}</>}
       </div>
 
       {bad.length > 0 && (
         <ol style={{ fontSize: 'var(--fs-sm)', color: 'var(--text2)', lineHeight: 1.7, paddingLeft: 18, marginTop: 'var(--sp-3)' }}>
-          <li><b>Preferred, no panel opening:</b> invert the polarity of {bad.map(l => l.label).join(', ')} server-side
-            (<span style={{ fontFamily: 'var(--mono)' }}>/etc/homepi/nilm_calibration.json</span>, deployed by Ansible). New readings turn positive; history stays as recorded.</li>
-          <li><b>Or physically:</b> open the clamp, turn it over and close it on the same cable, arrow pointing toward the breakers (animation).
+          <li><b>{tr('Preferred, no panel opening:')}</b> invert the polarity of {bad.map(l => l.label).join(', ')} server-side
+            (<span style={{ fontFamily: 'var(--mono)' }}>{tr('/etc/homepi/nilm_calibration.json')}</span>{tr(', deployed by Ansible). New readings turn positive; history stays as recorded.')}</li>
+          <li><b>{tr('Or physically:')}</b> open the clamp, turn it over and close it on the same cable, arrow pointing toward the breakers (animation).
             SCT-013 bodies are not always marked: note the orientation before removing it.</li>
         </ol>
       )}

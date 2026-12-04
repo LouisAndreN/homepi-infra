@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useRef, useEffect } from 'react'
 import { fluxQuery } from '../hooks/useInflux.js'
 import { API_BASE, ENERGY } from '../config.js'
@@ -82,18 +83,18 @@ function SequencePanel({ seq, onStart, disabled }) {
   const msg = {
     idle: null,
     baseline: `Kettle OFF. Measuring the house baseline… ${seq.left} s`,
-    waitOn: 'Switch the kettle ON now, then click.',
+    waitOn: tr('Switch the kettle ON now, then click.'),
     on: `Kettle ON. Measuring… ${seq.left} s`,
-    waitOff: 'Switch the kettle OFF now, then click.',
+    waitOff: tr('Switch the kettle OFF now, then click.'),
     off: `Kettle OFF. Measuring the baseline again… ${seq.left} s`,
     data: `Waiting for the readings to reach InfluxDB… ${seq.left} s`,
     done: null,
   }[seq.phase]
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap', margin: 'var(--sp-3) 0' }}>
-      {(seq.phase === 'idle' || seq.phase === 'done') && <button style={btn(true, disabled)} disabled={disabled} onClick={onStart}>{seq.phase === 'done' ? 'Measure again' : 'Start measurement'}</button>}
-      {seq.phase === 'waitOn' && <button style={btn(true)} onClick={seq.click}>The kettle is ON</button>}
-      {seq.phase === 'waitOff' && <button style={btn(true)} onClick={seq.click}>The kettle is OFF</button>}
+      {(seq.phase === 'idle' || seq.phase === 'done') && <button style={btn(true, disabled)} disabled={disabled} onClick={onStart}>{seq.phase === 'done' ? tr('Measure again') : tr('Start measurement')}</button>}
+      {seq.phase === 'waitOn' && <button style={btn(true)} onClick={seq.click}>{tr('The kettle is ON')}</button>}
+      {seq.phase === 'waitOff' && <button style={btn(true)} onClick={seq.click}>{tr('The kettle is OFF')}</button>}
       {msg && <span style={{ fontSize: 'var(--fs-sm)', fontFamily: 'var(--mono)', color: 'var(--text2)' }} aria-live="polite">{msg}</span>}
     </div>
   )
@@ -103,12 +104,12 @@ function ReferenceInput({ value, onChange }) {
   return (
     <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'center', flexWrap: 'wrap', margin: 'var(--sp-2) 0' }}>
       <select value={value.method} onChange={e => onChange({ ...value, method: e.target.value })} style={{ ...input, width: 'auto', fontFamily: 'var(--font)' }}>
-        <option value="clamp_meter">Clamp meter on the kettle cord (A), best</option>
-        <option value="plug_wattmeter">Plug-in wattmeter (W)</option>
-        <option value="nameplate">Nameplate rating (W at 100 V), least precise</option>
+        <option value="clamp_meter">{tr('Clamp meter on the kettle cord (A), best')}</option>
+        <option value="plug_wattmeter">{tr('Plug-in wattmeter (W)')}</option>
+        <option value="nameplate">{tr('Nameplate rating (W at 100 V), least precise')}</option>
       </select>
       <input type="number" step="0.01" min="0" style={input} value={value.value} placeholder={value.method === 'clamp_meter' ? 'A' : 'W'}
-        onChange={e => onChange({ ...value, value: e.target.value })} aria-label="Reference value" />
+        onChange={e => onChange({ ...value, value: e.target.value })} aria-label={tr('Reference value')} />
       <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>{value.method === 'clamp_meter' ? 'A, read while the kettle is on' : 'W'}</span>
     </div>
   )
@@ -212,8 +213,8 @@ from(bucket: "${ENERGY.bucket}")
   return (
     <div className="hp-card hp-card--elevated" style={{ boxShadow: 'var(--shadow-3)', padding: 'var(--sp-5)', width: 'min(600px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-3)' }}>
-        <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>NILM calibration</div>
-        <button onClick={onClose} className="hp-focus-visible" aria-label="Close" disabled={busy || running}
+        <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{tr('NILM calibration')}</div>
+        <button onClick={onClose} className="hp-focus-visible" aria-label={tr('Close')} disabled={busy || running}
           style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 'var(--fs-md)' }}>✕</button>
       </div>
 
@@ -229,7 +230,7 @@ from(bucket: "${ENERGY.bucket}")
       </ol>
 
       {step === 0 && (<>
-        <P>You need: a kettle (resistive, about 1–1.4 kW), and ideally a multimeter and a clamp meter. The rest of the house can keep running; avoid starting big appliances during each 1-minute measurement.</P>
+        <P>{tr('You need: a kettle (resistive, about 1–1.4 kW), and ideally a multimeter and a clamp meter. The rest of the house can keep running; avoid starting big appliances during each 1-minute measurement.')}</P>
         {check && (
           <div className="hp-card" style={{ padding: 'var(--sp-3)', marginBottom: 'var(--sp-2)' }}>
             <Kv k="Last NILM reading" v={check.ageS == null ? 'none in 2 min' : `${Math.round(check.ageS)} s ago`} />
@@ -237,42 +238,42 @@ from(bucket: "${ENERGY.bucket}")
             <Kv k="Cycles per published window" v={check.cycles ?? '—'} />
           </div>
         )}
-        {check && !checkOk && <Err msg={check.fw == null || check.fw < 300 ? 'Calibration on the Pi needs Teensy firmware v3.0 and the v3 bridge: flash them first.' : 'No recent NILM data: check the bridge.'} />}
+        {check && !checkOk && <Err msg={check.fw == null || check.fw < 300 ? tr('Calibration on the Pi needs Teensy firmware v3.0 and the v3 bridge: flash them first.') : tr('No recent NILM data: check the bridge.')} />}
         <div style={{ display: 'flex', gap: 'var(--sp-2)', marginTop: 'var(--sp-3)' }}>
-          <button style={btn(false, busy)} disabled={busy} onClick={runCheck}>Check again</button>
-          <button style={btn(true, !checkOk)} disabled={!checkOk} onClick={() => setStep(1)}>Next</button>
+          <button style={btn(false, busy)} disabled={busy} onClick={runCheck}>{tr('Check again')}</button>
+          <button style={btn(true, !checkOk)} disabled={!checkOk} onClick={() => setStep(1)}>{tr('Next')}</button>
         </div>
       </>)}
 
       {step === 1 && (<>
-        <P>Measure the voltage between a live pin and neutral of any 100 V outlet with the multimeter, and type it. It sets <b>V_scale</b>; every power figure depends on it.</P>
+        <P>{tr('Measure the voltage between a live pin and neutral of any 100 V outlet with the multimeter, and type it. It sets')} <b>{tr('V_scale')}</b>{tr('; every power figure depends on it.')}</P>
         {current?.V_scale && <P muted>Current: V_scale {current.V_scale.toFixed(3)} ({current.voltage?.method || '?'}, {current.voltage?.calibrated_at || '?'}).</P>}
         <div style={{ display: 'flex', gap: 'var(--sp-3)', alignItems: 'center', flexWrap: 'wrap' }}>
           <input type="number" step="0.1" style={input} value={voltRef.value} disabled={voltRef.method === 'nominal'} placeholder="V"
-            onChange={e => setVoltRef({ ...voltRef, value: e.target.value })} aria-label="Measured voltage" />
+            onChange={e => setVoltRef({ ...voltRef, value: e.target.value })} aria-label={tr('Measured voltage')} />
           <label style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)', display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="checkbox" checked={voltRef.method === 'nominal'} onChange={e => setVoltRef({ ...voltRef, method: e.target.checked ? 'nominal' : 'multimeter' })} />
             No multimeter: assume 100 V (flagged as an estimate; real mains is 95–107 V)
           </label>
         </div>
         <div style={{ display: 'flex', gap: 'var(--sp-2)', marginTop: 'var(--sp-3)', flexWrap: 'wrap' }}>
-          <button style={btn(true, busy)} disabled={busy} onClick={measureVoltage}>{busy ? 'Measuring (~25 s)…' : 'Measure'}</button>
-          {current?.V_scale && <button style={btn(false, busy)} disabled={busy} onClick={() => { setVoltage(null); setStep(2) }}>Keep current voltage</button>}
+          <button style={btn(true, busy)} disabled={busy} onClick={measureVoltage}>{busy ? tr('Measuring (~25 s)…') : 'Measure'}</button>
+          {current?.V_scale && <button style={btn(false, busy)} disabled={busy} onClick={() => { setVoltage(null); setStep(2) }}>{tr('Keep current voltage')}</button>}
         </div>
         {voltage && (
           <div className="hp-card" style={{ padding: 'var(--sp-3)', marginTop: 'var(--sp-3)' }}>
             <Kv k="V_scale" v={voltage.V_scale.toFixed(3)} />
             <Kv k="Raw V_n" v={voltage.V_n.toFixed(5)} />
-            <div style={{ marginTop: 'var(--sp-2)' }}><button style={btn(true)} onClick={() => setStep(2)}>Next</button></div>
+            <div style={{ marginTop: 'var(--sp-2)' }}><button style={btn(true)} onClick={() => setStep(2)}>{tr('Next')}</button></div>
           </div>
         )}
       </>)}
 
       {ctStep && (<>
         <P>{ctIndex === 0
-          ? 'Plug the kettle into any outlet. The wizard finds which CT carries it.'
-          : <>Now plug the kettle into an outlet on the <b>other leg</b> (another breaker; try another room if the same CT reacts). If only one CT is installed, skip.</>}</P>
-        <P muted>Reference: the clamp meter around ONE wire of the kettle cord (a cord splitter helps) gives the best result.</P>
+          ? tr('Plug the kettle into any outlet. The wizard finds which CT carries it.')
+          : <>{tr('Now plug the kettle into an outlet on the')} <b>{tr('other leg')}</b> {tr('(another breaker; try another room if the same CT reacts). If only one CT is installed, skip.')}</>}</P>
+        <P muted>{tr('Reference: the clamp meter around ONE wire of the kettle cord (a cord splitter helps) gives the best result.')}</P>
         <ReferenceInput value={ref} onChange={setRef} />
         <SequencePanel seq={seq} onStart={measureCt} disabled={!V_scale} />
         {pending && (
@@ -284,29 +285,29 @@ from(bucket: "${ENERGY.bucket}")
               <Kv k="I_scale" v={pending.cal.I_scale.toFixed(3)} />
               <Kv k="Phase correction" v={`${pending.cal.phi_deg.toFixed(2)}°`} />
             </div>
-            {pending.reversed && <P muted>This CT is mounted the other way round. No need to touch it: the phase correction (≈180°) fixes it on the Pi.</P>}
+            {pending.reversed && <P muted>{tr('This CT is mounted the other way round. No need to touch it: the phase correction (≈180°) fixes it on the Pi.')}</P>}
             <div style={{ display: 'flex', gap: 'var(--sp-2)', marginTop: 'var(--sp-2)' }}>
               <button style={btn(true, !pending.ok)} disabled={!pending.ok}
-                onClick={() => { setCtResults(r => [...r, pending]); setPending(null); seq.reset(); setStep(step + 1) }}>Accept</button>
-              {!pending.ok && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--danger)', alignSelf: 'center' }}>A check failed: measure again.</span>}
+                onClick={() => { setCtResults(r => [...r, pending]); setPending(null); seq.reset(); setStep(step + 1) }}>{tr('Accept')}</button>
+              {!pending.ok && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--danger)', alignSelf: 'center' }}>{tr('A check failed: measure again.')}</span>}
             </div>
           </div>
         )}
-        {ctIndex === 1 && !running && <div style={{ marginTop: 'var(--sp-2)' }}><button style={btn(false)} onClick={() => { setPending(null); seq.reset(); setStep(4) }}>Skip: only one CT installed</button></div>}
+        {ctIndex === 1 && !running && <div style={{ marginTop: 'var(--sp-2)' }}><button style={btn(false)} onClick={() => { setPending(null); seq.reset(); setStep(4) }}>{tr('Skip: only one CT installed')}</button></div>}
       </>)}
 
       {step === 4 && (<>
-        <P>Review. Saving writes the calibration file on the Pi; the Telegraf processor applies it within seconds, without restart. The previous version stays in the history.</P>
+        <P>{tr('Review. Saving writes the calibration file on the Pi; the Telegraf processor applies it within seconds, without restart. The previous version stays in the history.')}</P>
         <div className="hp-card" style={{ padding: 'var(--sp-3)' }}>
           <Kv k="V_scale" v={`${V_scale?.toFixed(3)} ${voltage ? `(new, ${voltage.method})` : '(unchanged)'}`} />
           {ctResults.map(c => <Kv key={c.ctKey} k={`CT ${c.ctKey}`} v={`I_scale ${c.cal.I_scale.toFixed(3)} · φ ${c.cal.phi_deg.toFixed(2)}°${c.reversed ? ' (reversed)' : ''}`} />)}
         </div>
-        <input style={{ ...input, width: '100%', marginTop: 'var(--sp-3)', fontFamily: 'var(--font)' }} placeholder="Note (optional): kettle model, meters used…" value={note} maxLength={500} onChange={e => setNote(e.target.value)} />
-        <div style={{ marginTop: 'var(--sp-3)' }}><button style={btn(true, busy || (!voltage && !ctResults.length))} disabled={busy || (!voltage && !ctResults.length)} onClick={save}>{busy ? 'Saving…' : 'Save calibration'}</button></div>
+        <input style={{ ...input, width: '100%', marginTop: 'var(--sp-3)', fontFamily: 'var(--font)' }} placeholder={tr('Note (optional): kettle model, meters used…')} value={note} maxLength={500} onChange={e => setNote(e.target.value)} />
+        <div style={{ marginTop: 'var(--sp-3)' }}><button style={btn(true, busy || (!voltage && !ctResults.length))} disabled={busy || (!voltage && !ctResults.length)} onClick={save}>{busy ? 'Saving…' : tr('Save calibration')}</button></div>
       </>)}
 
       {step === 5 && saved && (<>
-        <P>Saved as version {saved.version}. Last step: check it end to end. Switch the kettle on and off once more on each calibrated CT; the wizard reads the <b>calibrated</b> power written by the Pi and compares it with your reference.</P>
+        <P>Saved as version {saved.version}. Last step: check it end to end. Switch the kettle on and off once more on each calibrated CT; the wizard reads the <b>{tr('calibrated')}</b> {tr('power written by the Pi and compares it with your reference.')}</P>
         {ctResults.map(c => {
           const v = verify[c.ctKey]
           return (
@@ -320,7 +321,7 @@ from(bucket: "${ENERGY.bucket}")
             </div>
           )
         })}
-        <button style={btn(true, running)} disabled={running} onClick={onClose}>Done</button>
+        <button style={btn(true, running)} disabled={running} onClick={onClose}>{tr('Done')}</button>
       </>)}
 
       <Err msg={err} />

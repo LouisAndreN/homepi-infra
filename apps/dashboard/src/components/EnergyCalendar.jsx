@@ -1,3 +1,4 @@
+import { tr, locale, monthShort, monthYear } from '../i18n/tr.js'   // v1.80.0: translated texts, dates in the language
 import { useMemo, useState, useEffect } from 'react'
 import { calendarGrid } from '../energy/calendar.js'
 import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
@@ -40,8 +41,10 @@ import { salaryByMonth, savingsOverDays, yearForecast, avgElec, categoryDays, mo
 // level 0..4, one hue light to bright on the dark background; v1.67.0: green (savings), was blue
 export const SEQ = ['var(--bg3)', '#163a26', '#1f6138', '#2e9150', '#6fdc94']
 const CELL = 11, GAP = 3
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const DAYS = ['Mon', '', 'Wed', '', 'Fri', '', '']
+// v1.80.0: month and weekday names in the language's format, read when shown
+const MONTHS = new Proxy([], { get: (t, k) => /^\d+$/.test(String(k)) ? monthShort(new Date(2026, +k, 1)) : t[k] })
+const dayName = r => new Date(2026, 0, 5 + r).toLocaleDateString(locale(), { weekday: 'short' })   // 2026-01-05 is a Monday
+const DAYS = { map: f => [0, 1, 2, 3, 4, 5, 6].map(r => f(r % 2 === 0 && r < 6 ? dayName(r) : '', r)) }
 
 // Continuous colour along the validated stops SEQ[1..4] (t in 0..1; 0 = nothing measured)
 const STOPS = SEQ.slice(1).map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)))
@@ -56,10 +59,10 @@ const DARK = [30, 34, 44]
 const rampColor = (hex, t) => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), f = 0.12 + 0.88 * Math.max(0, Math.min(1, t))
   return `rgb(${c.map((x, j) => Math.round(DARK[j] + (x - DARK[j]) * f)).join(',')})` }
 const CATS = [
-  { id: 'saved', label: 'Savings', color: '#3DDC84' },   // v1.73.0: the month chart's salary and savings green
-  { id: 'electricity', label: '⚡ Electricity', color: '#FFD54F' },
-  { id: 'gas', label: '🔥 Gas', color: '#F472B6' },
-  { id: 'phone', label: '📱 Phone', color: '#94A3B8' },
+  { id: 'saved', get label() { return tr('Savings') }, color: '#3DDC84' },   // v1.73.0: the month chart's salary and savings green
+  { id: 'electricity', get label() { return tr('⚡ Electricity') }, color: '#FFD54F' },
+  { id: 'gas', get label() { return tr('🔥 Gas') }, color: '#F472B6' },
+  { id: 'phone', get label() { return tr('📱 Phone') }, color: '#94A3B8' },
 ]
 // the month bars' blue scale (v1.70.0), dark to light on the dark background
 const BLUE = ['#163657', '#1f5a92', '#3383d0', '#7cbcff'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)))
@@ -190,17 +193,17 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           account gains a day, energy/savings.js: today's salary share less its spending), signed and coloured */}
       {acc?.balance != null && (() => { const td = sav?.days.get(todayKey)
         return (
-          <div style={{ textAlign: 'center', marginBottom: 'var(--sp-3)' }} title={acc.asOf ? `Balance as of ${acc.asOf}, entered in the contract` : 'Balance entered in the contract'}>
-            <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)' }}>Account{acc.asOf ? ` · ${new Date(acc.asOf + 'T00:00').toLocaleDateString('en', { month: 'short', day: 'numeric' })}` : ''}</div>
+          <div style={{ textAlign: 'center', marginBottom: 'var(--sp-3)' }} title={acc.asOf ? tr('Balance as of {date}, entered in the contract', { date: acc.asOf }) : tr('Balance entered in the contract')}>
+            <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)' }}>{tr('Account')}{acc.asOf ? ` · ${new Date(acc.asOf + 'T00:00').toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}` : ''}</div>
             <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--sp-3)' }}>
               <span style={{ fontFamily: 'var(--mono)', fontSize: 'clamp(2rem, 5vw, 3.2rem)', fontWeight: 800, letterSpacing: '-0.02em' }}>{yen(acc.balance)}</span>
               {td?.saved != null && <span style={{ fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: deltaColor(td.saved, true) }}
-                title="Today's saving: today's share of the salary less today's spending">{fmtDelta(td.saved)}/day</span>}
+                title={tr('Today\'s saving: today\'s share of the salary less today\'s spending')}>{tr('{v}/day', { v: fmtDelta(td.saved) })}</span>}
             </div>
           </div>) })()}
       {/* the rest centred in the page below the account */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      {series && cats.length > 1 && <div role="tablist" aria-label="Category" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
+      {series && cats.length > 1 && <div role="tablist" aria-label={tr('Category')} style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
         {cats.map(c => <button key={c.id} role="tab" aria-selected={c.id === cat.id} onClick={() => setCatId(c.id)} className="hp-focus-visible"
           style={{ padding: '3px 10px', borderRadius: 999, border: '0.5px solid var(--border)', fontSize: 'var(--fs-xs)', cursor: 'pointer',
             background: c.id === cat.id ? 'var(--bg3)' : 'transparent', color: c.id === cat.id ? 'var(--text)' : 'var(--text3)', fontWeight: c.id === cat.id ? 700 : 400 }}>{c.label}</button>)}
@@ -231,7 +234,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
             const dashed = m.partial || !m.complete
             return (
               <g key={`m${m.key}`}>
-                <title>{`${MONTHS[+m.key.slice(5) - 1]} ${m.key.slice(0, 4)}: ${yen(m.saved)} ${cat.id === 'saved' ? 'saved' : `of ${cat.label.split(' ').slice(1).join(' ').toLowerCase()}`} over ${m.days} day${m.days > 1 ? 's' : ''}${!m.complete ? ' (not the whole month)' : ''}${m.partial ? ' · partial: some days estimated or without a salary' : ''}`}</title>
+                <title>{`${monthYear(new Date(+m.key.slice(0, 4), +m.key.slice(5) - 1, 1))}: ${yen(m.saved)} · ${tr('{n} days', { n: m.days })}${!m.complete ? ` · ${tr('not the whole month')}` : ''}${m.partial ? ` · ${tr('partial: some days estimated or without a salary')}` : ''}`}</title>
                 <rect x={m.x0} y={base - h} width={Math.max(1, m.x1 - m.x0)} height={h} rx="2"
                   fill={bandColor(tBlue(m.saved), neg)}
                   stroke={dashed ? 'var(--text)' : 'none'} strokeWidth={dashed ? 1 : 0} strokeDasharray={dashed ? '2 1.5' : 'none'} />
@@ -243,19 +246,19 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           <div style={{ position: 'absolute', left: `${tip.x / W * 100}%`, top: `${(tip.y + CELL) / H * 100}%`, marginTop: 4, transform: tip.x > W * 0.6 ? 'translateX(-100%)' : 'none',
             pointerEvents: 'none', background: 'var(--bg2)', border: '0.5px solid var(--border)', borderRadius: 'var(--r-sm)', padding: '5px 8px',
             fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 2 }}>
-            <div style={{ fontWeight: 700 }}>{new Date(tip.c.t).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}</div>
+            <div style={{ fontWeight: 700 }}>{new Date(tip.c.t).toLocaleDateString(locale(), { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}</div>
             <div style={{ fontFamily: 'var(--mono)' }}>{tip.d ? fmt(tip.d.kwh) : 'no energy data'}{tip.d ? ` · coverage ${Math.round(tip.d.coverage * 100)}%` : ''}</div>
             {sav && !tip.d && sav.days.get(tip.c.key) && <div style={{ color: 'var(--text3)' }}>{!sav.days.get(tip.c.key).estimated
               ? "electricity: its share of the month's amount entered" : sav.estElec != null
               ? `electricity estimated at ${yen(sav.estElec)} (last 30 days' average)` : 'electricity: standing charge only'}</div>}
-            {sav?.days.get(tip.c.key)?.gasEstimated && <div style={{ color: 'var(--warn)' }}>gas bill not entered: estimated</div>}
+            {sav?.days.get(tip.c.key)?.gasEstimated && <div style={{ color: 'var(--warn)' }}>{tr('gas bill not entered: estimated')}</div>}
             {sav?.days.get(tip.c.key) && sav.days.get(tip.c.key).salary == null && <div style={{ color: 'var(--warn)' }}>no salary entered for this month
-              (the {new Date(new Date(tip.c.t).getFullYear(), new Date(tip.c.t).getMonth() - 1, 1).toLocaleDateString('en', { month: 'short', year: 'numeric' })} pay)</div>}
+              (the {new Date(new Date(tip.c.t).getFullYear(), new Date(tip.c.t).getMonth() - 1, 1).toLocaleDateString(locale(), { month: 'short', year: 'numeric' })} pay)</div>}
             {sav?.days.get(tip.c.key)?.saved != null && (() => { const x = sav.days.get(tip.c.key)
-              return <div style={{ fontFamily: 'var(--mono)' }}>saved <b style={{ color: x.saved >= 0 ? 'var(--ok)' : 'var(--danger)' }}>{yen(x.saved)}</b> · 💴{yen(x.salary)} − {yen(x.spent)}</div> })()}
+              return <div style={{ fontFamily: 'var(--mono)' }}>{tr('saved')} <b style={{ color: x.saved >= 0 ? 'var(--ok)' : 'var(--danger)' }}>{yen(x.saved)}</b> · 💴{yen(x.salary)} − {yen(x.spent)}</div> })()}
             {tip.d && priced && (() => { const k = costs.get(tip.c.key); return k?.total != null
               ? <div style={{ fontFamily: 'var(--mono)' }}><b>{yen(k.total)}</b>{k.water > 0 ? ` · ⚡${yen(k.elec)} + 💧${yen(k.water)}` : ''}</div>
-              : <div style={{ color: 'var(--text3)' }}>not priced (before the contract start)</div> })()}
+              : <div style={{ color: 'var(--text3)' }}>{tr('not priced (before the contract start)')}</div> })()}
             {series && cat.id !== 'saved' && series.get(tip.c.key)?.v != null && <div style={{ fontFamily: 'var(--mono)' }}>{cat.label.split(' ')[0]} <b>{yen(series.get(tip.c.key).v)}</b>{series.get(tip.c.key).partial ? ' (estimated)' : ''}</div>}
             {weatherKinds?.get(tip.c.key) && <div>{weatherKinds.get(tip.c.key).map(k => `${iconOf(k)} ${WEATHER_KINDS[k].label}`).join(' · ')}</div>}
           </div>
@@ -264,10 +267,10 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
       {/* v1.70.0: the month bars' blue scale with the lowest and the highest whole month; the partial outline */}
       {series && bLo != null && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap', marginTop: 'var(--sp-3)',
         fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text)' }}>
-        <span title="The lowest whole month">{yen(bLo)}</span>
+        <span title={tr('The lowest whole month')}>{yen(bLo)}</span>
         <span style={{ width: 160, height: 12, borderRadius: 3, border: '0.5px solid var(--border)', display: 'inline-block',
           background: `linear-gradient(90deg, ${[0, 0.33, 0.66, 1].map(t => bandColor(t)).join(', ')})` }} />
-        <span title="The highest whole month">{yen(bHi)}</span>
+        <span title={tr('The highest whole month')}>{yen(bHi)}</span>
       </div>}
       {/* the calendar year predicted (v1.67.0, energy/savings.js yearForecast): income, spending, savings, each named
           (the "salary − spending = savings" line of v1.66.0 was unclear) */}
@@ -289,9 +292,9 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
             <div title={`${f.year} predicted${missing.length ? ` · partial: ${missing.join(' · ')}` : ''}`}
               style={{ display: 'flex', justifyContent: 'center', gap: 'var(--sp-5)', flexWrap: 'wrap', padding: '4px var(--sp-3)',
               border: partial ? '1px dashed var(--text3)' : '1px solid transparent', borderRadius: 'var(--r-sm)' }}>
-              {stat(f.bonuses > 0 ? 'Income (salary + bonuses)' : 'Income (salary)', f.income, null, f0?.income, true)}
-              {stat('Spending', f.spent, 'var(--text2)', f0?.spent, false)}
-              {stat('Savings', f.saved, f.saved >= 0 ? 'var(--ok)' : 'var(--danger)', f0?.saved, true)}
+              {stat(f.bonuses > 0 ? tr('Income (salary + bonuses)') : tr('Income (salary)'), f.income, null, f0?.income, true)}
+              {stat(tr('Spending'), f.spent, 'var(--text2)', f0?.spent, false)}
+              {stat(tr('Savings'), f.saved, f.saved >= 0 ? 'var(--ok)' : 'var(--danger)', f0?.saved, true)}
             </div>
           </div>)
       })()}

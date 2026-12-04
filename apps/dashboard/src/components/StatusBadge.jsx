@@ -1,8 +1,9 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated labels (read when shown)
 const META = {
-  active:    { label: 'Actif',      bg: 'color-mix(in srgb, var(--ok) 18%, transparent)',     color: 'var(--ok)' },
-  seen:      { label: 'Vu',         bg: 'color-mix(in srgb, var(--accent-vivid) 18%, transparent)', color: 'var(--accent-vivid)' },
-  suspended: { label: 'Suspendu',   bg: 'color-mix(in srgb, var(--danger) 18%, transparent)',  color: 'var(--danger)' },
-  pre_registered: { label: 'Pre-registered', bg: 'color-mix(in srgb, var(--info) 18%, transparent)', color: 'var(--info)' },
+  active:    { get label() { return tr('Active') }, bg: 'color-mix(in srgb, var(--ok) 18%, transparent)',     color: 'var(--ok)' },
+  seen:      { get label() { return tr('Seen') }, bg: 'color-mix(in srgb, var(--accent-vivid) 18%, transparent)', color: 'var(--accent-vivid)' },
+  suspended: { get label() { return tr('Suspended') }, bg: 'color-mix(in srgb, var(--danger) 18%, transparent)',  color: 'var(--danger)' },
+  pre_registered: { get label() { return tr('Pre-registered') }, bg: 'color-mix(in srgb, var(--info) 18%, transparent)', color: 'var(--info)' },
   bootstrapped:   { label: 'Bootstrap',      bg: 'color-mix(in srgb, var(--warn) 18%, transparent)', color: 'var(--warn)' },
 }
 

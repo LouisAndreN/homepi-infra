@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useComfortScoreDaily } from '../hooks/useComfortScore.js'
 
 // One bar per day: the only view that makes sense over 30 days (a raw smoothed
@@ -5,9 +6,9 @@ import { useComfortScoreDaily } from '../hooks/useComfortScore.js'
 // 30 times, without saying whether the overall trend is improving).
 export function ComfortMonthChart({ days=30, height=180 }) {
   const { daily, loading } = useComfortScoreDaily(days)
-  if (loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Loading…</div>
+  if (loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>{tr('Loading…')}</div>
   const valid = daily.filter(d => d.score != null)
-  if (!valid.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Not enough data</div>
+  if (!valid.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>{tr('Not enough data')}</div>
 
   const W = 600, PAD = { left:36, right:8, top:12, bottom:24 }
   const pw = W - PAD.left - PAD.right, ph = height - PAD.top - PAD.bottom

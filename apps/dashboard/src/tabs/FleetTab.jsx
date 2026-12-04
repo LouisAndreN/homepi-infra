@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useDeviceLiveStatus } from '../hooks/useDeviceStatus.js'
@@ -9,10 +10,10 @@ const API         = ''
 function timeSince(iso) {
   if (!iso) return 'never'
   const s = (Date.now() - new Date(iso)) / 1000
-  if (s < 60)    return `${Math.round(s)}s ago`
-  if (s < 3600)  return `${Math.round(s/60)}m ago`
-  if (s < 86400) return `${Math.round(s/3600)}h ago`
-  return `${Math.round(s/86400)}d ago`
+  if (s < 60)    return tr('{n}s ago', { n: Math.round(s) })
+  if (s < 3600)  return tr('{n}m ago', { n: Math.round(s/60) })
+  if (s < 86400) return tr('{n}h ago', { n: Math.round(s/3600) })
+  return tr('{n}d ago', { n: Math.round(s/86400) })
 }
 
 function certDaysLeft(certExpiry) {
@@ -23,11 +24,11 @@ function certDaysLeft(certExpiry) {
 }
 
 const STATUS_META = {
-  active:         { label:'Active',    bg:'color-mix(in srgb, var(--ok) 15%, transparent)',     color:'var(--ok)' },
-  seen:           { label:'Seen',      bg:'color-mix(in srgb, var(--accent-vivid) 15%, transparent)', color:'var(--accent-vivid)' },
-  suspended:      { label:'Suspended', bg:'color-mix(in srgb, var(--danger) 15%, transparent)',  color:'var(--danger)' },
-  pre_registered: { label:'Pre-reg',   bg:'color-mix(in srgb, var(--info) 15%, transparent)',    color:'var(--info)' },
-  bootstrapped:   { label:'Bootstrap', bg:'color-mix(in srgb, var(--warn) 15%, transparent)',    color:'var(--warn)' },
+  active:         { get label() { return tr('Active') },    bg:'color-mix(in srgb, var(--ok) 15%, transparent)',     color:'var(--ok)' },
+  seen:           { get label() { return tr('Seen') },      bg:'color-mix(in srgb, var(--accent-vivid) 15%, transparent)', color:'var(--accent-vivid)' },
+  suspended:      { get label() { return tr('Suspended') }, bg:'color-mix(in srgb, var(--danger) 15%, transparent)',  color:'var(--danger)' },
+  pre_registered: { get label() { return tr('Pre-reg') },   bg:'color-mix(in srgb, var(--info) 15%, transparent)',    color:'var(--info)' },
+  bootstrapped:   { get label() { return tr('Bootstrap') }, bg:'color-mix(in srgb, var(--warn) 15%, transparent)',    color:'var(--warn)' },
 }
 
 function StatusBadge({ status }) {
@@ -85,10 +86,10 @@ function OTAInfo({ device }) {
   return (
     <div style={{ borderTop:'0.5px solid var(--border)', paddingTop:14, marginTop:14,
                   fontSize:11, color:'var(--text3)' }}>
-      <div style={{ fontSize:9, textTransform:'uppercase', letterSpacing:'.07em', marginBottom:6 }}>OTA</div>
+      <div style={{ fontSize:9, textTransform:'uppercase', letterSpacing:'.07em', marginBottom:6 }}>{tr('OTA')}</div>
       Project <span style={{ fontFamily:'monospace', color:'var(--text2)' }}>{device.project || 'unknown'}</span>
       {' · '}firmware <span style={{ fontFamily:'monospace', color:'var(--text2)' }}>{device.fw_version || '?'}</span>
-      <div style={{ marginTop:4 }}>Updates go through a rollout of a signed image (Deployments).</div>
+      <div style={{ marginTop:4 }}>{tr('Updates go through a rollout of a signed image (Deployments).')}</div>
     </div>
   )
 }
@@ -150,13 +151,13 @@ function RolloutPanel({ onBack }) {
   return (
     <div style={{ height:'100%', overflow:'auto', padding:'16px 20px' }}>
       <button onClick={onBack} style={{ background:'none', border:'none', color:'var(--text2)',
-        fontSize:12, cursor:'pointer', marginBottom:16, padding:0 }}>← Back to fleet</button>
+        fontSize:12, cursor:'pointer', marginBottom:16, padding:0 }}>{tr('← Back to fleet')}</button>
 
       {msg && <div style={{ fontSize:11, marginBottom:12,
         color: msg.startsWith('✓') ? 'var(--ok)' : 'var(--danger)' }}>{msg}</div>}
 
       <div style={box}>
-        <div style={head}>Signed images</div>
+        <div style={head}>{tr('Signed images')}</div>
         {firmware.length === 0
           ? <div style={{ padding:20, color:'var(--text3)', fontSize:12, textAlign:'center' }}>
               No signed image yet: sign and upload from the laptop (tools/ota-sign.sh)</div>
@@ -174,15 +175,15 @@ function RolloutPanel({ onBack }) {
               </div>
               <button onClick={() => start(fw)} disabled={busy} style={{ padding:'6px 14px', borderRadius:7,
                 border:'none', background:'var(--accent)', color:'#fff', fontSize:12,
-                cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? .7 : 1, flexShrink:0 }}>▶ Roll out</button>
+                cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? .7 : 1, flexShrink:0 }}>{tr('▶ Roll out')}</button>
             </div>
           ))}
       </div>
 
       <div style={box}>
-        <div style={head}>Rollouts</div>
+        <div style={head}>{tr('Rollouts')}</div>
         {rollouts.length === 0
-          ? <div style={{ padding:20, color:'var(--text3)', fontSize:12, textAlign:'center' }}>No rollout yet</div>
+          ? <div style={{ padding:20, color:'var(--text3)', fontSize:12, textAlign:'center' }}>{tr('No rollout yet')}</div>
           : rollouts.map((ro, i) => (
             <div key={ro.id} style={row(i, rollouts.length)}>
               <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:6 }}>
@@ -197,7 +198,7 @@ function RolloutPanel({ onBack }) {
                   {ro.status === 'in_progress' && (
                     <button onClick={() => abort(ro.id)} style={{ padding:'3px 8px', borderRadius:5, fontSize:10,
                       border:'0.5px solid var(--danger)', background:'transparent', color:'var(--danger)',
-                      cursor:'pointer' }}>Abort</button>)}
+                      cursor:'pointer' }}>{tr('Abort')}</button>)}
                 </div>
               </div>
               {ro.reason && <div style={{ fontSize:10, color:'var(--danger)', marginBottom:5 }}>{ro.reason}</div>}
@@ -296,7 +297,7 @@ export function FleetTab() {
             <span style={{
               fontSize:9, color:'var(--text3)',
               textTransform:'uppercase', letterSpacing:'.06em'
-            }}>{l}</span>
+            }}>{tr(l)}</span>
             <span style={{
               fontSize:18, fontWeight:500,
               fontFamily:'monospace', color:c
@@ -323,14 +324,14 @@ export function FleetTab() {
             border:'0.5px solid var(--border)',
             background:'transparent', color:'var(--text2)',
             fontSize:11, cursor:'pointer'
-          }}>Refresh</button>
-          <span title="Devices are provisioned on the bench (provision_device.sh), then enroll with their IDevID" style={{ fontSize:12, color:'var(--text2)' }}>Add devices on the bench</span>
+          }}>{tr('Refresh')}</button>
+          <span title={tr('Devices are provisioned on the bench (provision_device.sh), then enroll with their IDevID')} style={{ fontSize:12, color:'var(--text2)' }}>{tr('Add devices on the bench')}</span>
           <button onClick={() => setShowDeployments(true)} style={{
             padding:'5px 10px', borderRadius:6,
             border:'0.5px solid var(--border)',
             background:'transparent', color:'var(--text2)',
             fontSize:11, cursor:'pointer'
-          }}>⬆ OTA Deploy</button>
+          }}>{tr('⬆ OTA Deploy')}</button>
         </div>
       </div>
 
@@ -352,7 +353,7 @@ export function FleetTab() {
             background: filter===v ? 'var(--accent)' : 'transparent',
             color:      filter===v ? '#fff' : 'var(--text2)',
           }}>
-            {l}{v !== 'all' && counts[v] ? ` (${counts[v]})` : ''}
+            {tr(l)}{v !== 'all' && counts[v] ? ` (${counts[v]})` : ''}
           </button>
         ))}
       </div>
@@ -365,8 +366,8 @@ export function FleetTab() {
             color:'var(--text3)', fontSize:13
           }}>
             {filter === 'all'
-              ? <>No devices yet — click <strong>+ Add Device</strong></>
-              : 'No devices in this filter'}
+              ? <>{tr('No devices yet — click')} <strong>{tr('+ Add Device')}</strong></>
+              : tr('No devices in this filter')}
           </div>
         )}
 
@@ -429,7 +430,7 @@ export function FleetTab() {
                   <span>fw {d.fw_version || '?'}</span>
                   <span>chip {(d.chip_id || '—').slice(-8)}</span>
                   {d.last_seen && <span>{timeSince(d.last_seen)}</span>}
-                  {d.confirmed_by && <span>by {d.confirmed_by}</span>}
+                  {d.confirmed_by && <span>{tr('by {who}', { who: d.confirmed_by })}</span>}
                 </div>
 
                 {/* Row 3 : capabilities */}
@@ -460,7 +461,7 @@ export function FleetTab() {
                   style={{
                     background:'none', border:'none', color:'var(--text3)',
                     fontSize:10, cursor:'pointer', padding:0, textDecoration:'underline'
-                  }}>{isExpanded ? 'Hide actions' : 'Actions'}</button>
+                  }}>{isExpanded ? tr('Hide actions') : tr('Actions')}</button>
               </div>
 
               {isExpanded && (
@@ -483,7 +484,7 @@ export function FleetTab() {
                           padding:'6px 14px', borderRadius:6,
                           border:'none', background:'var(--ok)',
                           color:'#fff', fontSize:11, cursor:'pointer'
-                        }}>Confirm</button>
+                        }}>{tr('Confirm')}</button>
                     )}
                     {d.status === 'active' && (
                       <button disabled={actBusy}
@@ -495,7 +496,7 @@ export function FleetTab() {
                           border:'0.5px solid var(--danger)',
                           background:'transparent', color:'var(--danger)',
                           fontSize:11, cursor:'pointer'
-                        }}>Suspend</button>
+                        }}>{tr('Suspend')}</button>
                     )}
                     {d.status === 'active' && (
                       <button disabled={actBusy}
@@ -506,7 +507,7 @@ export function FleetTab() {
                           padding:'6px 14px', borderRadius:6,
                           border:'none', background:'var(--info)',
                           color:'#fff', fontSize:11, cursor:'pointer'
-                        }}>Renew cert</button>
+                        }}>{tr('Renew cert')}</button>
                     )}
                     {d.status === 'suspended' && (
                       <button disabled={actBusy}
@@ -517,7 +518,7 @@ export function FleetTab() {
                           padding:'6px 14px', borderRadius:6,
                           border:'none', background:'var(--accent-vivid)',
                           color:'#fff', fontSize:11, cursor:'pointer'
-                        }}>Reactivate</button>
+                        }}>{tr('Reactivate')}</button>
                     )}
                   </div>
 

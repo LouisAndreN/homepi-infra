@@ -1,3 +1,4 @@
+import { tr } from './i18n/tr.js'   // v1.80.0: translated texts
 import { DemoBanner } from './components/DemoBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
 import { useState, useRef, useEffect } from 'react'
@@ -113,7 +114,7 @@ function MainPager({ tabs, active, onSelect, vertical }) {
     setNamed(true); const id = setTimeout(() => setNamed(false), 1400); return () => clearTimeout(id)
   }, [active])
   return (
-    <nav aria-label="Main tabs" className={`hp-mainpager ${vertical ? 'v' : 'h'}`}>
+    <nav aria-label={tr('Main tabs')} className={`hp-mainpager ${vertical ? 'v' : 'h'}`}>
       {tabs.map((t, i) => (
         <button key={t.id} onClick={() => onSelect(i)} aria-label={t.label} aria-current={i === active ? 'page' : undefined} title={t.label}
           className={`hp-focus-visible${i === active ? ' on' : ''}`}
@@ -187,8 +188,8 @@ function useNewVersion(){
 function RefreshButton({ label }){
   const [busy, setBusy] = useState(false)
   return (
-    <button onClick={() => { setBusy(true); hardRefresh() }} className="hp-focus-visible" title="Reload the dashboard (latest version and data)"
-      aria-label="Reload the dashboard" style={{ display:'flex', alignItems:'center', gap:6, border:'0.5px solid var(--border)', background:'var(--bg2)',
+    <button onClick={() => { setBusy(true); hardRefresh() }} className="hp-focus-visible" title={tr('Reload the dashboard (latest version and data)')}
+      aria-label={tr('Reload the dashboard')} style={{ display:'flex', alignItems:'center', gap:6, border:'0.5px solid var(--border)', background:'var(--bg2)',
         color:'var(--text2)', cursor:'pointer', borderRadius:'var(--r-sm)', padding:'4px 10px', fontSize:'var(--fs-xs)', fontWeight:600 }}>
       <span aria-hidden="true" style={{ display:'inline-block', fontSize:'var(--fs-md)', lineHeight:1, animation: busy ? 'spin 0.8s linear infinite' : 'none' }}>⟳</span>{label}
     </button>
@@ -305,6 +306,9 @@ function useAppHeight(){
     return ()=>{ evs.forEach(e=>window.removeEventListener(e,settle)); document.removeEventListener('visibilitychange',onVis); timers.forEach(clearTimeout) }
   },[])
 }
+
+// v1.80.0: the app remounted when the language changes, so every tr() text is read again
+function AppByLanguage(){ const { state } = useStore(); return <AppInner key={state.settings.language || 'en'}/> }
 
 function AppInner(){
   useAppHeight()
@@ -500,5 +504,5 @@ function AppInner(){
 }
 
 export default function App(){
-  return <StoreProvider><AppInner/></StoreProvider>
+  return <StoreProvider><AppByLanguage/></StoreProvider>
 }

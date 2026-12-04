@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useLedControl } from '../hooks/useLedControl.js'
@@ -60,17 +61,17 @@ function LayerCard({ layer, index, total, patternTypes, onUpdate, onRemove, onDu
 
       {hasParam('color') && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)' }}>
-          <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>Couleur</span>
+          <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>{tr('Color')}</span>
           <ColorSwatch value={layer.color} onChange={c => onUpdate({ color: c })}/>
         </div>
       )}
-      {hasParam('brightness') && <Slider label="Brightness" value={layer.brightness} min={0} max={255} step={1} onChange={v => onUpdate({ brightness: v })}/>}
-      <Slider label="Opacity" value={layer.opacity ?? 1} min={0} max={1} step={0.05} onChange={v => onUpdate({ opacity: v })}/>
-      {hasParam('speed') && <Slider label="Vitesse" value={layer.speed} min={0} max={5} step={0.1} onChange={v => onUpdate({ speed: v })} unit=" Hz"/>}
-      {hasParam('amplitude') && <Slider label="Amplitude" value={layer.amplitude} min={0} max={1} step={0.05} onChange={v => onUpdate({ amplitude: v })}/>}
-      {hasParam('frequency') && <Slider label="Spatial frequency" value={layer.frequency} min={0.1} max={10} step={0.1} onChange={v => onUpdate({ frequency: v })}/>}
-      {hasParam('tailLength') && <Slider label="Tail length" value={layer.tailLength ?? 3} min={1} max={15} step={1} onChange={v => onUpdate({ tailLength: v })}/>}
-      {hasParam('smooth') && <Slider label="Fondu (smooth)" value={layer.smooth ?? 0.5} min={0} max={1} step={0.05} onChange={v => onUpdate({ smooth: v })}/>}
+      {hasParam('brightness') && <Slider label={tr('Brightness')} value={layer.brightness} min={0} max={255} step={1} onChange={v => onUpdate({ brightness: v })}/>}
+      <Slider label={tr('Opacity')} value={layer.opacity ?? 1} min={0} max={1} step={0.05} onChange={v => onUpdate({ opacity: v })}/>
+      {hasParam('speed') && <Slider label={tr('Speed')} value={layer.speed} min={0} max={5} step={0.1} onChange={v => onUpdate({ speed: v })} unit=" Hz"/>}
+      {hasParam('amplitude') && <Slider label={tr('Amplitude')} value={layer.amplitude} min={0} max={1} step={0.05} onChange={v => onUpdate({ amplitude: v })}/>}
+      {hasParam('frequency') && <Slider label={tr('Spatial frequency')} value={layer.frequency} min={0.1} max={10} step={0.1} onChange={v => onUpdate({ frequency: v })}/>}
+      {hasParam('tailLength') && <Slider label={tr('Tail length')} value={layer.tailLength ?? 3} min={1} max={15} step={1} onChange={v => onUpdate({ tailLength: v })}/>}
+      {hasParam('smooth') && <Slider label={tr('Fade (smooth)')} value={layer.smooth ?? 0.5} min={0} max={1} step={0.05} onChange={v => onUpdate({ smooth: v })}/>}
 
       <div style={{ display: 'flex', gap: 'var(--sp-2)' }}>
         {hasMotion && (
@@ -139,7 +140,7 @@ export function LedTab() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-2)', flexWrap: 'wrap', gap: 'var(--sp-2)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)' }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--ok)' }}/>
-          <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>Composition</span>
+          <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>{tr('Composition')}</span>
           {editingPreset && <span style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>(editing "{editingPreset.name}")</span>}
         </div>
         <div style={{ display: 'flex', gap: 'var(--sp-1)', flexWrap: 'wrap' }}>
@@ -194,7 +195,7 @@ export function LedTab() {
       )}
       {layers.length === 0 && (
         <div style={{ textAlign: 'center', padding: 'var(--sp-5)', color: 'var(--text3)', fontSize: 'var(--fs-sm)' }}>
-          Aucune layer — clique "+" pour commencer
+          {tr('No layer yet: tap "+" to start')}
         </div>
       )}
     </div>
@@ -202,7 +203,7 @@ export function LedTab() {
 
   const presetsBlock = (
     <div style={{ padding: 'var(--sp-3) var(--sp-4)' }}>
-      <div className="hp-eyebrow" style={{ marginBottom: 'var(--sp-3)' }}>Saved compositions</div>
+      <div className="hp-eyebrow" style={{ marginBottom: 'var(--sp-3)' }}>{tr('Saved compositions')}</div>
       {presets.length === 0 && (
         <div style={{ textAlign: 'center', padding: 'var(--sp-5)', color: 'var(--text3)', fontSize: 'var(--fs-sm)' }}>
           No saved preset yet
@@ -268,16 +269,16 @@ export function LedTab() {
       {showSaveDialog && createPortal(
         <Modal onClose={() => setShowSaveDialog(false)}>
           <div className="hp-card hp-card--elevated" style={{ width: 320, padding: 'var(--sp-5)' }}>
-            <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, marginBottom: 'var(--sp-3)' }}>Nom de la composition</div>
+            <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, marginBottom: 'var(--sp-3)' }}>{tr('Composition name')}</div>
             <input autoFocus value={presetNameInput} onChange={e => setPresetNameInput(e.target.value)}
-              placeholder="e.g. Evening mood"
+              placeholder={tr('e.g. Evening mood')}
               style={{ width: '100%', padding: 'var(--sp-2) var(--sp-3)', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text)', marginBottom: 'var(--sp-3)' }}/>
             {saveError && <div style={{ color: 'var(--danger)', fontSize: 'var(--fs-xs)', marginBottom: 'var(--sp-2)' }}>Error: {saveError}</div>}
-            {saveSuccess && <div style={{ color: 'var(--ok)', fontSize: 'var(--fs-xs)', marginBottom: 'var(--sp-2)' }}>✓ Saved</div>}
+            {saveSuccess && <div style={{ color: 'var(--ok)', fontSize: 'var(--fs-xs)', marginBottom: 'var(--sp-2)' }}>{tr('✓ Saved')}</div>}
             <div style={{ display: 'flex', gap: 'var(--sp-2)' }}>
               <button onClick={() => setShowSaveDialog(false)} className="hp-focus-visible"
-                style={{ flex: 1, padding: 'var(--sp-2) 0', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>Annuler</button>
-              <button onClick={async () => { await saveCurrentAsPreset(presetNameInput || 'Sans nom'); setPresetNameInput(''); setShowSaveDialog(false) }}
+                style={{ flex: 1, padding: 'var(--sp-2) 0', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>{tr('Cancel')}</button>
+              <button onClick={async () => { await saveCurrentAsPreset(presetNameInput || tr('Untitled')); setPresetNameInput(''); setShowSaveDialog(false) }}
                 disabled={loading} className="hp-focus-visible"
                 style={{ flex: 2, padding: 'var(--sp-2) 0', borderRadius: 'var(--r-sm)', border: 'none', background: 'var(--accent-vivid)', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
                 {loading ? '...' : 'Save'}

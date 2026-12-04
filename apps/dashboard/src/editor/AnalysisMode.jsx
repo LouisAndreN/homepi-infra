@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useRef, useMemo } from 'react'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { comfortScorePct } from '../hooks/thresholds.js'
@@ -120,7 +121,7 @@ export function AnalysisPanel({ selectionRect, sensors, onClose }) {
   return (
     <div className="hp-card hp-card--elevated" style={{ width:340, padding:'var(--sp-4)' }}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'var(--sp-3)'}}>
-        <span style={{fontSize:'var(--fs-md)',fontWeight:700}}>Analyse de zone</span>
+        <span style={{fontSize:'var(--fs-md)',fontWeight:700}}>{tr('Zone analysis')}</span>
         <button onClick={onClose} style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer',fontSize:20}}>×</button>
       </div>
 
@@ -142,7 +143,7 @@ export function AnalysisPanel({ selectionRect, sensors, onClose }) {
                   color: score==null?'var(--text3)':score>=85?'var(--ok)':score>=60?'var(--warn)':'var(--danger)'}}>
                   {score!=null?`${score.toFixed(0)}%`:'—'}
                 </div>}
-            <div style={{fontSize:10,color:'var(--text3)'}}>comfort over the selected period</div>
+            <div style={{fontSize:10,color:'var(--text3)'}}>{tr('comfort over the selected period')}</div>
           </div>
           <AnalysisTimeWindow totalRangeMs={totalRangeMs} windowStart={windowStart} windowMs={windowMs}
             onChange={(s,m)=>{setWindowStart(s);setWindowMs(m)}} loading={loading}/>

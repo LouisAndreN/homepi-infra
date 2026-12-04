@@ -1,3 +1,4 @@
+import { locale } from '../i18n/tr.js'
 import { useState, useEffect } from 'react'
 import { useStore, useTr } from '../store/index.jsx'
 import { duePayments, withAmount } from '../energy/income.js'
@@ -30,7 +31,7 @@ export function PayPrompt() {
   const save = () => { if (!(amount > 0)) return
     if (p.bill) updateContract(withBill(activeContract, { cat: p.cat, id: p.id, key: p.billKey }, amount)); else setIncome(withAmount(income, p, amount))
     setValue('') }
-  const when = p.bill ? null : new Date(p.date).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })
+  const when = p.bill ? null : new Date(p.date).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' })
   return (
     <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap', padding: 'var(--sp-1) var(--sp-4)',
       background: 'var(--bg2)', borderBottom: '0.5px solid var(--border)', fontSize: 'var(--fs-sm)' }}>

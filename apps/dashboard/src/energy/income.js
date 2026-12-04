@@ -1,3 +1,4 @@
+import { tr, monthYear } from '../i18n/tr.js'
 // Income (v1.60.0): the salary and the bonuses, entered by hand as they are received. Pure functions, unit-tested
 // with node (tests/income.test.mjs). Stored on the Pi with the contracts (contracts.json "income").
 //
@@ -43,7 +44,8 @@ export function bonusDate(y, b) {
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const bonusLabel = (b, y) => `Bonus ${MONTH_NAMES[(b.month || 1) - 1]} ${y}`   // v1.61.0: no name to type
+// v1.80.0: translated, the month in the language's format ('Bonus Jun 2026', '2026年6月の賞与')
+const bonusLabel = (b, y) => tr('{what} {month}', { what: tr('Bonus'), month: monthYear(new Date(y, (b.month || 1) - 1, 1)) })   // v1.61.0: no name to type
 
 // Salary: fixed (v1.62.0) = the same amount every pay day, entered once (fixedAmount); else entered month by month.
 // Every pay day from the start dates up to today (at most `months` back), newest first:
@@ -62,14 +64,14 @@ export function payments(income, todayMs, months = 24, { upcoming = false } = {}
       const date = salaryDate(first.getFullYear(), first.getMonth(), sal.payDay)
       if (date == null || date > todayMs || date < from) continue
       const key = monthKey(first.getFullYear(), first.getMonth())
-      out.push({ kind: 'salary', key, date, fixed: !!sal.fixed, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: salAmount(key) })
+      out.push({ kind: 'salary', key, date, fixed: !!sal.fixed, label: tr('{what} {month}', { what: tr('Salary'), month: monthYear(first) }), amount: salAmount(key) })
     }
     if (upcoming) for (let i = 0; i <= 1; i++) {   // this month's pay day if still ahead, else next month's
       const first = new Date(today.getFullYear(), today.getMonth() + i, 1)
       const date = salaryDate(first.getFullYear(), first.getMonth(), sal.payDay)
       if (date == null || date <= todayMs || date < (ymdMs(sal.startDate) ?? 0)) continue
       const key = monthKey(first.getFullYear(), first.getMonth())
-      out.push({ kind: 'salary', key, date, upcoming: true, fixed: !!sal.fixed, label: `Salary ${first.toLocaleDateString('en', { month: 'short', year: 'numeric' })}`, amount: salAmount(key) })
+      out.push({ kind: 'salary', key, date, upcoming: true, fixed: !!sal.fixed, label: tr('{what} {month}', { what: tr('Salary'), month: monthYear(first) }), amount: salAmount(key) })
       break
     }
   }

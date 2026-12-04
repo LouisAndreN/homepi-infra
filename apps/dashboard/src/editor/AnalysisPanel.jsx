@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useMemo, useRef } from 'react'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { COMFORT_METRICS, normalizeValue } from '../hooks/thresholds.js'
@@ -196,7 +197,7 @@ export function AnalysisPanel({ selectionRects, sensors, walls, weightedSample, 
   return (
     <div className="hp-card hp-card--elevated" style={{ width:340, padding:'var(--sp-4)' }}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'var(--sp-3)'}}>
-        <span style={{fontSize:'var(--fs-md)',fontWeight:700}}>Analyse de zone</span>
+        <span style={{fontSize:'var(--fs-md)',fontWeight:700}}>{tr('Zone analysis')}</span>
         <button onClick={onClose} style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer',fontSize:20}}>×</button>
       </div>
 
@@ -211,7 +212,7 @@ export function AnalysisPanel({ selectionRects, sensors, walls, weightedSample, 
 
       {selectionRects.length === 0 ? (
         <div style={{fontSize:12,color:'var(--text3)',textAlign:'center',padding:'var(--sp-4) 0'}}>
-          Dessine une zone sur le plan pour l'analyser.
+          {tr('Draw an area on the plan to analyse it.')}
         </div>
       ) : (
         <>

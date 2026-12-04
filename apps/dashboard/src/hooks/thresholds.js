@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'
 // Single source of truth for the green/yellow/red thresholds per metric.
 // Used by FloorPlanEditor (heatmap + normalised chart), SensorsTab and FleetTab/DeviceDetailModal.
 // Every threshold change is made HERE ONLY: never redefine one locally.
@@ -52,7 +53,8 @@ export function normalizeValue(metric, value) {
 
 export const METRIC_DOMAIN = { temperature:[15,32], humidity:[0,100], co2:[400,1500], lux:[0,150] }
 export const METRIC_UNIT  = { temperature:'°C', humidity:'%', co2:'ppm', lux:'lx', iaq:'', pressure:'hPa' }
-export const METRIC_LABEL = { temperature:'Temperature', humidity:'Humidity', co2:'CO₂', lux:'Light', iaq:'IAQ', pressure:'Pressure' }
+// v1.80.0: translated when read
+export const METRIC_LABEL = { get temperature() { return tr('Temperature') }, get humidity() { return tr('Humidity') }, co2:'CO₂', get lux() { return tr('Light') }, iaq:'IAQ', get pressure() { return tr('Pressure') } }
 
 // Fixed palette per metric for series identity in multi-line charts
 // (NormalizedMultiChart), distinct from statusColorForValue (which encodes a

@@ -11,7 +11,8 @@ for (const p of files('src')) {
   const s = readFileSync(p, 'utf8').replace(/^\s*\/\/.*$/gm, '')
   for (const m of s.matchAll(/\btr\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)) keys.add((m[1] ?? m[2]).replace(/\\'/g, "'"))
 }
-for (const k of ['Small', 'Medium', 'Large', 'Extra large', '24h', '3 days', '1 week', '1 month', '3 months', '1 year']) keys.add(k)
+// texts passed to tr() through a variable (option lists, counters)
+for (const k of ['Small', 'Medium', 'Large', 'Extra large', '24h', '3 days', '1 week', '1 month', '3 months', '1 year', 'Total', 'All', 'Active', 'Seen', 'Suspended']) keys.add(k)
 const vars = s => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(',')
 for (const k of keys) {
   ok(k in FR, `French for "${k}"`); ok(k in JA, `Japanese for "${k}"`)

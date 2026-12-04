@@ -170,6 +170,10 @@ export function prometheus(path, params, now = Date.now()) {
     ['crowdsec.service', 'auditd.service', 'netbird.service', 'crowdsec-firewall-bouncer.service'].map(name => ({ metric: { name, state: 'active' }, value: [now / 1000, '1'] })) } }
   if (expr === 'up') return { status: 'success', data: { resultType: 'vector', result:
     ['node', 'prometheus', 'influxdb', 'telegraf', 'loki', 'mosquitto', 'crowdsec'].map(job => ({ metric: { job, instance: 'homepi-demo' }, value: [now / 1000, '1'] })) } }
+  if (expr.includes('by (source)')) return { status: 'success', data: { resultType: 'vector', result:
+    [['journalctl', 184220], ['/var/log/nginx/access.log', 96410], ['/var/log/auth.log', 4120]].map(([source, n]) => ({ metric: { source }, value: [now / 1000, String(n)] })) } }
+  if (expr.includes('by (bouncer)')) return { status: 'success', data: { resultType: 'vector', result:
+    [['nftables-bouncer', 52880]].map(([bouncer, n]) => ({ metric: { bouncer }, value: [now / 1000, String(n)] })) } }
   if (expr.includes('by (reason)')) return { status: 'success', data: { resultType: 'vector', result:
     [['crowdsecurity/ssh-bf', 1], ['crowdsecurity/http-probing', 1]].map(([reason, n]) => ({ metric: { reason }, value: [now / 1000, String(n)] })) } }
   return { status: 'success', data: { resultType: 'vector', result: [{ metric: { instance: 'homepi-demo' }, value: v(now) }] } }

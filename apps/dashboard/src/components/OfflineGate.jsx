@@ -4,12 +4,13 @@
 // v1.76.0: while Android's own prompt (fingerprint or screen lock) is up, only a dark backdrop here: this sheet
 // shows only if the prompt is cancelled or fails, or when the device unlocks with a PIN.
 // v1.75.0: only this device's way to unlock: the fingerprint button (asked at once) or the PIN field, never both.
+import { locale } from '../i18n/tr.js'
 import { useEffect, useState } from 'react'
 import { copy, offlineState, onOfflineState, unlocked, notNow } from '../offline/install.js'
 import { evaluateFingerprint } from '../offline/fingerprint.js'
 import { useTr } from '../store/index.jsx'
 
-const when = t => new Date(t).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+const when = t => new Date(t).toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 export function OfflineGate() {
   const tr = useTr()   // v1.79.0

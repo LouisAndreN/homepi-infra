@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { useChartCursor } from '../hooks/useChartCursor.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
@@ -24,17 +25,17 @@ import { API_BASE } from '../config.js'
 //    On touch, lifting the finger pins the cursor where it was.
 
 const RANGES = [
-  { key: 'h6', label: '6 h', ms: 6 * 3600e3, every: '1m', gapEvery: '10s', gapS: 30 },
-  { key: 'h24', label: '24 h', ms: 24 * 3600e3, every: '5m', gapEvery: '15s', gapS: 45 },
-  { key: 'd3', label: '3 days', ms: 72 * 3600e3, every: '15m', gapEvery: '1m', gapS: 150 },
-  { key: 'd7', label: '7 days', ms: 168 * 3600e3, every: '30m', gapEvery: '2m', gapS: 300 },
+  { key: 'h6', get label() { return tr('6 h') }, ms: 6 * 3600e3, every: '1m', gapEvery: '10s', gapS: 30 },
+  { key: 'h24', get label() { return tr('24 h') }, ms: 24 * 3600e3, every: '5m', gapEvery: '15s', gapS: 45 },
+  { key: 'd3', get label() { return tr('3 days') }, ms: 72 * 3600e3, every: '15m', gapEvery: '1m', gapS: 150 },
+  { key: 'd7', get label() { return tr('7 days') }, ms: 168 * 3600e3, every: '30m', gapEvery: '2m', gapS: 300 },
 ]
 // v1.36.0: an icon beside each name; the light (lux) chart is gone (it told little), and with it the
 // "light switched" events drawn from its steps
 const METRICS = [
-  { field: 'temperature', label: 'Temperature', icon: '🌡️', unit: '°C', digits: 1 },
-  { field: 'humidity', label: 'Humidity', icon: '💧', unit: '%RH', digits: 0 },
-  { field: 'co2', label: 'CO₂', icon: '💨', unit: 'ppm', digits: 0 },   // smoke (v1.39.0)
+  { field: 'temperature', get label() { return tr('Temperature') }, icon: '🌡️', unit: '°C', digits: 1 },
+  { field: 'humidity', get label() { return tr('Humidity') }, icon: '💧', unit: '%RH', digits: 0 },
+  { field: 'co2', get label() { return tr('CO₂') }, icon: '💨', unit: 'ppm', digits: 0 },   // smoke (v1.39.0)
 ]
 const EVENT_COLOR = { teensy_update: 'var(--warn)', ota: 'var(--accent)', capture: 'var(--ok)', appliance: 'var(--ok)', light: '#d28e05', routine: '#9887ef' }
 // v1.56.0: every chart's viewBox is its box in CSS pixels, so its text keeps its size however narrow the chart
@@ -60,7 +61,7 @@ function spread(items, gap, lo, hi) {
   if (a.length && a[0].y < lo) { a[0].y = lo; for (let i = 1; i < a.length; i++) if (a[i].y < a[i - 1].y + gap) a[i].y = a[i - 1].y + gap }
   return a
 }
-const SHORT_LANE = { gap: 'No data', teensy_update: 'Teensy', ota: 'OTA', capture: 'Capture', appliance: 'Appliance', light: 'Light', routine: 'Routine' }
+const SHORT_LANE = { get gap() { return tr('No data') }, teensy_update: 'Teensy', ota: 'OTA', get capture() { return tr('Capture') }, get appliance() { return tr('Appliance') }, get light() { return tr('Light') }, get routine() { return tr('Routine') } }
 const pad2 = n => String(n).padStart(2, '0')
 const fmtT = (ms, long) => { const d = new Date(ms); return long ? `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }
 
@@ -154,7 +155,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
         </defs>
         {gaps.map((g, i) => {
           const x0 = Math.max(PAD.l, x(g.start)), x1 = Math.min(PAD.l + PW, x(g.end))
-          return x1 > x0 ? <rect key={i} x={x0} y={0} width={Math.max(1, x1 - x0)} height={H} fill={`url(#${g.cause ? `${hatch}-u` : hatch})`}><title>{g.cause ? 'Teensy update: no NILM readings' : 'No NILM readings (not filled)'}</title></rect> : null
+          return x1 > x0 ? <rect key={i} x={x0} y={0} width={Math.max(1, x1 - x0)} height={H} fill={`url(#${g.cause ? `${hatch}-u` : hatch})`}><title>{g.cause ? tr('Teensy update: no NILM readings') : tr('No NILM readings (not filled)')}</title></rect> : null
         })}
         <EventMarks events={events} x={x} H={H} PW={PW} />
         {/* v1.59.0: the y bounds only, no lines across */}
@@ -162,7 +163,7 @@ function Panel({ id, title, icon, unit, digits, series, from, to, cursor, gestur
           <text key={i} x={PAD.l - 5} y={i ? y(v) + 8 : y(v) - 1} textAnchor="end" fontSize="10" fill="var(--text3)" fontFamily="monospace">{+v.toFixed(2)} {unit}</text>
         ))}
         {series.map(s => segs(s.pts).map((pts, i) => <polyline key={s.label + i} points={pts} fill="none" stroke={s.color} strokeWidth={selKey != null && !dim(s) ? 2.2 : 1.5} strokeLinejoin="round" opacity={dim(s) ? 0.15 : 1} />))}
-        {!series.some(s => s.pts.length) && <text x={PAD.l + PW / 2} y={H / 2} textAnchor="middle" fontSize="12" fill="var(--text3)">no data in this range</text>}
+        {!series.some(s => s.pts.length) && <text x={PAD.l + PW / 2} y={H / 2} textAnchor="middle" fontSize="12" fill="var(--text3)">{tr('no data in this range')}</text>}
         {/* v1.56.0: each line's latest value, with its unit, at its end */}
         {spread(series.filter(s => s.pts.length).map(s => { const p = s.pts.at(-1); return { s, p, y0: y(p.v), y: y(p.v) } }), selKey != null ? 13 : LABEL_FS + 1, PAD.t + 4, H - PAD.b - 2)
           .map(({ s, p, y0, y: ly }) => (
@@ -210,7 +211,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long, marks = [] }) {
     // the left margin, its full name in the tooltip
     <div>
       <div ref={boxRef} style={{ position: 'relative', minWidth: 0 }}>
-        <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label="Event timeline"
+        <svg data-no-swipe={cursor.pinned || undefined} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', cursor: 'crosshair', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }} role="img" aria-label={tr('Event timeline')}
           {...gestures} onPointerLeave={e => { gestures.onPointerLeave(e); setTip(null) }}>
           <defs>
             <pattern id="hatch-strip" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
@@ -239,7 +240,7 @@ function EventStrip({ lanes, from, to, cursor, gestures, long, marks = [] }) {
         {tip && (
           <div style={{ position: 'absolute', bottom: '100%', left: `${(tip.px / W) * 100}%`, transform: tip.px > W * 0.6 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)', pointerEvents: 'none',
             background: 'var(--bg2)', border: '0.5px solid var(--border)', borderRadius: 'var(--r-sm)', padding: '6px 8px', fontSize: 'var(--fs-2xs)', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-3)', zIndex: 3 }}>
-            <div style={{ fontWeight: 700 }}>{tip.ev.kind === 'teensy_update' && tip.ev.noReadings ? 'Teensy update · no NILM readings' : tip.ev.kind === 'routine' ? `${tip.ev.detail} (declared)` : KIND_LABEL[tip.ev.kind] || tip.ev.kind}{tip.ev.ongoing ? ' · ongoing' : ''}</div>
+            <div style={{ fontWeight: 700 }}>{tip.ev.kind === 'teensy_update' && tip.ev.noReadings ? tr('Teensy update · no NILM readings') : tip.ev.kind === 'routine' ? `${tip.ev.detail} (declared)` : KIND_LABEL[tip.ev.kind] || tip.ev.kind}{tip.ev.ongoing ? ' · ongoing' : ''}</div>
             <div style={{ fontFamily: 'var(--mono)', color: 'var(--text2)' }}>{fmtT(tip.ev.start, true)}{tip.ev.instant ? '' : ` → ${tip.ev.ongoing ? 'now' : fmtT(tip.ev.end, true)} (${Math.round((tip.ev.end - tip.ev.start) / 60000)} min)`}</div>
             {tip.ev.kind !== 'routine' && (tip.ev.detail || tip.ev.device) && <div style={{ color: 'var(--text3)' }}>{[tip.ev.device, tip.ev.detail].filter(Boolean).join(' · ')}</div>}
           </div>
@@ -351,7 +352,7 @@ export function RoomTimeline({ plan: planProp = null, selKey = null }) {
               border: '0.5px solid var(--border)', background: r.key === rangeKey ? 'var(--bg3)' : 'var(--bg2)', color: r.key === rangeKey ? 'var(--text)' : 'var(--text3)' }}>{r.label}</button>
         ))}
         {pinT != null && (
-          <button onClick={() => setPinT(null)} className="hp-focus-visible" title="Esc"
+          <button onClick={() => setPinT(null)} className="hp-focus-visible" title={tr('Esc')}
             style={{ marginLeft: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
             📌 {fmtT(pinT, true)} ✕
           </button>
@@ -373,9 +374,9 @@ export function RoomTimeline({ plan: planProp = null, selKey = null }) {
         <EventStrip lanes={lanes} long={long} marks={timeMarks} {...panelProps} />
         <div style={{ display: 'flex', gap: 'var(--sp-3)', flexWrap: 'wrap', padding: '2px var(--sp-3) var(--sp-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
           {/* short (v1.36.0): the details are in each mark's tooltip */}
-          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="url(#hatch-strip)" /></svg> no data</span>
-          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="var(--warn)" opacity="0.5" /></svg> Teensy update</span>
-          <span><svg width="14" height="8" aria-hidden="true"><rect x="1" y="1" width="12" height="6" fill="none" stroke="#9887ef" strokeWidth="1.5" /></svg> routine</span>
+          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="url(#hatch-strip)" /></svg> {tr('no data')}</span>
+          <span><svg width="14" height="8" aria-hidden="true"><rect width="14" height="8" fill="var(--warn)" opacity="0.5" /></svg> {tr('Teensy update')}</span>
+          <span><svg width="14" height="8" aria-hidden="true"><rect x="1" y="1" width="12" height="6" fill="none" stroke="#9887ef" strokeWidth="1.5" /></svg> {tr('routine')}</span>
         </div>
       </div>}
 

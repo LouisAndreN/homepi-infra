@@ -1,6 +1,9 @@
 import { usePromInstant, Q, scalar, allSeries } from '../hooks/usePrometheus.js'
 import { useDevices } from '../hooks/useDevices.js'
-import { useTr } from '../store/index.jsx'
+import { useTr, useStore } from '../store/index.jsx'
+import { useState } from 'react'
+import { SecurityDetails } from '../components/SecurityDetails.jsx'
+import { isDemo } from '../demo/mode.js'
 // v1.79.0: English by default, translated through tr() (i18n/tr.js)
 
 const GRAFANA_SOC = '/grafana/d/ioxg69q/security?kiosk=tv&theme=dark'
@@ -63,6 +66,10 @@ function DevicesSummary() {
 
 export function SecurityTab() {
   const tr = useTr()
+  // v1.80.0: the details in the dashboard (demo: sample data; presentation: the real counters, no IP); Grafana in
+  // the personal mode only
+  const { presenting } = useStore(), grafana = !presenting && !isDemo()
+  const [details, setDetails] = useState(false)
   const svcs  = usePromInstant(Q.secServices, 30000)
   const local = usePromInstant(Q.bansLocal,   60000)
 
@@ -84,12 +91,16 @@ export function SecurityTab() {
 
       <DevicesSummary />
 
-      <a href={GRAFANA_SOC} target="_blank" rel="noopener noreferrer" className="hp-focus-visible" style={{
-        display: 'block', marginTop: 'var(--sp-4)', textAlign: 'center', padding: 'var(--sp-3)',
-        borderRadius: 'var(--r-md)', border: '0.5px solid var(--border)', color: 'var(--text2)', textDecoration: 'none',
+      <button onClick={() => setDetails(d => !d)} className="hp-focus-visible" style={{
+        display: 'block', width: '100%', marginTop: 'var(--sp-4)', textAlign: 'center', padding: 'var(--sp-3)', cursor: 'pointer', background: 'none',
+        borderRadius: 'var(--r-md)', border: '0.5px solid var(--border)', color: 'var(--text2)', fontSize: 'var(--fs-base)',
       }}>
-        {tr('Technical details')} →
-      </a>
+        {tr('Technical details')} {details ? '▴' : '▾'}
+      </button>
+      {details && <SecurityDetails />}
+      {details && grafana && <a href={GRAFANA_SOC} target="_blank" rel="noopener noreferrer" className="hp-focus-visible" style={{
+        display: 'block', marginTop: 'var(--sp-3)', textAlign: 'center', padding: 'var(--sp-2)', fontSize: 'var(--fs-sm)', color: 'var(--text3)' }}>
+        {tr('Full Grafana dashboard')} →</a>}
     </div>
   )
 }

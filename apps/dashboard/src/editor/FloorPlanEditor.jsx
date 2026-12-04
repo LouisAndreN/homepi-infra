@@ -1,3 +1,4 @@
+import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useStore, useT }    from '../store/index.jsx'
 import { setEditorMode }     from '../editorMode.js'
@@ -735,8 +736,8 @@ function NormalizedMultiChart({ deviceId, availableMetrics, rangeKey='h24', heig
   for (const m in byMetric) byMetric[m].sort((a,b)=>a.t-b.t)
   const metrics = availableMetrics.filter(m => byMetric[m]?.length > 1)
 
-  if (hist.loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Loading…</div>
-  if (!metrics.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Not enough data</div>
+  if (hist.loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>{tr('Loading…')}</div>
+  if (!metrics.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>{tr('Not enough data')}</div>
 
   const AXIS_W = 62
   const W = 340 + metrics.length*AXIS_W
@@ -1017,7 +1018,7 @@ function NavDetailPanel({ el, activeContract, onClose, rangeKey='h24', cursorTs=
         {isSensorEl && panelTab==='detail' && (
           availableMetrics.length
             ? <NormalizedMultiChart deviceId={el.deviceId} availableMetrics={availableMetrics} rangeKey={rangeKey} cursorTs={cursorTs} onScrub={onScrub}/>
-            : <div style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>No metric declared for this sensor: edit it to add some.</div>
+            : <div style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>{tr('No metric declared for this sensor: edit it to add some.')}</div>
         )}
 
         {isSensorEl && panelTab==='comfort' && (
@@ -1065,7 +1066,7 @@ function HierarchySidebar({db,save,sel,setSel}){
   return(
     <div style={{borderBottom:'0.5px solid var(--border)'}}>
       <div style={{padding:'var(--sp-2) var(--sp-2)',borderBottom:'0.5px solid var(--border)',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-        <span className="hp-eyebrow">Structure</span>
+        <span className="hp-eyebrow">{tr('Structure')}</span>
         {mb(()=>add('b'),'+ Building','var(--accent-vivid)')}
       </div>
       {db.buildings.map(bld=>(
@@ -1124,8 +1125,8 @@ function PropsPanel({selected,floor,onUpdate,onClose,rightOffset=8}){
   )
 
   if(wall)return(
-    <Wrap title="Wall">
-      <Row label="Thickness (cm) — updates all walls">
+    <Wrap title={tr('Wall')}>
+      <Row label={tr('Thickness (cm) — updates all walls')}>
         <input type="number" min="5" max="60" step="5" value={pxToCm(wall.thickness||10)}
           onChange={e=>{const v=cmToPx(parseFloat(e.target.value)||10);onUpdate({...wall,thickness:v})}} style={S}/>
       </Row>
@@ -1138,27 +1139,27 @@ function PropsPanel({selected,floor,onUpdate,onClose,rightOffset=8}){
     const owLen=owWall?wallUV(owWall).len:200
     return(
       <Wrap title={opening.type.startsWith('door')?'Door':'Window'}>
-        <Row label="Width (cm)">
+        <Row label={tr('Width (cm)')}>
           <input type="number" min="20" max={pxToCm(owLen*0.8)} value={pxToCm(opening.width)}
             onChange={e=>onUpdate({...opening,width:cmToPx(parseFloat(e.target.value)||40)})} style={S}/>
         </Row>
-        <Row label="Type">
+        <Row label={tr('Type')}>
           <select value={opening.type} onChange={e=>onUpdate({...opening,type:e.target.value})} style={S}>
-            <option value="door-hinged">🚪 Hinged door</option>
-            <option value="door-sliding">⇌ Sliding door</option>
-            <option value="window-fixed">◫ Fixed window</option>
-            <option value="window-sliding">↔ Sliding window</option>
-            <option value="window-casement">◬ Casement window</option>
+            <option value="door-hinged">{tr('🚪 Hinged door')}</option>
+            <option value="door-sliding">{tr('⇌ Sliding door')}</option>
+            <option value="window-fixed">{tr('◫ Fixed window')}</option>
+            <option value="window-sliding">{tr('↔ Sliding window')}</option>
+            <option value="window-casement">{tr('◬ Casement window')}</option>
           </select>
         </Row>
         {opening.type.startsWith('door')&&(
-          <Row label="Direction">
+          <Row label={tr('Direction')}>
             <button onClick={()=>onUpdate({...opening,opensLeft:!opening.opensLeft})} className="hp-focus-visible" style={{padding:'var(--sp-2) var(--sp-3)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-sm)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)'}}>
               {opening.opensLeft?'← Opens left':'→ Opens right'}
             </button>
           </Row>
         )}
-        <div style={{fontSize:'var(--fs-xs)',color:'var(--text3)',marginTop:4}}>Drag orange handles to resize · Blue center to move</div>
+        <div style={{fontSize:'var(--fs-xs)',color:'var(--text3)',marginTop:4}}>{tr('Drag orange handles to resize · Blue center to move')}</div>
       </Wrap>
     )
   }
@@ -1166,26 +1167,26 @@ function PropsPanel({selected,floor,onUpdate,onClose,rightOffset=8}){
   const isApp=!!(floor.appliances||[]).find(a=>a.id===el.id)
   const isSens=!!(floor.sensors||[]).find(s=>s.id===el.id)
   return(
-    <Wrap title="Properties">
-      <Row label="Label"><input value={el.label||''} onChange={e=>onUpdate({...el,label:e.target.value})} style={S}/></Row>
+    <Wrap title={tr('Properties')}>
+      <Row label={tr('Label')}><input value={el.label||''} onChange={e=>onUpdate({...el,label:e.target.value})} style={S}/></Row>
       {!isSens&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginBottom:'var(--sp-2)'}}>
-        <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>W (cm)</div><input type="number" min="5" value={pxToCm(el.w||0)} onChange={e=>onUpdate({...el,w:Math.max(5,cmToPx(parseFloat(e.target.value)||10))})} style={S}/></div>
-        <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>H (cm)</div><input type="number" min="5" value={pxToCm(el.h||0)} onChange={e=>onUpdate({...el,h:Math.max(5,cmToPx(parseFloat(e.target.value)||10))})} style={S}/></div>
+        <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>{tr('W (cm)')}</div><input type="number" min="5" value={pxToCm(el.w||0)} onChange={e=>onUpdate({...el,w:Math.max(5,cmToPx(parseFloat(e.target.value)||10))})} style={S}/></div>
+        <div><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>{tr('H (cm)')}</div><input type="number" min="5" value={pxToCm(el.h||0)} onChange={e=>onUpdate({...el,h:Math.max(5,cmToPx(parseFloat(e.target.value)||10))})} style={S}/></div>
       </div>}
       {isSens&&<>
-        <Row label="Device ID"><input value={el.deviceId||''} onChange={e=>onUpdate({...el,deviceId:e.target.value})} style={S}/></Row>
-        <Row label="Metrics (comma-sep)"><input value={(el.metrics||[]).join(',')} onChange={e=>onUpdate({...el,metrics:e.target.value.split(',').map(s=>s.trim()).filter(Boolean)})} placeholder="temperature,co2" style={S}/></Row>
-        <Row label="Detection radius (cm)"><input type="number" min="20" value={pxToCm(el.radius||120)} onChange={e=>onUpdate({...el,radius:cmToPx(parseFloat(e.target.value)||60)})} style={S}/></Row>
+        <Row label={tr('Device ID')}><input value={el.deviceId||''} onChange={e=>onUpdate({...el,deviceId:e.target.value})} style={S}/></Row>
+        <Row label={tr('Metrics (comma-sep)')}><input value={(el.metrics||[]).join(',')} onChange={e=>onUpdate({...el,metrics:e.target.value.split(',').map(s=>s.trim()).filter(Boolean)})} placeholder={tr('temperature,co2')} style={S}/></Row>
+        <Row label={tr('Detection radius (cm)')}><input type="number" min="20" value={pxToCm(el.radius||120)} onChange={e=>onUpdate({...el,radius:cmToPx(parseFloat(e.target.value)||60)})} style={S}/></Row>
       </>}
-      {isApp&&<Row label="Watts"><input type="number" min="0" value={el.watts||0} onChange={e=>onUpdate({...el,watts:parseInt(e.target.value)||0})} style={S}/></Row>}
-      {!isSens&&<Row label="Rotation (°)"><input type="number" min="0" max="360" step="15" value={el.rotation||0} onChange={e=>onUpdate({...el,rotation:parseFloat(e.target.value)||0})} style={S}/></Row>}
-      {!isSens&&<Row label="Color">
+      {isApp&&<Row label={tr('Watts')}><input type="number" min="0" value={el.watts||0} onChange={e=>onUpdate({...el,watts:parseInt(e.target.value)||0})} style={S}/></Row>}
+      {!isSens&&<Row label={tr('Rotation (°)')}><input type="number" min="0" max="360" step="15" value={el.rotation||0} onChange={e=>onUpdate({...el,rotation:parseFloat(e.target.value)||0})} style={S}/></Row>}
+      {!isSens&&<Row label={tr('Color')}>
         <div style={{display:'flex',gap:6,alignItems:'center'}}>
           <input type="color" value={el.color||'#378ADD'} onChange={e=>onUpdate({...el,color:e.target.value})} style={{width:40,height:30,padding:2,borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',cursor:'pointer'}}/>
           <span style={{fontSize:'var(--fs-xs)',fontFamily:'var(--mono)',color:'var(--text2)'}}>{el.color||'#378ADD'}</span>
         </div>
       </Row>}
-      {!isApp&&!isSens&&<Row label="Opacity"><input type="range" min="0.1" max="1" step="0.05" value={el.opacity||0.7} onChange={e=>onUpdate({...el,opacity:parseFloat(e.target.value)})} style={{width:'100%'}}/></Row>}
+      {!isApp&&!isSens&&<Row label={tr('Opacity')}><input type="range" min="0.1" max="1" step="0.05" value={el.opacity||0.7} onChange={e=>onUpdate({...el,opacity:parseFloat(e.target.value)})} style={{width:'100%'}}/></Row>}
     </Wrap>
   )
 }
@@ -1200,7 +1201,7 @@ function LayersPanel({showAppl,setShowAppl,showFurn,setShowFurn,showSens,setShow
   )
   return(
     <div style={{padding:'var(--sp-2) var(--sp-3)',borderTop:'0.5px solid var(--border)'}}>
-      <div className="hp-eyebrow" style={{marginBottom:'var(--sp-2)'}}>Layers</div>
+      <div className="hp-eyebrow" style={{marginBottom:'var(--sp-2)'}}>{tr('Layers')}</div>
       {tog('Appliances',showAppl,setShowAppl,'var(--accent-vivid)')}
       {tog('Furniture', showFurn,setShowFurn,'var(--info)')}
       {tog('Sensors',   showSens,setShowSens,'var(--ok)')}
@@ -1213,7 +1214,7 @@ function LayersPanel({showAppl,setShowAppl,showFurn,setShowFurn,showSens,setShow
         </div>
         {heatmapMode==='single' && (
           <div style={{paddingTop:'var(--sp-2)'}}>
-            <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-2)'}}>Metric</div>
+            <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-2)'}}>{tr('Metric')}</div>
             <div style={{display:'flex',flexWrap:'wrap',gap:4}}>
               {['temperature','humidity','co2','iaq'].map(m=>(
                 <button key={m} onClick={()=>setIaqMet(m)} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-2xs)',cursor:'pointer',border:iaqMet===m?'none':'0.5px solid var(--border)',background:iaqMet===m?'var(--accent-vivid)':'transparent',color:iaqMet===m?'#fff':'var(--text3)',fontFamily:'var(--mono)'}}>{m}</button>
@@ -1229,13 +1230,13 @@ function LayersPanel({showAppl,setShowAppl,showFurn,setShowFurn,showSens,setShow
 
 // ─── Tool sub-menus ────────────────────────────────────────────────────────────
 const TOOL_GROUPS=[
-  {id:'structure',label:'Walls',tools:[{id:'wall',label:'▬ Wall'}]},
-  {id:'openings', label:'Openings',tools:[
-    {id:'door-hinged',   label:'🚪 Hinged door'},
-    {id:'door-sliding',  label:'⇌ Sliding door'},
-    {id:'window-fixed',  label:'◫ Fixed window'},
-    {id:'window-sliding',label:'↔ Sliding window'},
-    {id:'window-casement',label:'◬ Casement window'},
+  {id:'structure',get label() { return tr('Walls') },tools:[{id:'wall',get label() { return tr('▬ Wall') }}]},
+  {id:'openings', get label() { return tr('Openings') },tools:[
+    {id:'door-hinged',   get label() { return tr('🚪 Hinged door') }},
+    {id:'door-sliding',  get label() { return tr('⇌ Sliding door') }},
+    {id:'window-fixed',  get label() { return tr('◫ Fixed window') }},
+    {id:'window-sliding',get label() { return tr('↔ Sliding window') }},
+    {id:'window-casement',get label() { return tr('◬ Casement window') }},
   ]},
 ]
 function useOrientation(){
@@ -1349,20 +1350,20 @@ function CompassWidget({deg,onChange,timeLabel,lat,lon,onSetGPS}){
   return(
     <div className="hp-card hp-card--elevated" style={{padding:'var(--sp-2)',boxShadow:'var(--shadow-3)',userSelect:'none'}}>
       <div style={{display:'flex',justifyContent:'flex-end',marginBottom:2}}>
-        <button data-widget-interactive="1" onClick={()=>setShowGPS(s=>!s)} className="hp-focus-visible" title="GPS coordinates (for the sunrise and sunset times)"
-          style={{background:'none',border:'none',color:hasGPS?'var(--accent-vivid)':'var(--text3)',cursor:'pointer',fontSize:11,padding:0}}>⚙ GPS</button>
+        <button data-widget-interactive="1" onClick={()=>setShowGPS(s=>!s)} className="hp-focus-visible" title={tr('GPS coordinates (for the sunrise and sunset times)')}
+          style={{background:'none',border:'none',color:hasGPS?'var(--accent-vivid)':'var(--text3)',cursor:'pointer',fontSize:11,padding:0}}>{tr('⚙ GPS')}</button>
       </div>
       {showGPS&&(
         <div data-widget-interactive="1" style={{display:'flex',flexDirection:'column',gap:4,marginBottom:6,padding:'var(--sp-2)',background:'var(--bg3)',borderRadius:'var(--r-sm)'}}>
-          <input type="number" step="0.0001" placeholder="Latitude" value={latInput} onChange={e=>setLatInput(e.target.value)}
+          <input type="number" step="0.0001" placeholder={tr('Latitude')} value={latInput} onChange={e=>setLatInput(e.target.value)}
             style={{width:'100%',padding:'3px 6px',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text)',fontSize:11,fontFamily:'var(--mono)'}}/>
-          <input type="number" step="0.0001" placeholder="Longitude" value={lonInput} onChange={e=>setLonInput(e.target.value)}
+          <input type="number" step="0.0001" placeholder={tr('Longitude')} value={lonInput} onChange={e=>setLonInput(e.target.value)}
             style={{width:'100%',padding:'3px 6px',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text)',fontSize:11,fontFamily:'var(--mono)'}}/>
           <button onClick={()=>{onSetGPS(parseFloat(latInput),parseFloat(lonInput));setShowGPS(false)}} className="hp-focus-visible"
-            style={{padding:'4px 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',fontSize:11,fontWeight:600,cursor:'pointer'}}>Valider</button>
+            style={{padding:'4px 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',fontSize:11,fontWeight:600,cursor:'pointer'}}>{tr('Confirm')}</button>
         </div>
       )}
-      <div ref={ref} data-widget-interactive="1" onMouseDown={start} onTouchStart={start} title="Drag to set the orientation (information only)"
+      <div ref={ref} data-widget-interactive="1" onMouseDown={start} onTouchStart={start} title={tr('Drag to set the orientation (information only)')}
         style={{width:56,height:56,borderRadius:'50%',border:'0.5px solid var(--border-strong)',background:'var(--bg3)',position:'relative',cursor:'grab',touchAction:'none',margin:'0 auto'}}>
         <div style={{position:'absolute',inset:0,transform:`rotate(${deg}deg)`}}>
           <div style={{position:'absolute',left:'50%',top:4,width:0,height:0,transform:'translateX(-50%)',borderLeft:'5px solid transparent',borderRight:'5px solid transparent',borderBottom:'12px solid var(--danger)'}}/>
@@ -1425,7 +1426,7 @@ function DPad({onNudge}){
       <div style={{display:'grid',gridTemplateColumns:'repeat(3,34px)',gridTemplateRows:'repeat(3,34px)',gap:2}}>
         <div/>{dirButton(0,-1,'↑')}<div/>
         {dirButton(-1,0,'←')}
-        <div style={{display:'flex',alignItems:'center',justifyContent:'center',fontSize:9,color:'var(--text3)',fontFamily:'var(--mono)'}}>1cm</div>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'center',fontSize:9,color:'var(--text3)',fontFamily:'var(--mono)'}}>{tr('1cm')}</div>
         {dirButton(1,0,'→')}
         <div/>{dirButton(0,1,'↓')}<div/>
       </div>
@@ -2090,7 +2091,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
   const scaleBarPx=scaleCm/CM_PER_PX*zoom
   const scaleLabel=scaleCm>=100?`${scaleCm/100}m`:`${scaleCm}cm`
 
-  const syncMeta={synced:{c:'var(--ok)',l:'Synced'},syncing:{c:'var(--warn)',l:'Saving…'},offline:{c:'var(--danger)',l:'Local only'},loading:{c:'var(--text3)',l:'…'}}[syncStatus]||{}
+  const syncMeta={synced:{c:'var(--ok)',l:tr('Synced')},syncing:{c:'var(--warn)',l:tr('Saving…')},offline:{c:'var(--danger)',l:tr('Local only')},loading:{c:'var(--text3)',l:'…'}}[syncStatus]||{}
 
   const placingPreview=placingOp&&(()=>{
     const wall=floor.walls?.find(w=>w.id===placingOp.wallId);if(!wall)return null
@@ -2110,7 +2111,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
 
         <button onClick={()=>setMode(m=>{const next=m==='edit'?'navigate':'edit';setEditorMode(next);return next})} className="hp-focus-visible"
           style={{padding:'var(--sp-2) var(--sp-3)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-sm)',cursor:'pointer',border:'none',background:mode==='navigate'?'var(--info)':'var(--accent-vivid)',color:'#fff',fontWeight:700}}>
-          {mode==='navigate'?'🧭 Navigate':'✏️ Edit'}
+          {mode==='navigate'?`🧭 ${tr('Navigate')}`:`✏️ ${tr('Edit')}`}
         </button>
 
         {mode==='edit'&&<>
@@ -2120,9 +2121,9 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
             <button key={t2} onClick={()=>{setTool(t2);setOpenMenu(null)}} className="hp-focus-visible" style={{padding:'var(--sp-2) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-sm)',cursor:'pointer',border:tool===t2?'none':'0.5px solid var(--border)',background:tool===t2?'var(--accent-vivid)':'var(--bg2)',color:tool===t2?'#fff':'var(--text2)'}}>{l}</button>
           ))}
           <div style={{width:1,height:22,background:'var(--border)',flexShrink:0}}/>
-          <button onClick={addAppliance} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--accent-vivid)'}}>+ Appl</button>
-          <button onClick={addFurniture} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--info)'}}>+ Furn</button>
-          <button onClick={addSensor}    className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--ok)'}}>+ Sensor</button>
+          <button onClick={addAppliance} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--accent-vivid)'}}>{tr('+ Appl')}</button>
+          <button onClick={addFurniture} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--info)'}}>{tr('+ Furn')}</button>
+          <button onClick={addSensor}    className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',cursor:'pointer',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--ok)'}}>{tr('+ Sensor')}</button>
           <div style={{width:1,height:22,background:'var(--border)',flexShrink:0}}/>
           {[
             ['Grid',showGrid, ()=>setEditorSetting('showGrid',         !showGrid)],
@@ -2134,7 +2135,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
           <div style={{display:'flex',alignItems:'center',gap:3}}>
             <span style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>⊞</span>
             <input type="number" value={gridCm} min="5" max="500" step="5" onChange={e=>setGridCm(Math.max(5,parseInt(e.target.value)||20))} style={{width:52,padding:'3px 6px',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text)',fontSize:'var(--fs-xs)',fontFamily:'var(--mono)',outline:'none'}}/>
-            <span style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>cm</span>
+            <span style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>{tr('cm')}</span>
           </div>
         </>}
 
@@ -2143,12 +2144,12 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
         {/* the floor shown (v1.34.0: the floating Structure widget is gone; editing it is in the edit column) */}
         {(()=>{const opts=db.buildings.flatMap(b=>b.apartments.flatMap(a=>a.floors.map(f=>({b,a,f}))))
           const many=db.buildings.length>1||db.buildings.some(b=>b.apartments.length>1)
-          return opts.length>1&&<select value={`${sel.bId}|${sel.aId}|${sel.fId}`} onChange={e=>{const[bId,aId,fId]=e.target.value.split('|');setSel({bId,aId,fId});onZoneSel(null)}} aria-label="Floor"
+          return opts.length>1&&<select value={`${sel.bId}|${sel.aId}|${sel.fId}`} onChange={e=>{const[bId,aId,fId]=e.target.value.split('|');setSel({bId,aId,fId});onZoneSel(null)}} aria-label={tr('Floor')}
             style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)'}}>
             {opts.map(({b,a,f})=><option key={f.id} value={`${b.id}|${a.id}|${f.id}`}>{many?`${b.name} · ${a.name} · `:''}{f.name}</option>)}
           </select>})()}
-        {mode==='navigate'&&<div role="group" aria-label="View" style={{display:'flex',border:'0.5px solid var(--border)',borderRadius:'var(--r-sm)',overflow:'hidden'}}>
-          {[['zone','▦ Zones'],['cursor','⌖ Cursor']].map(([v,l])=>(
+        {mode==='navigate'&&<div role="group" aria-label={tr('View')} style={{display:'flex',border:'0.5px solid var(--border)',borderRadius:'var(--r-sm)',overflow:'hidden'}}>
+          {[['zone',`▦ ${tr('Zones')}`],['cursor',`⌖ ${tr('Cursor')}`]].map(([v,l])=>(
             <button key={v} onClick={()=>{setView(v);if(v!=='zone')onZoneSel(null)}} aria-pressed={view===v} className="hp-focus-visible"
               style={{padding:'var(--sp-1) var(--sp-2)',fontSize:'var(--fs-xs)',fontWeight:600,border:'none',cursor:'pointer',background:view===v?'var(--accent-soft)':'transparent',color:view===v?'var(--accent-vivid)':'var(--text3)'}}>{l}</button>
           ))}
@@ -2164,10 +2165,10 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
         </label>}
 
         <div style={{display:'flex',gap:4,alignItems:'center',marginLeft:'auto'}}>
-          <button onClick={undo} disabled={!canUndoNow} title="Undo (Ctrl+Z)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canUndoNow?'var(--text2)':'var(--text3)',cursor:canUndoNow?'pointer':'default',opacity:canUndoNow?1:.45}}>↶</button>
-          <button onClick={redo} disabled={!canRedoNow} title="Redo (Ctrl+Y)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canRedoNow?'var(--text2)':'var(--text3)',cursor:canRedoNow?'pointer':'default',opacity:canRedoNow?1:.45}}>↷</button>
-          <button onClick={()=>setRot(r=>r?0:90)} title="Turn the plan a quarter (0° / 90°)" aria-label={`Plan turned ${rot}°, switch to ${rot?0:90}°`} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:rot?'none':'0.5px solid var(--border)',background:rot?'var(--accent-soft)':'var(--bg2)',color:rot?'var(--accent-vivid)':'var(--text2)',cursor:'pointer',fontFamily:'var(--mono)'}}>⟳ {rot}°</button>
-          <button onClick={fitToContent} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer'}}>⊡ Fit</button>
+          <button onClick={undo} disabled={!canUndoNow} title={tr('Undo (Ctrl+Z)')} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canUndoNow?'var(--text2)':'var(--text3)',cursor:canUndoNow?'pointer':'default',opacity:canUndoNow?1:.45}}>↶</button>
+          <button onClick={redo} disabled={!canRedoNow} title={tr('Redo (Ctrl+Y)')} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canRedoNow?'var(--text2)':'var(--text3)',cursor:canRedoNow?'pointer':'default',opacity:canRedoNow?1:.45}}>↷</button>
+          <button onClick={()=>setRot(r=>r?0:90)} title={tr('Turn the plan a quarter (0° / 90°)')} aria-label={`Plan turned ${rot}°, switch to ${rot?0:90}°`} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:rot?'none':'0.5px solid var(--border)',background:rot?'var(--accent-soft)':'var(--bg2)',color:rot?'var(--accent-vivid)':'var(--text2)',cursor:'pointer',fontFamily:'var(--mono)'}}>⟳ {rot}°</button>
+          <button onClick={fitToContent} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer'}}>{tr('⊡ Fit')}</button>
           <button onClick={()=>setZoom(z=>Math.max(0.1,z-0.25))} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-md)'}}>−</button>
           <span style={{fontSize:'var(--fs-xs)',fontFamily:'var(--mono)',color:'var(--text3)',minWidth:42,textAlign:'center'}}>{Math.round(zoom*100)}%</span>
           <button onClick={()=>setZoom(z=>Math.min(7,z+0.25))} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-md)'}}>+</button>
@@ -2181,12 +2182,12 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
       </div>
 
       {(mode==='edit'||drawingAnalysis!==null)&&<div style={{padding:'3px var(--sp-3)',fontSize:'var(--fs-xs)',color:'var(--text3)',borderBottom:'0.5px solid var(--border)',flexShrink:0,background:'var(--bg)'}}>
-        {mode==='navigate'?'Draw a rectangle on the plan to analyse this area'
+        {mode==='navigate'?tr('Draw a rectangle on the plan to analyse this area')
         :tool==='select'?'Select · Shift+click multi-select · Drag empty area = box select · Del to erase · Alt+drag corner = rotate'
         :tool==='wall'  ?`Drag to draw wall · Shift = angle snap · ${gridCm}cm grid`
-        :['door-hinged','door-sliding'].includes(tool)?'Click wall, drag to set door width'
-        :['window-fixed','window-sliding','window-casement'].includes(tool)?'Click wall, drag to set window width'
-        :tool==='erase' ?'Click any element to erase (openings delete independently from wall)':''}
+        :['door-hinged','door-sliding'].includes(tool)?tr('Click wall, drag to set door width')
+        :['window-fixed','window-sliding','window-casement'].includes(tool)?tr('Click wall, drag to set window width')
+        :tool==='erase' ?tr('Click any element to erase (openings delete independently from wall)'):''}
       </div>}
 
       <div style={{flex:1,display:'flex',overflow:'hidden'}}>
@@ -2209,7 +2210,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
                             <span style={{width:6,height:6,borderRadius:'50%',background:'var(--ok)',flexShrink:0}}/>
                             <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{devId}</span>
                           </span>
-                          <span style={{color:'var(--accent-vivid)',fontWeight:700,flexShrink:0}}>+ placer</span>
+                          <span style={{color:'var(--accent-vivid)',fontWeight:700,flexShrink:0}}>{tr('+ place')}</span>
                         </button>
                       ))}
                     </div>
@@ -2219,14 +2220,14 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
           {showEdSet&&<div style={{borderTop:'0.5px solid var(--border)'}}>
                 <div style={{padding:'var(--sp-2) var(--sp-3)'}}>
                   <div style={{marginBottom:'var(--sp-2)'}}>
-                    <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>Wall thickness (cm) — all walls</div>
+                    <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>{tr('Wall thickness (cm) — all walls')}</div>
                     <input type="number" min="5" max="60" step="5" value={pxToCm(floor?.wallThickness||10)}
                       onChange={e=>{const v=Math.max(5,parseFloat(e.target.value)||10),px=cmToPx(v);updateFloor(f=>({...f,wallThickness:px,walls:(f.walls||[]).map(w=>({...w,thickness:px}))}))}}
                       style={{width:'100%',padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text)',fontSize:'var(--fs-xs)',fontFamily:'var(--mono)',outline:'none'}}/>
                   </div>
                   <div style={{marginBottom:'var(--sp-3)'}}>
                     <div style={{display:'flex',justifyContent:'space-between',fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:4}}>
-                      <span>Grid (cm)</span><span style={{fontFamily:'var(--mono)',color:'var(--text2)'}}>{gridCm}cm</span>
+                      <span>{tr('Grid (cm)')}</span><span style={{fontFamily:'var(--mono)',color:'var(--text2)'}}>{gridCm}cm</span>
                     </div>
                     <input type="range" min="5" max="200" step="5" value={Math.min(gridCm,200)} onChange={e=>setGridCm(parseInt(e.target.value))}
                       style={{width:'100%',marginBottom:6,accentColor:'var(--accent-vivid)'}}/>
@@ -2370,7 +2371,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
           {selectedIds.size>1&&(
             <div className="hp-card hp-card--elevated" style={{position:'absolute',bottom:16,right:16,boxShadow:'var(--shadow-3)',padding:'var(--sp-2) var(--sp-3)',display:'flex',gap:'var(--sp-2)',alignItems:'center',fontSize:'var(--fs-sm)',color:'var(--text2)'}}>
               {selectedIds.size} selected
-              <button onClick={()=>{[...selectedIds].forEach(id=>eraseEl(id));setSelectedIds(new Set())}} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid color-mix(in srgb, var(--danger) 27%, transparent)',background:'transparent',color:'var(--danger)',cursor:'pointer',fontSize:'var(--fs-xs)',fontWeight:600}}>Delete all</button>
+              <button onClick={()=>{[...selectedIds].forEach(id=>eraseEl(id));setSelectedIds(new Set())}} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid color-mix(in srgb, var(--danger) 27%, transparent)',background:'transparent',color:'var(--danger)',cursor:'pointer',fontSize:'var(--fs-xs)',fontWeight:600}}>{tr('Delete all')}</button>
               <button onClick={()=>setSelectedIds(new Set())} className="hp-focus-visible" style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer',fontSize:18,lineHeight:1}}>×</button>
             </div>
           )}

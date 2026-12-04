@@ -1,4 +1,4 @@
-import { translate } from '../i18n/tr.js'
+import { translate, setLanguage } from '../i18n/tr.js'
 import { isDemo } from '../demo/mode.js'
 import { usePresentation, presentedContract } from '../presentation.js'
 import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState } from 'react'
@@ -90,6 +90,7 @@ export const StoreContext = createContext(null)
 
 export function StoreProvider({children}){
   const [state,dispatch]=useReducer(reducer,initialState)
+  setLanguage(state.settings.language)   // v1.80.0: tr() anywhere follows the setting
   useEffect(()=>{ persist(state) },[state])
 
   // Contracts live on the Pi (v1.54.0, /api/admin/contracts), one copy for every device; localStorage keeps a

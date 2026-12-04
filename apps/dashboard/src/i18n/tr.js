@@ -7,6 +7,16 @@ import { FR } from './fr.js'
 import { JA } from './ja.js'
 
 const DICT = { fr: FR, ja: JA }
+// v1.80.0: the current language for tr() anywhere (set by the store when it renders; the app is remounted on a
+// language change, so every text is read again)
+let current = 'en'
+export const setLanguage = lang => { current = lang || 'en' }
+export const tr = (text, vars) => translate(current, text, vars)
+// the locale for dates and numbers in the current language
+// 'Jun 2026' (en), 'juin 2026' (fr), '2026年6月' (ja)
+export const monthYear = ms => new Date(ms).toLocaleDateString(locale(), { month: 'short', year: 'numeric' })
+export const monthShort = ms => new Date(ms).toLocaleDateString(locale(), { month: 'short' })
+export const locale = () => ({ en: 'en-US', fr: 'fr-FR', ja: 'ja-JP' }[current] || 'en-US')
 export function translate(lang, text, vars) {
   let out = DICT[lang]?.[text] ?? text
   if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m))

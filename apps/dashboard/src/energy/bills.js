@@ -1,3 +1,4 @@
+import { tr, monthYear, monthShort } from '../i18n/tr.js'   // v1.80.0: translated labels
 // How each category is paid (v1.69.0), and the bills entered by hand. Pure functions, unit-tested with node
 // (tests/bills.test.mjs). Stored on the Pi with the contracts (apps/api/contracts.py Payment).
 //
@@ -67,7 +68,7 @@ export function billRows(contract, cat, x, todayMs, months = 12, { waterPeriodOf
       if (!prev || prev.end <= oldest || (start != null && prev.end <= start)) break
       const key = monthKeyOf(prev.start), lastMonth = new Date(prev.end - 864e5)
       out.push({ cat, id, key, end: prev.end, amount: billOf(x, key),
-        label: `Water ${MONTHS[new Date(prev.start).getMonth()]}–${MONTHS[lastMonth.getMonth()]} ${lastMonth.getFullYear()}` })
+        label: tr('{what} {month}', { what: tr('Water'), month: `${monthShort(prev.start)}–${monthYear(lastMonth)}` }) })
       p = prev
     }
     return out
@@ -76,7 +77,7 @@ export function billRows(contract, cat, x, todayMs, months = 12, { waterPeriodOf
     const first = new Date(t.getFullYear(), t.getMonth() - i, 1), end = new Date(t.getFullYear(), t.getMonth() - i + 1, 1).getTime()
     if (start != null && end <= start) break
     const key = monthKeyOf(first.getTime())
-    out.push({ cat, id, key, end, amount: billOf(x, key), label: `${name} ${MONTHS[first.getMonth()]} ${first.getFullYear()}` })
+    out.push({ cat, id, key, end, amount: billOf(x, key), label: tr('{what} {month}', { what: tr(name), month: monthYear(first) }) })
   }
   return out
 }

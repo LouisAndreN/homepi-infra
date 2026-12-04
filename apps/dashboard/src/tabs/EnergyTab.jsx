@@ -1,3 +1,4 @@
+import { tr, locale } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore, DEFAULT_CONTRACT } from '../store/index.jsx'
@@ -27,9 +28,9 @@ import { WEEKDAYS } from '../energy/week.js'
 
 // Sub-tabs of Energy, in swipe order (App.jsx swipes through them before moving to the next tab)
 export const ENERGY_SUB_TABS = [
-  { key: 'day', label: 'Day' },
-  { key: 'month', label: 'Month' },
-  { key: 'year', label: 'Year' },
+  { key: 'day', get label() { return tr('Day') } },   // v1.80.0: read when shown (the language is known then)
+  { key: 'month', get label() { return tr('Month') } },
+  { key: 'year', get label() { return tr('Year') } },
 ]
 
 // Energy tab: live whole-home figures from the NILM pipeline
@@ -382,9 +383,9 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
   const hc = hm == null ? null : cells[Math.min(23, Math.floor(hm / 60))]   // unsmoothed: the hour's own observed kind
   const activeRoutines = hm == null ? [] : (routines || []).filter(r => r.instant ? Math.abs(toM(r.start) - hm) <= 10 : toM(r.start) <= hm && hm <= toM(r.end))
   const rows = hm == null ? null : [
-    hm <= nowMin && todayDay && { label: 'Today', value: yen ? `${fmtYen(Y(hm, cumAt(todayDay, hm)))} · ${fmtKwh(cumAt(todayDay, hm))}` : fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
+    hm <= nowMin && todayDay && { label: tr('Today'), value: yen ? `${fmtYen(Y(hm, cumAt(todayDay, hm)))} · ${fmtKwh(cumAt(todayDay, hm))}` : fmtKwh(cumAt(todayDay, hm)), stroke: 'var(--accent)' },
     hm <= nowMin && todayDay && yen && { label: split(hm, cumAt(todayDay, hm)), value: '', stroke: 'transparent' },
-    hm > nowMin && pred && { label: 'Prediction', value: yen ? `${fmtYen(Y(hm, interpPred(pred.curve, hm)))} · ${fmtKwh(interpPred(pred.curve, hm))}` : fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
+    hm > nowMin && pred && { label: tr('Prediction'), value: yen ? `${fmtYen(Y(hm, interpPred(pred.curve, hm)))} · ${fmtKwh(interpPred(pred.curve, hm))}` : fmtKwh(interpPred(pred.curve, hm)), stroke: 'var(--accent)', dash: '4 3' },
     hm > nowMin && pred && yen && { label: split(hm, interpPred(pred.curve, hm)), value: '', stroke: 'transparent' },
     best && { label: bestLabel, value: yen ? `${fmtYen(Y(hm, cumAt(best, hm)))} · ${fmtKwh(cumAt(best, hm))}` : fmtKwh(cumAt(best, hm)), stroke: 'var(--text3)', dash: '4 3' },
     // what the day so far weighs on the day's bill against the best similar day (v1.44.0): the energy used beyond it
@@ -400,12 +401,12 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
       // v1.45.0: the direct consequences, energy and money, no percentage (its share still sets the colour)
       const dk = v - b, sg = x => x >= 0 ? '+' : '−'
       const kwh = x => `${sg(x)}${Math.abs(x).toFixed(Math.abs(x) < 1 ? 2 : Math.abs(x) < 10 ? 1 : 0)}kWh`
-      const rowsOut = [{ label: 'vs best', value: `${kwh(dk)} · ${sg(extra)}${fmtYen(Math.abs(extra))}`, valueColor: gapColor(d), stroke: 'transparent' }]
+      const rowsOut = [{ label: tr('vs best'), value: `${kwh(dk)} · ${sg(extra)}${fmtYen(Math.abs(extra))}`, valueColor: gapColor(d), stroke: 'transparent' }]
       // the same every day of the month (v1.46.0): what it adds to the monthly bill, priced through the month's tiers
       // against a month of best days
       if (monthCostOf && monthDays) {
         const mBase = monthCostOf(best.total * monthDays), mWith = monthCostOf((best.total + dk) * monthDays)
-        if (isNum(mBase) && isNum(mWith)) rowsOut.push({ label: `Every day for ${monthDays} days`, value: `${kwh(dk * monthDays)} · ${sg(mWith - mBase)}${fmtYen(Math.abs(mWith - mBase))}/month`, valueColor: gapColor(d), stroke: 'transparent' })
+        if (isNum(mBase) && isNum(mWith)) rowsOut.push({ label: tr('Every day for {n} days', { n: monthDays }), value: `${kwh(dk * monthDays)} · ${sg(mWith - mBase)}${fmtYen(Math.abs(mWith - mBase))}/month`, valueColor: gapColor(d), stroke: 'transparent' })
       }
       return rowsOut
     })() || []),
@@ -531,7 +532,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           : <line x1={mx(hm)} y1={P.top} x2={mx(hm)} y2={P.top + ph} stroke="var(--text2)" strokeWidth="0.8" strokeDasharray="3 2" pointerEvents="none" />)}
         </g>
       </svg>
-      {zoomed && <button onClick={() => setWin({ m0: 0, m1: DAY_MIN })} className="hp-focus-visible" title="Whole day" aria-label="Show the whole day"
+      {zoomed && <button onClick={() => setWin({ m0: 0, m1: DAY_MIN })} className="hp-focus-visible" title={tr('Whole day')} aria-label={tr('Show the whole day')}
         style={{ position: 'absolute', left: `${P.left / CW * 100}%`, bottom: `${(H - axisY + 6) / H * 100}%`, transform: 'translate(4px, 0)', padding: '1px 8px', borderRadius: 'var(--r-sm)',
           border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', fontSize: 'var(--fs-xs)', fontFamily: 'var(--mono)', cursor: 'pointer', zIndex: 2 }}>1×</button>}
         {/* The figures sit on their points (v1.11.0): energy so far and the current load on today's point, the
@@ -546,7 +547,7 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           // v1.59.0: today's point carries the time and the current load only (the bill and the energy so far are
           // in the cursor's tooltip and in the prediction's figure)
           ...(nearEnd ? [{ text: fmtHM(nowMin), bold: true }] : []),
-          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : '⚡ no live sample', bold: true, size: 'var(--fs-sm)' },
+          { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : tr('⚡ no live sample'), bold: true, size: 'var(--fs-sm)' },
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
@@ -636,9 +637,9 @@ function PeakTimeline24h(){
   return(
     <div className="hp-card" style={{marginBottom:'var(--sp-3)'}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'var(--sp-3)'}}>
-        <div className="hp-eyebrow">24h Tariff · Japan</div>
+        <div className="hp-eyebrow">{tr('24h Tariff · Japan')}</div>
         <div style={{fontSize:'var(--fs-sm)',fontWeight:700,color:curPeriod.textColor}}>
-          {curPeriod.label} · Now
+          {curPeriod.label} · {tr('Now')}
         </div>
       </div>
 
@@ -679,7 +680,7 @@ function PeakTimeline24h(){
 // warning colour (the top-bar prompt asks for it too)
 function IncomeEditor({ inc, setInc, S, lab }) {
   const sec = { display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:'var(--ok)',marginBottom:'var(--sp-2)',cursor:'pointer' }
-  if (!inc) return <div style={{ marginBottom:'var(--sp-4)', fontSize:'var(--fs-xs)', color:'var(--text3)' }}>💴 Income: editable once the Pi's copy is read (it is never kept in this browser).</div>
+  if (!inc) return <div style={{ marginBottom:'var(--sp-4)', fontSize:'var(--fs-xs)', color:'var(--text3)' }}>{tr('💴 Income: editable once the Pi\'s copy is read (it is never kept in this browser).')}</div>
   const sal = { enabled:false, company:'', startDate:'', payDay:{ mode:'last', day:null }, amounts:{}, ...(inc.salary || {}) }
   const bon = { enabled:false, company:'', startDate:'', items:[], amounts:{}, ...(inc.bonuses || {}) }
   const acc = { balance:null, asOf:'', ...(inc.account || {}) }
@@ -703,7 +704,7 @@ function IncomeEditor({ inc, setInc, S, lab }) {
     return (
       <div key={p.key} style={{ display:'grid', gridTemplateColumns:'1fr 120px', gap:'var(--sp-2)', alignItems:'center', padding:'2px 0' }}>
         <span style={{ fontSize:'var(--fs-xs)', color: missing ? 'var(--warn)' : 'var(--text2)', fontWeight: missing ? 700 : 400 }}>
-          {missing && '⚠ '}{p.label} · {new Date(p.date).toLocaleDateString('en', { month:'short', day:'numeric' })}{p.upcoming && <span style={{ color:'var(--text3)' }}> (upcoming)</span>}</span>
+          {missing && '⚠ '}{p.label} · {new Date(p.date).toLocaleDateString(locale(), { month:'short', day:'numeric' })}{p.upcoming && <span style={{ color:'var(--text3)' }}> {tr('(upcoming)')}</span>}</span>
         <input inputMode="numeric" style={{ ...S, borderColor: missing ? 'var(--warn)' : undefined, borderWidth: missing ? 1.5 : undefined }} placeholder={missing ? 'missing' : '¥'}
           value={p.amount ?? ''} onChange={e => setInc(i => withAmount(i, p, num(e.target.value)))} />
       </div>
@@ -712,61 +713,61 @@ function IncomeEditor({ inc, setInc, S, lab }) {
   return (
     <div style={{ marginBottom:'var(--sp-4)' }}>
       {/* switched on without a start date: from this month (else the last 12 months would all be asked for) */}
-      <label style={sec}><input type="checkbox" checked={!!sal.enabled} onChange={e => setSal({ enabled:e.target.checked, ...(e.target.checked && !sal.startDate ? { startDate:today.slice(0, 8) + '01' } : {}) })}/>💴 Salary</label>
+      <label style={sec}><input type="checkbox" checked={!!sal.enabled} onChange={e => setSal({ enabled:e.target.checked, ...(e.target.checked && !sal.startDate ? { startDate:today.slice(0, 8) + '01' } : {}) })}/>{tr('💴 Salary')}</label>
       {sal.enabled && <div style={{ marginBottom:'var(--sp-3)' }}>
-        <div style={{ marginBottom:'var(--sp-2)' }}>{lab('Company')}<input style={S} value={sal.company || ''} onChange={e => setSal({ company:e.target.value })}/></div>
+        <div style={{ marginBottom:'var(--sp-2)' }}>{lab(tr('Company'))}<input style={S} value={sal.company || ''} onChange={e => setSal({ company:e.target.value })}/></div>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'var(--sp-2)' }}>
-          <div>{lab('From')}<input type="date" style={S} value={sal.startDate || ''} onChange={e => setSal({ startDate:e.target.value })}/></div>
-          <div>{lab('Paid on')}
+          <div>{lab(tr('From'))}<input type="date" style={S} value={sal.startDate || ''} onChange={e => setSal({ startDate:e.target.value })}/></div>
+          <div>{lab(tr('Paid on'))}
             <select style={S} value={sal.payDay?.mode || 'last'} onChange={e => setSal({ payDay:{ ...sal.payDay, mode:e.target.value } })}>
-              <option value="last">the last business day</option><option value="day">a day of the month</option></select></div>
-          {sal.payDay?.mode === 'day' && <div>{lab('Day')}
+              <option value="last">{tr('the last business day')}</option><option value="day">{tr('a day of the month')}</option></select></div>
+          {sal.payDay?.mode === 'day' && <div>{lab(tr('Day'))}
             <input type="number" min="1" max="31" style={{ ...S, borderColor: ruleMissing ? 'var(--warn)' : undefined }} value={sal.payDay?.day || ''} placeholder="25"
               onChange={e => setSal({ payDay:{ ...sal.payDay, day:parseInt(e.target.value, 10) || null } })}/></div>}
         </div>
-        {ruleMissing && <div style={{ fontSize:'var(--fs-2xs)', color:'var(--warn)', marginTop:4 }}>Set the day of the month to list the pay days.</div>}
+        {ruleMissing && <div style={{ fontSize:'var(--fs-2xs)', color:'var(--warn)', marginTop:4 }}>{tr('Set the day of the month to list the pay days.')}</div>}
         {/* v1.62.0: a fixed salary is entered once; a varying one month by month in the list below */}
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)', alignItems:'end', marginTop:'var(--sp-2)' }}>
           <label style={{ display:'flex', alignItems:'center', gap:'var(--sp-2)', fontSize:'var(--fs-xs)', color:'var(--text2)', cursor:'pointer', paddingBottom:8 }}>
-            <input type="checkbox" checked={!!sal.fixed} onChange={e => setSal({ fixed:e.target.checked })}/>The same amount every month</label>
-          {sal.fixed && <div>{lab('Amount received (¥)')}
-            <input inputMode="numeric" style={{ ...S, borderColor: !(sal.fixedAmount > 0) ? 'var(--warn)' : undefined }} value={sal.fixedAmount ?? ''} placeholder="missing"
+            <input type="checkbox" checked={!!sal.fixed} onChange={e => setSal({ fixed:e.target.checked })}/>{tr('The same amount every month')}</label>
+          {sal.fixed && <div>{lab(tr('Amount received (¥)'))}
+            <input inputMode="numeric" style={{ ...S, borderColor: !(sal.fixedAmount > 0) ? 'var(--warn)' : undefined }} value={sal.fixedAmount ?? ''} placeholder={tr('missing')}
               onChange={e => setSal({ fixedAmount:num(e.target.value) })}/></div>}
         </div>
         {!sal.fixed && <div style={{ marginTop:'var(--sp-2)' }}>
-          {lab('Received each month (the last 12 and the next)')}
-          {salPays.length ? salPays.map(amountRow) : <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)' }}>No pay day yet: check "From" and "Paid on".</div>}
+          {lab(tr('Received each month (the last 12 and the next)'))}
+          {salPays.length ? salPays.map(amountRow) : <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)' }}>{tr('No pay day yet: check "From" and "Paid on".')}</div>}
         </div>}
       </div>}
       <div style={{ ...sec, cursor:'default' }}>🎁 Bonuses
-        <select style={{ ...S, width:'auto', marginLeft:'auto' }} value={bon.enabled ? bon.items.length : 0} onChange={e => setCount(parseInt(e.target.value, 10))} aria-label="Bonuses per year">
-          <option value={0}>none</option><option value={1}>once a year</option><option value={2}>twice a year</option></select></div>
+        <select style={{ ...S, width:'auto', marginLeft:'auto' }} value={bon.enabled ? bon.items.length : 0} onChange={e => setCount(parseInt(e.target.value, 10))} aria-label={tr('Bonuses per year')}>
+          <option value={0}>{tr('none')}</option><option value={1}>{tr('once a year')}</option><option value={2}>{tr('twice a year')}</option></select></div>
       {bon.enabled && bon.items.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)', marginBottom:'var(--sp-2)' }}>
-          <div>{lab('Company')}<input style={S} value={bon.company || ''} placeholder={sal.company || ''} onChange={e => setBon({ company:e.target.value })}/></div>
-          <div>{lab('From')}<input type="date" style={S} value={bon.startDate || ''} onChange={e => setBon({ startDate:e.target.value })}/></div>
+          <div>{lab(tr('Company'))}<input style={S} value={bon.company || ''} placeholder={sal.company || ''} onChange={e => setBon({ company:e.target.value })}/></div>
+          <div>{lab(tr('From'))}<input type="date" style={S} value={bon.startDate || ''} onChange={e => setBon({ startDate:e.target.value })}/></div>
         </div>
         {bon.items.map((b, i) => (
           <div key={b.id} style={{ display:'grid', gridTemplateColumns:'70px 1fr 1fr', gap:'var(--sp-2)', alignItems:'center', marginBottom:4 }}>
             <span style={{ fontSize:'var(--fs-xs)', color:'var(--text2)' }}>Bonus {i + 1}</span>
             <select style={S} value={b.month} aria-label={`Bonus ${i + 1} month`} onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, month:parseInt(e.target.value, 10) } : x) })}>
               {MONTHS.map((m, k) => <option key={m} value={k + 1}>{m}</option>)}</select>
-            <input type="number" min="1" max="31" style={S} value={b.day || ''} placeholder="day (empty: last business day)" aria-label={`Bonus ${i + 1} day`}
+            <input type="number" min="1" max="31" style={S} value={b.day || ''} placeholder={tr('day (empty: last business day)')} aria-label={`Bonus ${i + 1} day`}
               onChange={e => setBon({ items: bon.items.map((x, j) => j === i ? { ...x, day:parseInt(e.target.value, 10) || null } : x) })}/>
           </div>
         ))}
       </div>}
       {bonPays.length > 0 && <div style={{ marginBottom:'var(--sp-3)' }}>
-        {lab('Bonuses received (and the next ones)')}
+        {lab(tr('Bonuses received (and the next ones)'))}
         {bonPays.map(amountRow)}
       </div>}
-      <div style={{ ...sec, color:'var(--text)', cursor:'default' }}>🏦 Account</div>
+      <div style={{ ...sec, color:'var(--text)', cursor:'default' }}>{tr('🏦 Account')}</div>
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--sp-2)' }}>
-        <div>{lab('Balance (¥)')}<input inputMode="numeric" style={S} value={acc.balance ?? ''} placeholder="the amount on the account now"
+        <div>{lab(tr('Balance (¥)'))}<input inputMode="numeric" style={S} value={acc.balance ?? ''} placeholder={tr('the amount on the account now')}
           onChange={e => setAcc({ balance:num(e.target.value), asOf:today })}/></div>
-        <div>{lab('As of')}<input type="date" style={S} value={acc.asOf || ''} onChange={e => setAcc({ asOf:e.target.value })}/></div>
+        <div>{lab(tr('As of'))}<input type="date" style={S} value={acc.asOf || ''} onChange={e => setAcc({ asOf:e.target.value })}/></div>
       </div>
-      <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:'var(--sp-1)' }}>A pay day on a weekend or a national holiday moves to the business day before. Kept on the Pi only.</div>
+      <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:'var(--sp-1)' }}>{tr('A pay day on a weekend or a national holiday moves to the business day before. Kept on the Pi only.')}</div>
     </div>
   )
 }
@@ -794,17 +795,17 @@ function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, opt
   return (
     <div style={{ marginTop: compact ? 2 : 'var(--sp-2)', marginBottom: compact ? 'var(--sp-2)' : 0 }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-2)' }}>
-        <div>{!compact && lab('Paid by')}<select style={{ ...S, ...(compact ? { fontSize: 'var(--fs-xs)', padding: '4px 8px' } : {}) }} value={pay.method} aria-label={`${name}: paid by`}
+        <div>{!compact && lab(tr('Paid by'))}<select style={{ ...S, ...(compact ? { fontSize: 'var(--fs-xs)', padding: '4px 8px' } : {}) }} value={pay.method} aria-label={tr('{name}: paid by', { name })}
           onChange={e => setPay({ method: e.target.value })}>
-          <option value="auto">🏦 Automatic debit</option><option value="paper">🧾 Paper bill (konbini)</option></select></div>
+          <option value="auto">{tr('🏦 Automatic debit')}</option><option value="paper">{tr('🧾 Paper bill (konbini)')}</option></select></div>
         {pay.method === 'auto'
-          ? <div>{!compact && lab('Account')}<input style={{ ...S, ...(compact ? { fontSize: 'var(--fs-xs)', padding: '4px 8px' } : {}) }} value={pay.account || ''} placeholder="Bank or card, e.g. SMBC"
+          ? <div>{!compact && lab(tr('Account'))}<input style={{ ...S, ...(compact ? { fontSize: 'var(--fs-xs)', padding: '4px 8px' } : {}) }} value={pay.account || ''} placeholder={tr('Bank or card, e.g. SMBC')}
               aria-label={`${name}: account`} onChange={e => setPay({ account: e.target.value })} /></div>
-          : <div style={{ alignSelf: 'end', fontSize: 'var(--fs-2xs)', color: 'var(--text3)', paddingBottom: 6 }}>paid at a konbini</div>}
+          : <div style={{ alignSelf: 'end', fontSize: 'var(--fs-2xs)', color: 'var(--text3)', paddingBottom: 6 }}>{tr('paid at a konbini')}</div>}
       </div>
       {showBills && rows.length > 0 && <div style={{ marginTop: 'var(--sp-2)' }}>
         {computedOf && <div style={{ display: 'grid', gridTemplateColumns: '1fr 150px 100px 50px', gap: 'var(--sp-2)', fontSize: 'var(--fs-2xs)', color: 'var(--text3)' }}>
-          <span /><span style={{ textAlign: 'right' }}>computed</span><span>paid</span><span style={{ textAlign: 'right' }}>gap</span></div>}
+          <span /><span style={{ textAlign: 'right' }}>{tr('computed')}</span><span>{tr('paid')}</span><span style={{ textAlign: 'right' }}>{tr('gap')}</span></div>}
         {shown.map(r => { const missing = r.amount == null && warnMissing, c = computedOf?.(r.key)
           const gap = c && c.yen > 0 && r.amount != null ? r.amount / c.yen - 1 : null
           const gapC = gap == null ? 'var(--text3)' : Math.abs(gap) < 0.03 ? 'var(--ok)' : Math.abs(gap) < 0.1 ? '#E3C341' : Math.abs(gap) < 0.2 ? 'var(--warn)' : 'var(--danger)'
@@ -812,24 +813,24 @@ function PaymentEditor({ cat, x, setX, form, S, lab, gas, name, id, compact, opt
             <div key={r.key} style={{ display: 'grid', gridTemplateColumns: computedOf ? '1fr 150px 100px 50px' : '1fr 120px', gap: 'var(--sp-2)', alignItems: 'center', padding: '2px 0' }}>
               <span style={{ fontSize: 'var(--fs-xs)', color: missing ? 'var(--warn)' : 'var(--text2)', fontWeight: missing ? 700 : 400 }}>{missing && '⚠ '}{r.label}</span>
               {computedOf && <span style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 'var(--fs-xs)', color: c ? 'var(--text2)' : 'var(--text3)' }}
-                title={c ? `${c.kwh.toFixed(1)} kWh measured over ${c.days} of ${c.nd} days` : 'no measurements this month'}>
+                title={c ? tr('{kwh} kWh measured over {days} of {nd} days', { kwh: c.kwh.toFixed(1), days: c.days, nd: c.nd }) : tr('no measurements this month')}>
                 {c ? <>{fmtYen(c.yen)} <span style={{ color: 'var(--text3)' }}>{Math.round(c.kwh)}kWh{c.days < c.nd ? ` ${c.days}/${c.nd}d` : ''}</span></> : '—'}</span>}
               <input inputMode="numeric" style={{ ...S, padding: '4px 8px', borderColor: missing ? 'var(--warn)' : undefined }} placeholder={missing ? 'missing' : r.amount == null ? (computedOf ? 'paid ¥' : 'computed') : '¥'}
                 aria-label={`${r.label} bill`} defaultValue={r.amount ?? ''} onBlur={e => setBill(r.key, num(e.target.value))} />
               {computedOf && <span style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 'var(--fs-xs)', fontWeight: 700, color: gapC }}
-                title={gap != null ? 'Paid vs computed: the computed amount leaves out the fuel cost adjustment and the renewable surcharge' : ''}>
+                title={gap != null ? tr('Paid vs computed: the computed amount leaves out the fuel cost adjustment and the renewable surcharge') : ''}>
                 {gap == null ? '' : `${gap > 0 ? '+' : ''}${(gap * 100).toFixed(1)}%`}</span>}
             </div>) })}
         {rows.length > 3 && <button onClick={() => setOpen(o => !o)} className="hp-focus-visible"
           style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0' }}>
-          {open ? 'Show fewer' : `Show ${rows.length - 3} more${warnMissing ? ` (${rows.filter(r => r.amount == null).length} missing)` : ''}`}</button>}
+          {open ? tr('Show fewer') : warnMissing ? tr('Show {n} more ({m} missing)', { n: rows.length - 3, m: rows.filter(r => r.amount == null).length }) : tr('Show {n} more', { n: rows.length - 3 })}</button>}
         {open && noStart && cat !== 'water' && <button onClick={() => setBack(b => b + 12)} className="hp-focus-visible"
-          style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', marginLeft: 'var(--sp-3)' }}>+ An earlier year</button>}
+          style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', marginLeft: 'var(--sp-3)' }}>{tr('+ An earlier year')}</button>}
       </div>}
       {!compact && showBills && <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', marginTop: 4 }}>
-        {gas ? 'Not measured here: enter each bill. Until it comes, a month counts the latest bill before it (else the base fee).'
-          : optional && pay.method !== 'paper' ? 'Optional: a month entered replaces the computed electricity (the months before the measurements, for example). Left empty: computed from the measured kWh.'
-          : 'Each bill entered replaces the computed amount for its month; until then, the contract amount counts.'}</div>}
+        {gas ? tr('Not measured here: enter each bill. Until it comes, a month counts the latest bill before it (else the base fee).')
+          : optional && pay.method !== 'paper' ? tr('Optional: a month entered replaces the computed electricity (the months before the measurements, for example). Left empty: computed from the measured kWh.')
+          : tr('Each bill entered replaces the computed amount for its month; until then, the contract amount counts.')}</div>}
     </div>
   )
 }
@@ -859,7 +860,7 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
   const setEl=patch=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,...patch}}}))
   const setW=patch=>setForm(f=>({...f,utilities:{...f.utilities,water:{startDate:'',amount:0,everyMonths:2,billDate:'',...(f.utilities.water||{}),...patch}}}))
   const today0=midnightOf(new Date()).getTime(), wDay=waterOfDay(today0,{utilities:{water:wf}}), wPer=waterPeriodOf(today0,{utilities:{water:wf}})
-  const fmtD=ms=>new Date(ms).toLocaleDateString(undefined,{month:'short',day:'numeric'})
+  const fmtD=ms=>new Date(ms).toLocaleDateString(locale(),{month:'short',day:'numeric'})
   const lab=t=><div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>{t}</div>
   const nf={startDate:'',amountPerMonth:0,...(form.utilities.internet||{}),enabled:!!form.utilities.internet?.enabled}
   const setN=patch=>setForm(f=>({...f,utilities:{...f.utilities,internet:{startDate:'',amountPerMonth:0,...(f.utilities.internet||{}),...patch}}}))
@@ -890,57 +891,57 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
   return(
     <Modal onClose={onCancel}>
       <div className="hp-card hp-card--elevated" style={{boxShadow:'var(--shadow-3)',padding:'var(--sp-5)',width:'min(500px,100%)',maxHeight:'88vh',overflow:'auto'}}>
-        <div style={{fontSize:'var(--fs-md)',fontWeight:700,marginBottom:'var(--sp-1)'}}>Edit Contract</div>
+        <div style={{fontSize:'var(--fs-md)',fontWeight:700,marginBottom:'var(--sp-1)'}}>{tr('Edit Contract')}</div>
         {/* where the contract lives (v1.54.0): on the Pi, the same on every device */}
         <div style={{fontSize:'var(--fs-2xs)',marginBottom:'var(--sp-4)',color:sync?.state==='error'?'var(--danger)':'var(--text3)'}}>
-          {{pi:'Stored on the Pi: the same on every device.',saving:'Saving on the Pi…',loading:'Reading from the Pi…',
-            example:'Example values, not yours yet: saving stores them on the Pi for every device.'}[sync?.state]
-            ||`⚠ Not stored on the Pi (${sync?.error||'unreachable'}): this device shows its own copy.`}
+          {{pi:tr('Stored on the Pi: the same on every device.'),saving:tr('Saving on the Pi…'),loading:tr('Reading from the Pi…'),
+            example:tr('Example values, not yours yet: saving stores them on the Pi for every device.')}[sync?.state]
+            ||tr('⚠ Not stored on the Pi ({error}): this device shows its own copy.', { error: sync?.error || tr('unreachable') })}
         </div>
         <PeakTimeline24h />
         <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',margin:'calc(-1 * var(--sp-2)) 0 var(--sp-4)'}}>
-          Reference pattern only: costs use the contract tiers below, not these periods.
+          {tr('Reference pattern only: costs use the contract tiers below, not these periods.')}
         </div>
 
         {/* "Valid from" removed (v1.53.0): it priced nothing; each utility has its own start date */}
         <div style={{marginBottom:'var(--sp-4)'}}>
-          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>Name</div>
-          <input style={S} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="e.g. TEPCO Standard"/>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:3}}>{tr('Name')}</div>
+          <input style={S} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder={tr('e.g. TEPCO Standard')}/>
         </div>
 
         {/* Electricity section */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           {/* v1.62.0: electricity can be switched off like the others (the charts then stay in kWh) */}
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:ELEC_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={el.enabled!==false} onChange={e=>setEl({enabled:e.target.checked})}/>⚡ Electricity</label>
+            <input type="checkbox" checked={el.enabled!==false} onChange={e=>setEl({enabled:e.target.checked})}/>{tr('⚡ Electricity')}</label>
           {el.enabled!==false&&<>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-            <div>{lab('Company')}<input style={S} value={el.provider||''} placeholder="e.g. TEPCO" onChange={e=>setEl({provider:e.target.value})}/></div>
-            <div>{lab('Plan (optional)')}<input style={S} value={el.plan||''} onChange={e=>setEl({plan:e.target.value})}/></div>
+            <div>{lab(tr('Company'))}<input style={S} value={el.provider||''} placeholder={tr('e.g. TEPCO')} onChange={e=>setEl({provider:e.target.value})}/></div>
+            <div>{lab(tr('Plan (optional)'))}<input style={S} value={el.plan||''} onChange={e=>setEl({plan:e.target.value})}/></div>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-            <div>{lab('Start date')}
+            <div>{lab(tr('Start date'))}
               <input type="date" style={S} value={el.startDate||''} onChange={e=>setEl({startDate:e.target.value})}/></div>
             {/* v1.71.0: a base fee per month (基本料金), no standing charge per day nor per-kWh adjustment */}
-            <div>{lab('Base fee / month (¥)')}
+            <div>{lab(tr('Base fee / month (¥)'))}
               <input type="number" style={S} value={el.baseFeePerMonth??''} placeholder="基本料金" onChange={e=>setEl({baseFeePerMonth:e.target.value===''?null:parseFloat(e.target.value)||0})}/></div>
             <div/>
           </div>
           <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-3)'}}>
-            Days before the start date are not priced. The base fee is shared by the days of each month. The bill's fuel cost adjustment (燃料費調整額) and renewable surcharge (再エネ賦課金) are not counted: compare the kWh below to judge the measurements.
+            {tr("Days before the start date are not priced. The base fee is shared by the days of each month. The bill's fuel cost adjustment (燃料費調整額) and renewable surcharge (再エネ賦課金) are not counted: compare the kWh below to judge the measurements.")}
           </div>
-          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-2)'}}>Consumption tiers</div>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginBottom:'var(--sp-2)'}}>{tr('Consumption tiers')}</div>
           {el.tiers.map((tier,i)=>(
             <div key={tier.id} style={{display:'grid',gridTemplateColumns:'1fr 64px 64px 76px 24px',gap:4,marginBottom:'var(--sp-1)'}}>
-              <input style={{...S,fontSize:'var(--fs-xs)'}} value={tier.label} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,label:e.target.value}:t)}}}))} placeholder="Label"/>
+              <input style={{...S,fontSize:'var(--fs-xs)'}} value={tier.label} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,label:e.target.value}:t)}}}))} placeholder={tr('Label')}/>
               <input type="number" style={{...S,fontSize:'var(--fs-xs)'}} value={tier.from} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,from:parseFloat(e.target.value)||0}:t)}}}))}/>
               <input type="number" style={{...S,fontSize:'var(--fs-xs)'}} value={tier.to??''} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,to:e.target.value===''?null:parseFloat(e.target.value)}:t)}}}))} placeholder="∞"/>
-              <input type="number" step="0.01" style={{...S,fontSize:'var(--fs-xs)'}} value={tier.ratePerKwh} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,ratePerKwh:parseFloat(e.target.value)||0}:t)}}}))} placeholder="¥/kWh"/>
+              <input type="number" step="0.01" style={{...S,fontSize:'var(--fs-xs)'}} value={tier.ratePerKwh} onChange={e=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.map((t,j)=>j===i?{...t,ratePerKwh:parseFloat(e.target.value)||0}:t)}}}))} placeholder={tr('¥/kWh')}/>
               {el.tiers.length>1&&<button onClick={()=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:f.utilities.electricity.tiers.filter((_,j)=>j!==i)}}}))} className="hp-focus-visible" style={{background:'none',border:'none',color:'var(--danger)',cursor:'pointer',fontSize:'var(--fs-base)'}}>✕</button>}
             </div>
           ))}
           <button onClick={()=>setForm(f=>({...f,utilities:{...f.utilities,electricity:{...f.utilities.electricity,tiers:[...f.utilities.electricity.tiers,{id:mkTierId(),label:`Tier ${f.utilities.electricity.tiers.length+1}`,from:f.utilities.electricity.tiers.at(-1)?.to||0,to:null,ratePerKwh:31}]}}}))}
-            className="hp-focus-visible" style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer',marginBottom:'var(--sp-3)'}}>+ Add tier</button>
+            className="hp-focus-visible" style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer',marginBottom:'var(--sp-3)'}}>{tr('+ Add tier')}</button>
           <PaymentEditor cat="electricity" x={el} setX={setEl} form={form} S={S} lab={lab} name="Electricity" optional months={24} computedOf={elecComputed}/>
           </>}
         </div>
@@ -948,26 +949,26 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
         {/* Water section (v1.53.0): the bill (fixed part + usage + sewerage), spread over its period */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:WATER_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={!!wf.enabled} onChange={e=>setW({enabled:e.target.checked})}/>💧 Water</label>
+            <input type="checkbox" checked={!!wf.enabled} onChange={e=>setW({enabled:e.target.checked})}/>{tr('💧 Water')}</label>
           {wf.enabled&&<>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-            <div>{lab('Company')}<input style={S} value={wf.provider||''} placeholder="e.g. Tokyo Waterworks" onChange={e=>setW({provider:e.target.value})}/></div>
-            <div>{lab('Plan (optional)')}<input style={S} value={wf.plan||''} onChange={e=>setW({plan:e.target.value})}/></div>
+            <div>{lab(tr('Company'))}<input style={S} value={wf.provider||''} placeholder={tr('e.g. Tokyo Waterworks')} onChange={e=>setW({provider:e.target.value})}/></div>
+            <div>{lab(tr('Plan (optional)'))}<input style={S} value={wf.plan||''} onChange={e=>setW({plan:e.target.value})}/></div>
           </div>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-              <div>{lab('Start date')}
+              <div>{lab(tr('Start date'))}
                 <input type="date" style={S} value={wf.startDate||''} onChange={e=>setW({startDate:e.target.value})}/></div>
-              <div>{lab('Bill amount (¥)')}
+              <div>{lab(tr('Bill amount (¥)'))}
                 <input type="number" style={S} value={wf.amount||''} placeholder="e.g. 6100" onChange={e=>setW({amount:parseFloat(e.target.value)||0})}/></div>
-              <div>{lab('Billed every')}
+              <div>{lab(tr('Billed every'))}
                 <select style={S} value={wf.everyMonths} onChange={e=>setW({everyMonths:parseInt(e.target.value,10)})}>
-                  <option value={1}>month</option><option value={2}>2 months</option><option value={3}>3 months</option></select></div>
-              <div>{lab('A billing date (any bill)')}
+                  <option value={1}>{tr('month')}</option><option value={2}>{tr('2 months')}</option><option value={3}>{tr('3 months')}</option></select></div>
+              <div>{lab(tr('A billing date (any bill)'))}
                 <input type="date" style={S} value={wf.billDate||''} onChange={e=>setW({billDate:e.target.value})}/></div>
             </div>
             <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)'}}>
-              {wDay>0&&wPer?<>≈ <b style={{fontFamily:'var(--mono)',color:'var(--text2)'}}>{fmtYen(wDay)}/day</b> in the current period ({fmtD(wPer.start)} → {fmtD(wPer.end)}), added to the day, the month and the year. </>:'Amount and a billing date needed. '}
-              The amount of your latest bill (basic charge, usage and sewerage); not measured here, so it is spread evenly over its days.
+              {wDay>0&&wPer?<>≈ <b style={{fontFamily:'var(--mono)',color:'var(--text2)'}}>{tr('{v}/day', { v: fmtYen(wDay) })}</b> {tr('in the current period ({from} → {to}), added to the day, the month and the year.', { from: fmtD(wPer.start), to: fmtD(wPer.end) })} </>:tr('Amount and a billing date needed.')+' '}
+              {tr('The amount of your latest bill (basic charge, usage and sewerage); not measured here, so it is spread evenly over its days.')}
             </div>
             <PaymentEditor cat="water" x={wf} setX={setW} form={form} S={S} lab={lab} name="Water"/>
           </>}
@@ -976,16 +977,16 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
         {/* Internet (v1.60.0): a fixed amount per month */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:INTERNET_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={!!nf.enabled} onChange={e=>setN({enabled:e.target.checked})}/><NetIcon/> Internet</label>
+            <input type="checkbox" checked={!!nf.enabled} onChange={e=>setN({enabled:e.target.checked})}/><NetIcon/> {tr('Internet')}</label>
           {nf.enabled&&<>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-            <div>{lab('Company')}<input style={S} value={nf.provider||''} placeholder="e.g. NURO" onChange={e=>setN({provider:e.target.value})}/></div>
-            <div>{lab('Plan (optional)')}<input style={S} value={nf.plan||''} onChange={e=>setN({plan:e.target.value})}/></div>
+            <div>{lab(tr('Company'))}<input style={S} value={nf.provider||''} placeholder={tr('e.g. NURO')} onChange={e=>setN({provider:e.target.value})}/></div>
+            <div>{lab(tr('Plan (optional)'))}<input style={S} value={nf.plan||''} onChange={e=>setN({plan:e.target.value})}/></div>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)'}}>
-            <div>{lab('Start date')}
+            <div>{lab(tr('Start date'))}
               <input type="date" style={S} value={nf.startDate||''} onChange={e=>setN({startDate:e.target.value})}/></div>
-            <div>{lab('Amount per month (¥)')}
+            <div>{lab(tr('Amount per month (¥)'))}
               <input type="number" style={S} value={nf.amountPerMonth||''} placeholder="e.g. 6200" onChange={e=>setN({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
           </div>
           <PaymentEditor cat="internet" x={nf} setX={setN} form={form} S={S} lab={lab} name="Internet"/></>}
@@ -994,11 +995,11 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
         {/* Rent (v1.64.0): a fixed amount per month, in the month's bars and total (not in the day) */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:RENT_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={!!rf.enabled} onChange={e=>setR({enabled:e.target.checked})}/><HomeIcon/> Rent</label>
+            <input type="checkbox" checked={!!rf.enabled} onChange={e=>setR({enabled:e.target.checked})}/><HomeIcon/> {tr('Rent')}</label>
           {rf.enabled&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'var(--sp-2)'}}>
-            <div>{lab('Landlord or agency')}<input style={S} value={rf.provider||''} onChange={e=>setR({provider:e.target.value})}/></div>
-            <div>{lab('Start date')}<input type="date" style={S} value={rf.startDate||''} onChange={e=>setR({startDate:e.target.value})}/></div>
-            <div>{lab('Amount per month (¥)')}<input type="number" style={S} value={rf.amountPerMonth||''} onChange={e=>setR({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
+            <div>{lab(tr('Landlord or agency'))}<input style={S} value={rf.provider||''} onChange={e=>setR({provider:e.target.value})}/></div>
+            <div>{lab(tr('Start date'))}<input type="date" style={S} value={rf.startDate||''} onChange={e=>setR({startDate:e.target.value})}/></div>
+            <div>{lab(tr('Amount per month (¥)'))}<input type="number" style={S} value={rf.amountPerMonth||''} onChange={e=>setR({amountPerMonth:parseFloat(e.target.value)||0})}/></div>
           </div>}
           {rf.enabled&&<PaymentEditor cat="rent" x={rf} setX={setR} form={form} S={S} lab={lab} name="Rent"/>}
         </div>
@@ -1006,13 +1007,13 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
         {/* Gas (v1.69.0): not measured here; a bill entered every month, counted in the month like the rent */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:GAS_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={!!gf.enabled} onChange={e=>setG({enabled:e.target.checked})}/>🔥 Gas</label>
+            <input type="checkbox" checked={!!gf.enabled} onChange={e=>setG({enabled:e.target.checked})}/>{tr('🔥 Gas')}</label>
           {gf.enabled&&<>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-            <div>{lab('Company')}<input style={S} value={gf.provider||''} placeholder="e.g. Tokyo Gas" onChange={e=>setG({provider:e.target.value})}/></div>
-            <div>{lab('Plan (optional)')}<input style={S} value={gf.plan||''} onChange={e=>setG({plan:e.target.value})}/></div>
-            <div>{lab('Start date')}<input type="date" style={S} value={gf.startDate||''} onChange={e=>setG({startDate:e.target.value})}/></div>
-            <div>{lab('Base fee / month (¥)')}<input type="number" style={S} value={gf.baseFeePerMonth||''} placeholder="基本料金" onChange={e=>setG({baseFeePerMonth:parseFloat(e.target.value)||0})}/></div>
+            <div>{lab(tr('Company'))}<input style={S} value={gf.provider||''} placeholder={tr('e.g. Tokyo Gas')} onChange={e=>setG({provider:e.target.value})}/></div>
+            <div>{lab(tr('Plan (optional)'))}<input style={S} value={gf.plan||''} onChange={e=>setG({plan:e.target.value})}/></div>
+            <div>{lab(tr('Start date'))}<input type="date" style={S} value={gf.startDate||''} onChange={e=>setG({startDate:e.target.value})}/></div>
+            <div>{lab(tr('Base fee / month (¥)'))}<input type="number" style={S} value={gf.baseFeePerMonth||''} placeholder="基本料金" onChange={e=>setG({baseFeePerMonth:parseFloat(e.target.value)||0})}/></div>
           </div>
           <PaymentEditor cat="gas" x={gf} setX={setG} form={form} S={S} lab={lab} name="Gas" gas/></>}
         </div>
@@ -1020,33 +1021,33 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
         {/* Phone (v1.71.0): variable, a bill entered every month like the gas */}
         <div style={{marginBottom:'var(--sp-4)'}}>
           <label style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:PHONE_C,marginBottom:'var(--sp-3)',cursor:'pointer'}}>
-            <input type="checkbox" checked={!!pf.enabled} onChange={e=>setP({enabled:e.target.checked})}/>📱 Phone</label>
+            <input type="checkbox" checked={!!pf.enabled} onChange={e=>setP({enabled:e.target.checked})}/>{tr('📱 Phone')}</label>
           {pf.enabled&&<>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'var(--sp-2)',marginBottom:'var(--sp-2)'}}>
-            <div>{lab('Company')}<input style={S} value={pf.provider||''} placeholder="e.g. ahamo" onChange={e=>setP({provider:e.target.value})}/></div>
-            <div>{lab('Plan (optional)')}<input style={S} value={pf.plan||''} onChange={e=>setP({plan:e.target.value})}/></div>
-            <div>{lab('Start date')}<input type="date" style={S} value={pf.startDate||''} onChange={e=>setP({startDate:e.target.value})}/></div>
-            <div>{lab('Plan amount / month (¥)')}<input type="number" style={S} value={pf.baseFeePerMonth||''} placeholder="the estimate before a bill" onChange={e=>setP({baseFeePerMonth:parseFloat(e.target.value)||0})}/></div>
+            <div>{lab(tr('Company'))}<input style={S} value={pf.provider||''} placeholder={tr('e.g. ahamo')} onChange={e=>setP({provider:e.target.value})}/></div>
+            <div>{lab(tr('Plan (optional)'))}<input style={S} value={pf.plan||''} onChange={e=>setP({plan:e.target.value})}/></div>
+            <div>{lab(tr('Start date'))}<input type="date" style={S} value={pf.startDate||''} onChange={e=>setP({startDate:e.target.value})}/></div>
+            <div>{lab(tr('Plan amount / month (¥)'))}<input type="number" style={S} value={pf.baseFeePerMonth||''} placeholder={tr('the estimate before a bill')} onChange={e=>setP({baseFeePerMonth:parseFloat(e.target.value)||0})}/></div>
           </div>
           <PaymentEditor cat="phone" x={pf} setX={setP} form={form} S={S} lab={lab} name="Phone" gas/></>}
         </div>
 
         {/* Subscriptions (v1.64.0): any, a name and an amount per month */}
         <div style={{marginBottom:'var(--sp-4)'}}>
-          <div style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:SUBS_C,marginBottom:'var(--sp-2)'}}><SubIcon/> Subscriptions</div>
+          <div style={{display:'flex',alignItems:'center',gap:'var(--sp-2)',fontSize:'var(--fs-sm)',fontWeight:700,color:SUBS_C,marginBottom:'var(--sp-2)'}}><SubIcon/> {tr('Subscriptions')}</div>
           {subs.map((x,i)=>(
             <div key={x.id} style={{display:'grid',gridTemplateColumns:'1fr 100px 130px 24px',gap:'var(--sp-2)',marginBottom:4}}>
-              <input style={S} value={x.name||''} placeholder="Name" aria-label="Subscription name" onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,name:e.target.value}:y))}/>
-              <input type="number" style={S} value={x.amountPerMonth||''} placeholder="¥/month" aria-label="Amount per month" onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,amountPerMonth:parseFloat(e.target.value)||0}:y))}/>
-              <input type="date" style={S} value={x.startDate||''} title="Start date (optional)" aria-label="Start date" onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,startDate:e.target.value}:y))}/>
-              <button onClick={()=>setSubs(subs.filter((_,j)=>j!==i))} aria-label="Remove subscription" style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer'}}>✕</button>
+              <input style={S} value={x.name||''} placeholder={tr('Name')} aria-label={tr('Subscription name')} onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,name:e.target.value}:y))}/>
+              <input type="number" style={S} value={x.amountPerMonth||''} placeholder={tr('¥/month')} aria-label={tr('Amount per month')} onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,amountPerMonth:parseFloat(e.target.value)||0}:y))}/>
+              <input type="date" style={S} value={x.startDate||''} title={tr('Start date (optional)')} aria-label={tr('Start date')} onChange={e=>setSubs(subs.map((y,j)=>j===i?{...y,startDate:e.target.value}:y))}/>
+              <button onClick={()=>setSubs(subs.filter((_,j)=>j!==i))} aria-label={tr('Remove subscription')} style={{background:'none',border:'none',color:'var(--text3)',cursor:'pointer'}}>✕</button>
               <div style={{gridColumn:'1 / -1'}}><PaymentEditor cat="sub" x={x} id={x.id} name={x.name||'Subscription'} compact form={form} S={S} lab={lab}
                 setX={patch=>setForm(f=>({...f,subscriptions:(f.subscriptions||[]).map(y=>y.id===x.id?{...y,...patch}:y)}))}/></div>
             </div>
           ))}
           <button onClick={()=>setSubs([...subs,{id:`s${Date.now().toString(36)}`,name:'',amountPerMonth:0,startDate:''}])} className="hp-focus-visible"
-            style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer'}}>+ Add subscription</button>
-          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginTop:4}}>Rent, gas, phone and subscriptions count in the month (its bars, its total, what is left of the salary), not in the day chart.</div>
+            style={{fontSize:'var(--fs-xs)',fontWeight:600,color:'var(--text3)',background:'none',border:'none',cursor:'pointer'}}>{tr('+ Add subscription')}</button>
+          <div style={{fontSize:'var(--fs-2xs)',color:'var(--text3)',marginTop:4}}>{tr('Rent, gas, phone and subscriptions count in the month (its bars, its total, what is left of the salary), not in the day chart.')}</div>
         </div>
 
         {/* Income (v1.60.0): salary and bonuses, kept on the Pi only */}
@@ -1054,8 +1055,8 @@ function ContractModal({contract,onSave,onCancel,sync,income,days=[]}){
 
         {/* v1.65.0: always visible at the bottom of the card while it scrolls */}
         <div style={{display:'flex',gap:'var(--sp-2)',position:'sticky',bottom:'calc(-1 * var(--sp-5))',margin:'0 calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5))',padding:'var(--sp-3) var(--sp-5) var(--sp-5)',background:'inherit',borderTop:'0.5px solid var(--border)',zIndex:1}}>
-          <button className="hp-focus-visible" style={{flex:1,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-sm)'}} onClick={onCancel}>Cancel</button>
-          <button className="hp-focus-visible" style={{flex:2,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',cursor:'pointer',fontSize:'var(--fs-sm)',fontWeight:700}} onClick={()=>onSave(form,inc)}>Save</button>
+          <button className="hp-focus-visible" style={{flex:1,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-sm)'}} onClick={onCancel}>{tr('Cancel')}</button>
+          <button className="hp-focus-visible" style={{flex:2,padding:'var(--sp-3) 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',cursor:'pointer',fontSize:'var(--fs-sm)',fontWeight:700}} onClick={()=>onSave(form,inc)}>{tr('Save')}</button>
         </div>
       </div>
     </Modal>
@@ -1228,7 +1229,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
     e => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.floor((((e.clientX - r.left) / r.width) * CW - P.left) / slot); return i >= 0 && i < nDays ? i : null },
     (i, r) => r.left + cx(i) / CW * r.width)
   const cur = hi != null ? acc[hi] : null
-  const label = first.toLocaleDateString(undefined, { year: 'numeric', month: 'long' })
+  const label = first.toLocaleDateString(locale(), { year: 'numeric', month: 'long' })
   const navBtn = on => ({ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)',
     color: on ? 'var(--text)' : 'var(--text3)', cursor: on ? 'pointer' : 'default', fontSize: 'var(--fs-sm)', opacity: on ? 1 : 0.4 })
   const lastI = nDays - 1
@@ -1237,14 +1238,14 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* the month and its arrows in the middle (v1.21.0); the legend under the chart, as on the day chart */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)', flexWrap: 'wrap', position: 'relative' }}>
-        <button style={navBtn(canBack)} disabled={!canBack} onClick={() => setOffset(o => o - 1)} aria-label="Previous month" className="hp-focus-visible">‹</button>
+        <button style={navBtn(canBack)} disabled={!canBack} onClick={() => setOffset(o => o - 1)} aria-label={tr('Previous month')} className="hp-focus-visible">‹</button>
         <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, minWidth: 150, textAlign: 'center' }}>{label}</div>
-        <button style={navBtn(!isCurrent)} disabled={isCurrent} onClick={() => setOffset(o => Math.min(0, o + 1))} aria-label="Next month" className="hp-focus-visible">›</button>
-        {!isCurrent && <button style={{ ...navBtn(true), fontSize: 'var(--fs-xs)', position: 'absolute', right: 0 }} onClick={() => setOffset(0)} className="hp-focus-visible">This month</button>}
+        <button style={navBtn(!isCurrent)} disabled={isCurrent} onClick={() => setOffset(o => Math.min(0, o + 1))} aria-label={tr('Next month')} className="hp-focus-visible">›</button>
+        {!isCurrent && <button style={{ ...navBtn(true), fontSize: 'var(--fs-xs)', position: 'absolute', right: 0 }} onClick={() => setOffset(0)} className="hp-focus-visible">{tr('This month')}</button>}
       </div>
       {(missing > 0 || partial > 0) && (
         <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--warn)', marginBottom: 'var(--sp-1)' }}>
-          ⚠ {[missing > 0 && `${missing} day${missing > 1 ? 's' : ''} without data`, partial > 0 && `${partial} partial day${partial > 1 ? 's' : ''}`].filter(Boolean).join(', ')}: month figures are lower bounds.
+          ⚠ {[missing > 0 && tr('{n} days without data', { n: missing }), partial > 0 && tr('{n} partial days', { n: partial })].filter(Boolean).join(', ')}: month figures are lower bounds.
         </div>
       )}
       <FillChart min={100} render={(Hc, px) => {
@@ -1363,13 +1364,13 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                 ] }]} />}
               </>
             })()}
-            {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
-              !cur.future && { label: 'Month up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
+            {cur && <ChartTooltip x={cx(hi)} title={new Date(msOfKey(cur.key)).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' })} rows={[
+              !cur.future && { label: tr('Month up to this day'), value: yen ? `${fmtYen(V(cur.d, cur.cum))} · ${fmtKwh(cur.cum, 1)}` : fmtKwh(cur.cum, 1), stroke: 'var(--accent)' },
               !cur.future && yen && (() => { const b = billTo(cur.d, cur.cum); return { label: <>⚡{fmtYen(b.elec)} + 💧{fmtYen(b.water)}{b.internet > 0 && <> + <NetIcon />{fmtYen(b.internet)}</>}{b.rent > 0 && <> + <HomeIcon />{fmtYen(b.rent)}</>}{b.gasOnly > 0 && <> + 🔥{fmtYen(b.gasOnly)}</>}{b.phone > 0 && <> + 📱{fmtYen(b.phone)}</>}{b.subs > 0 && <> + <SubIcon />{fmtYen(b.subs)}</>}</>, value: '', stroke: 'transparent' } })(),
-              cur.future && isNum(cur.cumProj) && { label: 'Projected up to this day', value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
-              isNum(cur.cumLim) && { label: 'Last month up to this day', value: yen ? `${fmtYen(Vref(cur))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
-              !cur.future && { label: cur.today ? 'This day so far' : 'This day', value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
-              cur.lim && { label: `Median of ${cur.lim.n} similar day${cur.lim.n > 1 ? 's' : ''}`, value: fmtKwh(cur.lim.median), stroke: 'transparent' },
+              cur.future && isNum(cur.cumProj) && { label: tr('Projected up to this day'), value: yen ? `${fmtYen(V(cur.d, cur.cumProj))} · ${fmtKwh(cur.cumProj, 1)}` : fmtKwh(cur.cumProj, 1), stroke: 'var(--accent)', dash: '3 2' },
+              isNum(cur.cumLim) && { label: tr('Last month up to this day'), value: yen ? `${fmtYen(Vref(cur))} · ${fmtKwh(cur.cumLim, 1)}` : fmtKwh(cur.cumLim, 1), stroke: 'var(--text3)', dash: '3 2' },
+              !cur.future && { label: cur.today ? tr('This day so far') : tr('This day'), value: isNum(cur.kwh) ? `${fmtKwh(cur.kwh)} · ${fmtPct(cur.coverage)}` : 'no data', stroke: 'transparent' },
+              cur.lim && { label: tr('Median of {n} similar days', { n: cur.lim.n }), value: fmtKwh(cur.lim.median), stroke: 'transparent' },
               cur.kinds.length > 0 && { label: cur.kinds.map(x => `${iconOf(x)} ${WEATHER_KINDS[x].label}`).join(' · '), value: '', stroke: 'transparent' },
             ].filter(Boolean)} />}
           </div>
@@ -1378,18 +1379,18 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
         <Legend items={[
           ...(yen ? [
-            { label: 'Electricity (by use)', swatch: <span style={{ width: 10, height: 10, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 3px)`, display: 'inline-block', borderRadius: 2 }} /> },
-            { label: 'Water (fixed)', swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
-            ...(contract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 10, height: 10, background: INTERNET_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-            ...(contract?.utilities?.rent?.enabled ? [{ label: 'Rent (fixed)', swatch: <span style={{ width: 10, height: 10, background: RENT_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-            ...(contract?.utilities?.phone?.enabled ? [{ label: 'Phone (bill)', swatch: <span style={{ width: 10, height: 10, background: PHONE_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-            ...(contract?.utilities?.gas?.enabled ? [{ label: 'Gas (bill)', swatch: <span style={{ width: 10, height: 10, background: GAS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-            ...(yen && isNum(salary) ? [{ label: "Last month's salary, day by day", swatch: <span style={{ width: 10, height: 10, background: SALARY_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-            ...(contract?.subscriptions?.length ? [{ label: 'Subscriptions (fixed)', swatch: <span style={{ width: 10, height: 10, background: SUBS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-          ] : [{ label: 'Month so far', swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
-          { label: 'Projected', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Last month', swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
-          { label: 'Partial day', swatch: <span style={{ width: 10, height: 10, background: yen ? ELEC_C : 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
+            { label: tr('Electricity (by use)'), swatch: <span style={{ width: 10, height: 10, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 3px)`, display: 'inline-block', borderRadius: 2 }} /> },
+            { label: tr('Water (fixed)'), swatch: <span style={{ width: 10, height: 10, background: WATER_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> },
+            ...(contract?.utilities?.internet?.enabled ? [{ label: tr('Internet (fixed)'), swatch: <span style={{ width: 10, height: 10, background: INTERNET_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.utilities?.rent?.enabled ? [{ label: tr('Rent (fixed)'), swatch: <span style={{ width: 10, height: 10, background: RENT_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.utilities?.phone?.enabled ? [{ label: tr('Phone (bill)'), swatch: <span style={{ width: 10, height: 10, background: PHONE_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.utilities?.gas?.enabled ? [{ label: tr('Gas (bill)'), swatch: <span style={{ width: 10, height: 10, background: GAS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(yen && isNum(salary) ? [{ label: tr('Last month\'s salary, day by day'), swatch: <span style={{ width: 10, height: 10, background: SALARY_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+            ...(contract?.subscriptions?.length ? [{ label: tr('Subscriptions (fixed)'), swatch: <span style={{ width: 10, height: 10, background: SUBS_C, opacity: 0.6, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+          ] : [{ label: tr('Month so far'), swatch: <span style={{ width: 10, height: 10, background: 'var(--accent)', display: 'inline-block', borderRadius: 2 }} /> }]),
+          { label: tr('Projected'), swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--accent)', display: 'inline-block', borderRadius: 2 }} /> },
+          { label: tr('Last month'), swatch: <span style={{ width: 10, height: 10, border: '1.3px dashed var(--text3)', display: 'inline-block', borderRadius: 2 }} /> },
+          { label: tr('Partial day'), swatch: <span style={{ width: 10, height: 10, background: yen ? ELEC_C : 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
         ]} />
       </div>
     </div>
@@ -1555,7 +1556,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // the day chart in yen when electricity is priced today (v1.54.0), null otherwise (kWh)
   const yenOf = useMemo(() => cumulativeYen(0, 0, mtdToday.kwh, activeContract, todayMs)
     ? (m, kwh) => cumulativeYen(m, kwh, mtdToday.kwh, activeContract, todayMs) : null, [mtdToday.kwh, activeContract, todayMs])
-  const dayTitle = yenOf ? 'Cumulative Cost・Today' : 'Cumulative Energy・Today'
+  const dayTitle = yenOf ? tr('Cumulative Cost・Today') : tr('Cumulative Energy・Today')
 
   // Context of the day: weather (2 weeks, for the week chart too), sunrise/sunset, routines of today
   // Notable outdoor conditions of the day (energy/notable.js): wind and temperature observed by JMA AMeDAS
@@ -1575,10 +1576,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const actionButtons = (<>
     {/* v1.77.0: no contract editor in presentation mode (it shows the income, the rent and the bills) */}
     {!presenting && <button onClick={() => setEditingContract(activeContract || DEFAULT_CONTRACT)} className="hp-focus-visible" title={activeContract?.name ? `Contract: ${activeContract.name}` : 'Contract'}
-      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label="Contract"><span aria-hidden="true">🧾</span><span className="hp-act-label"> Contract</span></button>}
-    <button onClick={() => setShowDevices(true)} className="hp-focus-visible" aria-label="NILM" title="Circuits, NILM calibration, CT orientation, data sources"
+      style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }} aria-label={tr('Contract')}><span aria-hidden="true">🧾</span><span className="hp-act-label"> {tr('Contract')}</span></button>}
+    <button onClick={() => setShowDevices(true)} className="hp-focus-visible" aria-label={tr('NILM')} title={tr('Circuits, NILM calibration, CT orientation, data sources')}
       style={{ flexShrink: 0, padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: `0.5px solid ${reversedLegs.length || excluded.length ? 'var(--warn)' : 'var(--border)'}`, background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>
-      <span aria-hidden="true">{reversedLegs.length || excluded.length ? '⚠' : '⚡'}</span><span className="hp-act-label"> NILM</span></button>
+      <span aria-hidden="true">{reversedLegs.length || excluded.length ? '⚠' : '⚡'}</span><span className="hp-act-label"> {tr('NILM')}</span></button>
   </>)
 
   // ── The views, laid out as sub-tabs (landscape) or stacked (portrait)
@@ -1593,16 +1594,16 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
               <Legend items={[
-              { label: 'Today', stroke: 'var(--accent)' },
-              { label: 'Best similar day = limit', stroke: 'var(--text3)', dash: '5 4' },
+              { label: tr('Today'), stroke: 'var(--accent)' },
+              { label: tr('Best similar day = limit'), stroke: 'var(--text3)', dash: '5 4' },
               ...(yenOf ? [
-                { label: 'Electricity (by use)', swatch: <span style={{ width: 16, height: 8, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 4px)`, display: 'inline-block', borderRadius: 2 }} /> },
-                { label: 'Water (fixed)', swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> },
-                ...(activeContract?.utilities?.internet?.enabled ? [{ label: 'Internet (fixed)', swatch: <span style={{ width: 16, height: 8, background: INTERNET_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
-              ] : [{ label: 'Under the limit', swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> }]),
-              { label: 'Prediction', stroke: 'var(--accent)', dash: '6 4' },
-              ...(yenOf ? [] : [{ label: 'Range of similar days', band: true }]),
-              { label: 'Routine (declared)', swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
+                { label: tr('Electricity (by use)'), swatch: <span style={{ width: 16, height: 8, background: `repeating-linear-gradient(45deg, ${ELEC_C} 0 1px, transparent 1px 4px)`, display: 'inline-block', borderRadius: 2 }} /> },
+                { label: tr('Water (fixed)'), swatch: <span style={{ width: 16, height: 8, background: WATER_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> },
+                ...(activeContract?.utilities?.internet?.enabled ? [{ label: tr('Internet (fixed)'), swatch: <span style={{ width: 16, height: 8, background: INTERNET_C, opacity: 0.35, display: 'inline-block', borderRadius: 2 }} /> }] : []),
+              ] : [{ label: tr('Under the limit'), swatch: <span style={{ width: 16, height: 8, background: '#8EF0B4', opacity: 0.25, display: 'inline-block', borderRadius: 2 }} /> }]),
+              { label: tr('Prediction'), stroke: 'var(--accent)', dash: '6 4' },
+              ...(yenOf ? [] : [{ label: tr('Range of similar days'), band: true }]),
+              { label: tr('Routine (declared)'), swatch: <span style={{ width: 16, height: 8, border: `1.2px solid ${ROUTINE}`, background: 'rgba(152,135,239,0.15)', display: 'inline-block', borderRadius: 2 }} /> },
               // JMA terms: the source is named wherever its data is shown
               { label: weather.error ? `⚠ weather: ${weather.error}` : '出典: 気象庁 (JMA)', swatch: <span /> },
             ]} />
@@ -1622,35 +1623,35 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     </div>
   )
   const yearView = (
-    <Section last fill={!stacked} title={stacked ? (income?.salary?.enabled ? 'Year · daily savings' : activeContract?.utilities?.electricity?.enabled ? 'Year · daily bill' : 'Year · daily energy') : null}>
+    <Section last fill={!stacked} title={stacked ? (income?.salary?.enabled ? tr('Year · daily savings') : activeContract?.utilities?.electricity?.enabled ? tr('Year · daily bill') : tr('Year · daily energy')) : null}>
       <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} contract={activeContract} />
     </Section>
   )
   const devicesView = (<>
-          <Section title="Per circuit (measured)">
+          <Section title={tr('Per circuit (measured)')}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'var(--sp-2)' }}>
         {legs.map(l => (
           <div key={l.field} className="hp-card" style={{ padding: 'var(--sp-3)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>
               <span>Circuit {l.label}</span>
-              <span style={{ color: l.validated ? 'var(--text3)' : 'var(--warn)' }}>{l.calibrated ? '✓ calibrated on the Pi' : l.validated ? '✓ firmware v2 scale' : '⚠ not calibrated'}{l.inTotal ? '' : ' · not in total'}</span>
+              <span style={{ color: l.validated ? 'var(--text3)' : 'var(--warn)' }}>{l.calibrated ? tr('✓ calibrated on the Pi') : l.validated ? tr('✓ firmware v2 scale') : tr('⚠ not calibrated')}{l.inTotal ? '' : tr(' · not in total')}</span>
             </div>
             <div style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{fmtW(liveLegs[l.field])}</div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>today {fmtKwh(todayDay?.legKwh?.[l.field])}</div>
             <div style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-1)', color: polarity[l.field]?.state === 'reversed' ? 'var(--danger)' : 'var(--text3)' }}>
-              Polarity: {{ ok: '✓ OK', reversed: '⚠ reversed', unknown: '— load too low to tell' }[polarity[l.field]?.state || 'unknown']}
+              Polarity: {{ ok: '✓ OK', reversed: '⚠ reversed', unknown: tr('— load too low to tell') }[polarity[l.field]?.state || 'unknown']}
             </div>
           </div>
         ))}
       </div>
     </Section>
-    <Section title="Calibration (on the Pi)" right={
+    <Section title={tr('Calibration (on the Pi)')} right={
       <button onClick={() => setShowCalib(true)} className="hp-focus-visible"
-        style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: 'none', background: 'var(--accent-vivid)', color: '#fff', cursor: 'pointer' }}>Calibrate NILM</button>}>
+        style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: 'none', background: 'var(--accent-vivid)', color: '#fff', cursor: 'pointer' }}>{tr('Calibrate NILM')}</button>}>
       {calibError && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>⚠ Calibration state unavailable ({calibError}): config.js defaults in use.</div>}
       {calibration && (
         <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.8 }}>
-          <div>version {calibration.version || 0}{calibration.updated_at ? ` · ${calibration.updated_at}` : ' · never calibrated'}</div>
+          <div>version {calibration.version || 0}{calibration.updated_at ? ` · ${calibration.updated_at}` : tr(' · never calibrated')}</div>
           <div>V_scale {calibration.V_scale ? calibration.V_scale.toFixed(3) : '—'}{calibration.voltage ? ` (${calibration.voltage.method}, ${calibration.voltage.reference_V} V)` : ''}</div>
           {legs.map(l => (
             <div key={l.field}>CT {ctKeyOf(l.field)} ({l.label}): {l.calibrated
@@ -1660,29 +1661,29 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         </div>
       )}
     </Section>
-    <Section title="CT orientation" right={
+    <Section title={tr('CT orientation')} right={
       <button onClick={() => setShowCtGuide(true)} className="hp-focus-visible"
-        style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>Open guide</button>}>
+        style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>{tr('Open guide')}</button>}>
       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>
-        Checked continuously: sustained negative power on a leg (no generation configured) means the CT is mounted the wrong way round.
+        {tr('Checked continuously: sustained negative power on a leg (no generation configured) means the CT is mounted the wrong way round.')}
       </div>
     </Section>
     <div style={{ padding: 'var(--sp-4)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 220, gap: 'var(--sp-2)', textAlign: 'center' }}>
       <div style={{ fontSize: 32 }}>🔌</div>
-      <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text2)' }}>Per-appliance breakdown</div>
+      <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text2)' }}>{tr('Per-appliance breakdown')}</div>
       <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)', maxWidth: 380 }}>
         Waiting for NILM Layer 1 (event detection + classification). The whole-home signal above is live;
         appliances will appear here once the classifier publishes its labels.
       </div>
     </div>
     {/* Data provenance: what the numbers are made of */}
-    <Section title="Data source (today)">
+    <Section title={tr('Data source (today)')}>
       <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.7 }}>
         <div>{ENERGY.bucket}/{ENERGY.measurement} · total = {legs.filter(l => l.inTotal).map(l => l.field).join(' + ') || '—'} · {isNum(rateHz) ? `${rateHz.toFixed(2)} Hz` : '—'} · history {histDays.size} day{histDays.size === 1 ? '' : 's'} loaded</div>
-        <div>Energy = window mean × window length (1 min today, 5 min history); windows without data count as 0 and lower the coverage.</div>
+        <div>{tr('Energy = window mean × window length (1 min today, 5 min history); windows without data count as 0 and lower the coverage.')}</div>
         <div>{weather.hours.length
           ? `Weather: observed (JMA AMeDAS, 出典: 気象庁, stations within ${(weather.hours.at(-1).distKm ?? 0).toFixed(0)} km), else the JMA forecast${forecast.slots.length ? '' : ' (set your home in Settings)'}; 🌙 night sky not observed, ❔ no data.`
-          : 'No weather data yet.'}</div>
+          : tr('No weather data yet.')}</div>
         {similar.length > 0 && <div>Similar days today: {similar.map(x => {
           const d = new Date(x.day.midnight)
           return `${WEEKDAYS[(d.getDay() + 6) % 7]} ${x.day.key.slice(5).replace('-', '/')} ${fmtKwh(x.day.total, 1)}`
@@ -1690,12 +1691,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         {excluded.length > 0 && <div style={{ color: 'var(--warn)' }}>⚠ Whole-home figures exclude {excluded.join(', ')}: CT polarity and calibration not validated yet (see the circuits above).</div>}
       </div>
     </Section>
-      <Section last title="Data source (month and year)">
+      <Section last title={tr('Data source (month and year)')}>
         <div style={{ fontSize: 'var(--fs-2xs)', color: 'var(--text3)', lineHeight: 1.7 }}>
-          Energy: NILM daily totals (live readings for 30 days, then the daily archive). Weather: observed by JMA AMeDAS (出典: 気象庁),
-          nearest stations picked on the Pi (the location is never sent), hourly, archived one year{yearWeather.hours.length ? ` · ${yearWeather.kinds.size} day${yearWeather.kinds.size === 1 ? '' : 's'} with weather` : ' · no weather data yet'}.
-          Limit of a day: the lowest of its {ENERGY.similarDays} most similar days among the {ENERGY.similarPoolDays} before it (routines, rain, sunshine, temperature, humidity; the kind of day only through them);
-          a day to come is matched on its routines only. Projection: each day to come at its similar days' median.
+          {tr('Energy: NILM daily totals (live readings for 30 days, then the daily archive). Weather: observed by JMA AMeDAS (出典: 気象庁), nearest stations picked on the Pi (the location is never sent), hourly, archived one year')}{yearWeather.hours.length ? ` · ${tr('{n} days with weather', { n: yearWeather.kinds.size })}` : tr(' · no weather data yet')}.
+          {' '}{tr("Limit of a day: the lowest of its {n} most similar days among the {pool} before it (routines, rain, sunshine, temperature, humidity; the kind of day only through them); a day to come is matched on its routines only. Projection: each day to come at its similar days' median.", { n: ENERGY.similarDays, pool: ENERGY.similarPoolDays })}
         </div>
       </Section>
   </>)
@@ -1706,14 +1705,14 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
       {/* Live status and Routines / Contract / NILM: in the app's top bar, beside the tab name and beside the
           release and Reload (v1.15.0), only while Energy is the tab shown */}
       {active && slots.status && createPortal(
-        <div title={stale ? 'No recent NILM sample' : `Live · ${Math.round(ageS)} s ago`} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-xs)', color: 'var(--text2)', fontFamily: 'var(--mono)', whiteSpace: 'nowrap' }}>
+        <div title={stale ? tr('No recent NILM sample') : `Live · ${Math.round(ageS)} s ago`} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 'var(--fs-xs)', color: 'var(--text2)', fontFamily: 'var(--mono)', whiteSpace: 'nowrap' }}>
           <LiveDot stale={stale} />
           <span className="hp-status-text">{stale
-            ? (ageS == null ? 'No NILM data' : `Stale · ${Math.round(ageS)} s`)
+            ? (ageS == null ? tr('No NILM data') : `Stale · ${Math.round(ageS)} s`)
             : `Live · ${Math.round(ageS)} s ago`}</span>
         </div>, slots.status)}
       {/* landscape (v1.31.0): the page's title in the middle of the top bar, larger, instead of over the chart */}
-      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: activeContract?.utilities?.electricity?.enabled ? 'Cumulative cost this month' : 'Cumulative energy this month', year: income?.salary?.enabled ? 'Daily savings this year' : activeContract?.utilities?.electricity?.enabled ? 'Daily bill this year' : 'Daily energy this year' }[subTab]}</span>, slots.title)}
+      {active && !stacked && slots.title && createPortal(<span>{{ day: dayTitle, month: activeContract?.utilities?.electricity?.enabled ? tr('Cumulative cost this month') : tr('Cumulative energy this month'), year: income?.salary?.enabled ? tr('Daily savings this year') : activeContract?.utilities?.electricity?.enabled ? tr('Daily bill this year') : tr('Daily energy this year') }[subTab]}</span>, slots.title)}
       {active && slots.actions && createPortal(<div style={{ display: 'flex', gap: 'var(--sp-2)' }}>{actionButtons}</div>, slots.actions)}
 
 
@@ -1729,10 +1728,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           <span style={{ fontWeight: 700 }}>CT {reversedLegs.map(l => l.label).join(' + ')} looks reversed</span>
           <span style={{ color: 'var(--text3)', fontSize: 'var(--fs-xs)' }}>
             {reversedLegs.map(l => `${Math.round(polarity[l.field].meanW)} W`).join(', ')} mean over {ENERGY.polarity.windowMin} min ·{' '}
-            {reversedLegs.some(l => l.inTotal) ? 'whole-home figures are wrong until fixed' : 'excluded from the whole-home total'}
+            {reversedLegs.some(l => l.inTotal) ? tr('whole-home figures are wrong until fixed') : tr('excluded from the whole-home total')}
           </span>
           <button onClick={() => setShowCtGuide(true)} className="hp-focus-visible"
-            style={{ marginLeft: 'auto', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: '0.5px solid var(--border)', background: 'var(--bg3)', color: 'var(--text)', cursor: 'pointer' }}>Show fix</button>
+            style={{ marginLeft: 'auto', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: '0.5px solid var(--border)', background: 'var(--bg3)', color: 'var(--text)', cursor: 'pointer' }}>{tr('Show fix')}</button>
         </div>
       )}
 
@@ -1775,11 +1774,11 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
       {showDevices && (
         <Modal onClose={() => setShowDevices(false)}>
-          <div role="dialog" aria-label="Circuits and NILM" style={{ width: 'min(900px, 94vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
+          <div role="dialog" aria-label={tr('Circuits and NILM')} style={{ width: 'min(900px, 94vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column',
             background: 'var(--bg)', border: '0.5px solid var(--border)', borderRadius: 'var(--r-md, 10px)', overflow: 'hidden' }}>
             <div style={{ display: 'flex', alignItems: 'center', padding: 'var(--sp-3) var(--sp-4)', borderBottom: '0.5px solid var(--border)' }}>
-              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>⚡ Circuits and NILM</div>
-              <button onClick={() => setShowDevices(false)} className="hp-focus-visible" aria-label="Close"
+              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{tr('⚡ Circuits and NILM')}</div>
+              <button onClick={() => setShowDevices(false)} className="hp-focus-visible" aria-label={tr('Close')}
                 style={{ marginLeft: 'auto', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>✕</button>
             </div>
             <div style={{ overflow: 'auto' }}>{devicesView}</div>
