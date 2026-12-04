@@ -38,7 +38,11 @@ webauthn:
     prohibit_backup_eligibility: false
   selection_criteria:
     attachment: ''
-    discoverability: 'preferred'
+    # 'required' since v1.82.0: with 'preferred' a Bitwarden passkey was stored as non-discoverable
+    # (discoverable 0 in the database) and the passkey login, which has no username, could not find it
+    # ("Unable to find the credential for the returned credential ID"). A passkey is discoverable by
+    # definition; a security key that cannot store one is refused at registration.
+    discoverability: 'required'
     user_verification: 'required'
 
 # ================ SESSION MANAGEMENT ===============

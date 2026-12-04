@@ -44,6 +44,20 @@ notifier is the filesystem, so the code is on the Pi:
 
     sudo tail -n 20 /var/lib/authelia/notification.txt
 
+Check what Authelia registered (as the authelia user, secrets never printed):
+
+    sudo systemd-run --quiet --wait --pipe --collect -p User=authelia -p Group=authelia \
+      -p EnvironmentFile=/var/lib/secrets/authelia.env \
+      /usr/bin/authelia storage user webauthn list --config /etc/authelia/configuration.yml
+
+The passkey login has no username, so it only finds credentials stored as discoverable. Until v1.82.0
+`discoverability` was `preferred`: a Bitwarden passkey registered on 2026-12-04 was stored with
+`discoverable 0` and every login failed with "Unable to find the credential for the returned credential ID"
+(journal of `authelia`). It is now `required`. A credential registered before must be deleted (in the
+settings above, and in the password manager) and registered again. The AAGUID column of
+`webauthn_credentials` tells which manager created a credential (Bitwarden `d548826e-79b4-db40-a3d8-11116f7e8349`,
+Google Password Manager `ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4`).
+
 Not enabled on purpose: `experimental_enable_passkey_uv_two_factors` (the passkey alone satisfying two_factor);
 Authelia announces it will refuse to start with it in a future version.
 
