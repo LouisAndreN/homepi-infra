@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore, useT } from '../store/index.jsx'
 import { LANGUAGES }      from '../i18n/index.js'
 import { HomeLocation } from '../components/HomeLocation.jsx'
+import { OfflineSettings } from '../components/OfflineSettings.jsx'
 
 export function SettingsTab(){
   const {state,setSettingsBulk}=useStore()
@@ -56,6 +57,9 @@ export function SettingsTab(){
             <option value="auto">{t.settings.auto}</option>
           </select>
         </Row>
+
+        {/* v1.74.0: the offline copy of this device (applies at once, not with Apply) */}
+        <OfflineSettings S={S}/>
 
         <Row label="Chart text size" sub="Text in the charts (values, axes, legends, weather); kept on this device">
           <select style={S} value={draft.chartText ?? 1.3} onChange={e=>set('chartText',parseFloat(e.target.value))}>

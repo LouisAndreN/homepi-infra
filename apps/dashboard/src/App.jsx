@@ -1,3 +1,4 @@
+import { OfflineGate } from './components/OfflineGate.jsx'
 import { useState, useRef, useEffect } from 'react'
 import { StoreProvider, useStore, useT } from './store/index.jsx'
 // import { SystemTab }    from './tabs/SystemTab.jsx'
@@ -450,6 +451,7 @@ function AppInner(){
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
           <PayPrompt/>
+          <OfflineGate/>
 
           {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in
               landscape (horizontal swipe), a column on the right in portrait (vertical swipe) */}
