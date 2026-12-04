@@ -19,11 +19,20 @@ export function OfflineSettings({ S }) {
   }
   useEffect(() => { refresh(); fingerprintAvailable().then(setCanFp) }, [])
   const run = async (fn, ok) => { setBusy(true); setMsg(''); try { await fn(); setMsg(ok); setPin(''); setPin2(''); setSwitching(null) } catch (e) { setMsg(e?.name === 'NotAllowedError' ? `⚠ ${tr('Cancelled')}` : `⚠ ${e?.message || e}`) } setBusy(false); refresh() }
+  // v1.83.0: Android's own errors ("An unknown error occurred while talking to the credential manager" on a
+  // Redmi Pad whose preferred service was not Google) replaced by what to check; a cancel stays a cancel
+  const keyError = e => {
+    if (e?.name === 'NotAllowedError') return e
+    if (e?.code === 'no-prf') return new Error(tr('This device cannot derive a key from its fingerprint or screen lock (WebAuthn PRF): keep the PIN on this device'))
+    return new Error(tr('Android could not create the key. Check: Google as the preferred password service, a screen lock (PIN, pattern or password), Chrome and Google Play services up to date. Otherwise keep the PIN on this device.'))
+  }
   const setup = () => run(async () => { if (pin !== pin2) throw new Error(tr('The two PINs differ')); await copy.setup(pin) }, tr('Offline copy on: it fills as you use the dashboard'))
   // v1.75.0: the fingerprint replaces the PIN on this device (the PIN confirms once, then is deleted from it)
   const toFingerprint = () => run(async () => {
     const r = await copy.unlockPin(pin); if (!r.ok) throw new Error(r.erased ? tr('Copy erased (5 wrong PINs)') : tr('Wrong PIN ({n} left)', { n: r.left }))
-    const f = await registerFingerprint(); await copy.addFingerprint(pin, f.prfOutput, f.credentialId, f.prfSalt)
+    let f
+    try { f = await registerFingerprint() } catch (e) { throw keyError(e) }
+    await copy.addFingerprint(pin, f.prfOutput, f.credentialId, f.prfSalt)
   }, tr("On: Android's prompt (fingerprint or screen lock) alone unlocks the copy on this device (the PIN is deleted from it)"))
   // back to a PIN: the fingerprint confirms, a new PIN replaces it
   const toPin = () => run(async () => {

@@ -23,6 +23,14 @@ route:
 #      receiver: 'pagerduty-critical'
 #      repeat_interval: 1h
 #      continue: true
+    # A warning that describes a state lasting days (an exhausted error budget, an upgrade waiting):
+    # Slack when it starts, when it ends, and once a week while it lasts. Repeated every 4 hours, three
+    # of them buried the warning of the 2026-12-04 firewall flush (docs/incidents/2026-12-04-nftables-flush.md)
+    - matchers:
+        - notify = once
+        - severity = warning
+      receiver: 'slack-warning'
+      repeat_interval: 168h
     - matchers:
         - severity = critical
       receiver: 'slack-critical'

@@ -45,7 +45,7 @@ Multiwindow, multi-burn-rate (Google SRE workbook, chapter 5), for each SLO:
 |---|---|---|---|
 | `Slo...BurnFast` | 1 h and 5 min error ratios above 14.4x the budget rate, for 2 min | critical | about 2% of the 28-day budget in one hour |
 | `Slo...BurnSlow` | 6 h and 30 min error ratios above 6x, for 15 min | warning | about 5% in six hours |
-| `Slo...BudgetExhausted` | 28-day budget at or below 0, for 1 h | warning | the release policy below applies |
+| `Slo...BudgetExhausted` | 28-day budget at or below 0, for 1 h | warning, `notify: once` | the release policy below applies; Slack when it starts, when it ends and once a week, not every 4 hours (v1.83.0) |
 
 The short window stops an alert as soon as the problem stops; the long window keeps a blip from
 alerting. The fast burn detects an ingestion stop in about 10 minutes (`InfluxWritesStopped` needs 25)
@@ -60,10 +60,17 @@ burn fires once on production after a drill: expected, it is the price of the dr
 
 ## Policy
 
-- Budget exhausted: no release that is not a fix for that SLO, and no restore drill, until the budget
-  is positive again. Two exceptions, each named in the release: a security fix (v1.1.6, the C9
-  drill key out of SOPS), and a release that changes nothing but `docs/` and `CHANGELOG.md`, which
-  the Pi applies without any change (decided 2026-11-26, after C9; `ship` is given only those paths).
+- Budget exhausted: no release that changes a path of that SLO, and no restore drill, until the budget
+  is positive again. The paths of each SLO are listed in `docs/slo-frozen-paths` (the device API: its
+  code, nginx, the broker, its certificates and ACL, the IoT network; ingestion: Telegraf, InfluxDB and
+  the same shared layers). A release outside them (the dashboard, Grafana, the docs, AWS) cannot
+  spend the budget and is not frozen (`docs/adr/0003-error-budget-freeze-scope.md`, v1.83.0).
+- Exceptions, each named in the tag message: a fix for that SLO, and a security fix (v1.1.6, the C9
+  drill key out of SOPS; v1.81.0, the firewall flush).
+- `scripts/slo-gate BASE --staged` enforces it before the release commit: it reads both budgets from
+  Prometheus, refuses a change to a frozen path, and lets it through only with
+  `SLO_EXCEPTION="reason"`. It fails closed when the budgets cannot be read. Until v1.83.0 the policy
+  was only written: releases were shipped without looking at the budgets.
 - A restore drill costs ingestion budget: production is off about an hour (59 min 53 s in C8), about
   30% of the 28-day ingestion budget. Drills are planned when the budget can pay for one.
 

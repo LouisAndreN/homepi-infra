@@ -1,0 +1,48 @@
+#!/bin/bash
+# slo-gate BASE [HEAD|--staged]: the error-budget policy (docs/slo.md), enforced before a tag is made.
+# For each SLO whose 28-day budget is spent, refuse when BASE..HEAD (or the index, with --staged, before
+# the release commit) changes one of its paths
+# (docs/slo-frozen-paths). SLO_EXCEPTION="reason" lets a fix for that SLO or a security fix through;
+# the reason is printed so it can go in the tag message. Fails closed: when the budgets cannot be read
+# and an SLO path changed, it refuses too. A release that touches no SLO path passes without asking.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+base=${1:?usage: slo-gate BASE [HEAD|--staged]} head=${2:-HEAD}
+if [ "$head" = --staged ]; then changed=$(git diff --cached --name-only "$base") || exit 2
+else changed=$(git diff --name-only "$base" "$head") || exit 2; fi
+
+declare -A touched=()
+n=0
+while read -r slo rx; do
+  [[ -z "$slo" || "$slo" == \#* ]] && continue
+  hits=$(grep -E "$rx" <<< "$changed" || true)
+  if [ -n "$hits" ]; then touched[$slo]+="$hits"$'\n'; n=$((n + 1)); fi
+done < docs/slo-frozen-paths
+if [ "$n" -eq 0 ]; then echo "ok   slo-gate: no path of an SLO changed"; exit 0; fi
+
+# "<slo> <budget remaining>" per line, read from Prometheus on the Pi (HOMEPI_SLO_BUDGETS overrides, for tests)
+budgets=${HOMEPI_SLO_BUDGETS-$(ssh homepi 'python3 -c "
+import json, urllib.request, urllib.parse
+q = urllib.parse.urlencode({\"query\": \"{__name__=~\\\"homepi:slo_.*_budget_remaining:28d\\\"}\"})
+for s in json.load(urllib.request.urlopen(\"http://127.0.0.1:9090/api/v1/query?\" + q, timeout=15))[\"data\"][\"result\"]:
+    print(s[\"metric\"][\"__name__\"].split(\"_\")[1], s[\"value\"][1])
+"' < /dev/null 2> /dev/null)}
+
+refused=0
+for slo in $(printf '%s\n' "${!touched[@]}" | sort); do
+  b=$(awk -v s="$slo" '$1 == s {print $2}' <<< "$budgets")
+  files=$(printf '%s' "${touched[$slo]}" | sort -u | sed 's/^/       /')
+  if [ -z "$b" ]; then
+    echo "FAIL slo-gate: budget of $slo unreadable, and this release changes its paths:"; echo "$files"; refused=1
+  elif awk -v b="$b" 'BEGIN { exit !(b <= 0) }'; then
+    printf 'FAIL slo-gate: %s budget spent (%.1f%% left), and this release changes its paths:\n' "$slo" "$(awk -v b="$b" 'BEGIN { print b * 100 }')"; echo "$files"; refused=1
+  else
+    printf 'ok   slo-gate: %s budget %.1f%% left\n' "$slo" "$(awk -v b="$b" 'BEGIN { print b * 100 }')"
+  fi
+done
+if [ $refused -eq 1 ]; then
+  if [ -n "${SLO_EXCEPTION:-}" ]; then echo "ok   slo-gate: exception: $SLO_EXCEPTION"; exit 0; fi
+  echo "     Policy (docs/slo.md): only a fix for that SLO or a security fix, named: SLO_EXCEPTION=\"...\""
+  exit 1
+fi
+exit 0

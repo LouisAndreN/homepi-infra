@@ -113,7 +113,7 @@ tests:
       - eval_time: 600m
         alertname: SloApiBudgetExhausted
         exp_alerts:
-          - exp_labels: {severity: warning, slo: api}
+          - exp_labels: {severity: warning, slo: api, notify: once}
             exp_annotations:
               summary: "Device API SLO: 28-day error budget spent"
-              description: "Policy (docs/slo.md): no release that is not a fix for this SLO until the budget is positive again."
+              description: "Policy (docs/slo.md): no release touching the paths of this SLO (docs/slo-frozen-paths) until the budget is positive again; scripts/slo-gate enforces it."

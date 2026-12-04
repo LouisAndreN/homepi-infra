@@ -64,4 +64,5 @@ Alertmanager delivered 46 Slack notifications over the day, none failed.
 | `FirewallTableMissing` (critical, 5 min), `FirewallCrowdsecSetsMissing` (critical), `FirewallStopFlushes`, `FirewallMetricsStale`; promtool test `firewall_test.yml` replays this morning | done, v1.81.0 |
 | Runbook `network.md`: repair without `docker`, the drop-in explained | done, v1.81.0 |
 | Identify the unit behind `SystemdUnitFailed` from 07:23 to 20:03 and whether it was a consequence | open |
-| Stop the permanent warnings: an exhausted SLO budget is a release policy (`docs/slo.md`), not a condition to page on all day; pending third-party upgrades get applied or acknowledged. A warning channel must be quiet when nothing is new | open |
+| Stop the permanent warnings: `notify: once` on `...BudgetExhausted` and `ThirdPartyUpgradesPending` (Slack when they start, end, and weekly); the budget policy enforced by `scripts/slo-gate` before each release commit instead of by repeated warnings (`docs/adr/0003-error-budget-freeze-scope.md`) | done, v1.83.0 |
+| Apply the pending third-party upgrades (`apt list --upgradable`, `docs/runbooks/apt.md`) so `ThirdPartyUpgradesPending` resolves | open |

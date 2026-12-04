@@ -44,6 +44,15 @@ notifier is the filesystem, so the code is on the Pi:
 
     sudo tail -n 20 /var/lib/authelia/notification.txt
 
+Use Google Password Manager as the passkey provider on Android, not Bitwarden. Authelia marks a credential
+discoverable only from the `credProps` extension the provider returns (`internal/webauthn/util.go`), and
+`discoverability: 'required'` does not change that. Bitwarden on Android does not return `credProps`: its
+passkey is stored with `discoverable 0` and the passkey login, which only loads discoverable credentials,
+answers "Unable to find the credential for the returned credential ID" (2026-12-04, checked on v4.39.28).
+Google Password Manager returns it (`discoverable 1`). The other way, `experimental_enable_passkey_upgrade`,
+is unsupported and announced for removal: not used. A tablet without a fingerprint reader uses its screen
+lock (pattern, PIN) through the same Google provider.
+
 Check what Authelia registered (as the authelia user, secrets never printed):
 
     sudo systemd-run --quiet --wait --pipe --collect -p User=authelia -p Group=authelia \

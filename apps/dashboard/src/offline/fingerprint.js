@@ -20,7 +20,7 @@ export async function registerFingerprint() {
     extensions: { prf: { eval: { first: prfSalt } } },
   } })
   const ext = cred.getClientExtensionResults()
-  if (!ext.prf?.enabled) throw new Error('This phone cannot derive a key from the fingerprint (WebAuthn PRF is not supported)')
+  if (!ext.prf?.enabled) throw Object.assign(new Error('This phone cannot derive a key from the fingerprint (WebAuthn PRF is not supported)'), { code: 'no-prf' })
   const credentialId = new Uint8Array(cred.rawId)
   const first = ext.prf.results?.first
   return { credentialId, prfSalt, prfOutput: first ? new Uint8Array(first) : await evaluateFingerprint(credentialId, prfSalt) }

@@ -495,4 +495,6 @@ export const JA = {
   "Actions": "操作",
   "Total": "合計",
   "All": "すべて",
+  "This device cannot derive a key from its fingerprint or screen lock (WebAuthn PRF): keep the PIN on this device": "この端末は指紋や画面ロックから鍵を作れません（WebAuthn PRF 非対応）。この端末ではPINを使ってください",
+  "Android could not create the key. Check: Google as the preferred password service, a screen lock (PIN, pattern or password), Chrome and Google Play services up to date. Otherwise keep the PIN on this device.": "Androidが鍵を作成できませんでした。確認してください：優先するパスワードサービスをGoogleに設定、画面ロック（PIN・パターン・パスワード）の設定、ChromeとGoogle Playサービスの更新。それでもだめな場合は、この端末ではPINを使ってください。",
 }

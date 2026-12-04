@@ -495,4 +495,6 @@ export const FR = {
   "Actions": "Actions",
   "Total": "Total",
   "All": "Tous",
+  "This device cannot derive a key from its fingerprint or screen lock (WebAuthn PRF): keep the PIN on this device": "Cet appareil ne peut pas dériver de clé depuis son empreinte ou son verrouillage d'écran (WebAuthn PRF) : garde le PIN sur cet appareil",
+  "Android could not create the key. Check: Google as the preferred password service, a screen lock (PIN, pattern or password), Chrome and Google Play services up to date. Otherwise keep the PIN on this device.": "Android n'a pas pu créer la clé. Vérifie : Google comme service de mots de passe préféré, un verrouillage d'écran (PIN, schéma ou mot de passe), Chrome et les services Google Play à jour. Sinon, garde le PIN sur cet appareil.",
 }

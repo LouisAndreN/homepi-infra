@@ -95,6 +95,8 @@ groups:
         for: 1h
         labels:
           severity: warning
+          # Lasts until the upgrade is done: notified once a week, not every 4 hours (v1.83.0)
+          notify: once
         annotations:
           summary: "A third-party upgrade (Authelia, CrowdSec, NetBird, Grafana...) has waited more than 14 days"
           description: "Unattended upgrades never install them. Read: apt list --upgradable; docs/runbooks/apt.md"

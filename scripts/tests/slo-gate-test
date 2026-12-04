@@ -1,0 +1,33 @@
+#!/bin/bash
+# Offline test of scripts/slo-gate on a scratch repository. The budgets come from HOMEPI_SLO_BUDGETS
+# (no Pi). Usage: scripts/tests/slo-gate-test
+set -u
+HERE=$(cd "$(dirname "$0")/../.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fails=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+export GIT_CONFIG_NOSYSTEM=1 HOME=$T
+git init -q "$T/r" && cd "$T/r" || exit 1
+git config user.name t; git config user.email t@example.invalid
+mkdir -p scripts docs apps/dashboard/src apps/api ansible/roles/telegraf
+cp "$HERE/scripts/slo-gate" scripts/; cp "$HERE/docs/slo-frozen-paths" docs/
+echo a > apps/dashboard/src/x.js; echo a > apps/api/x.py; echo a > ansible/roles/telegraf/x
+git add -A; git commit -qm base; base=$(git rev-parse HEAD)
+gate() { HOMEPI_SLO_BUDGETS="$1" scripts/slo-gate "$base" HEAD > "$T/out" 2>&1; }
+
+echo b > apps/dashboard/src/x.js; git commit -qam dash
+gate $'ingest -0.2\napi -0.3'; check "dashboard only passes with both budgets spent" '[ $? -eq 0 ] && grep -q "no path of an SLO" "$T/out"'
+
+echo b > apps/api/x.py; git commit -qam api
+gate $'ingest 0.5\napi -0.3'; check "API change refused while the api budget is spent" '[ $? -eq 1 ] && grep -q "api budget spent" "$T/out" && grep -q "apps/api/x.py" "$T/out"'
+gate $'ingest -0.5\napi 0.3'; check "API change passes while only the ingest budget is spent" '[ $? -eq 0 ] && grep -q "api budget 30.0% left" "$T/out"'
+SLO_EXCEPTION="fix for the api SLO" gate $'ingest 0.5\napi -0.3'; check "exception lets it through and is printed" '[ $? -eq 0 ] && grep -q "exception: fix for the api SLO" "$T/out"'
+gate ""; check "unreadable budgets refuse an SLO path (fails closed)" '[ $? -eq 1 ] && grep -q "unreadable" "$T/out"'
+
+echo b > ansible/roles/telegraf/x; git commit -qam telegraf
+gate $'ingest 0\napi 0.3'; check "budget exactly 0 counts as spent" '[ $? -eq 1 ] && grep -q "ingest budget spent" "$T/out"'
+
+echo c > apps/api/x.py; git add -A
+HOMEPI_SLO_BUDGETS=$'ingest 0.5\napi -0.3' scripts/slo-gate "$(git rev-parse HEAD)" --staged > "$T/out" 2>&1; check "--staged sees the index before the commit" '[ $? -eq 1 ] && grep -q "apps/api/x.py" "$T/out"'
+
+[ $fails -eq 0 ] && echo "slo-gate-test PASS" || { echo "slo-gate-test FAIL: $fails"; exit 1; }

@@ -76,9 +76,12 @@ groups:
         labels:
           severity: warning
           slo: ingest
+          # A state that lasts days: notified when it starts and when it ends, not every 4 hours
+          # (v1.83.0, docs/incidents/2026-12-04-nftables-flush.md cause 3)
+          notify: once
         annotations:
           summary: "Ingestion SLO: 28-day error budget spent"
-          description: "Policy (docs/slo.md): no release that is not a fix for this SLO until the budget is positive again."
+          description: "Policy (docs/slo.md): no release touching the paths of this SLO (docs/slo-frozen-paths) until the budget is positive again; scripts/slo-gate enforces it."
       # api: budget 0.01 of 28 days = 403 minutes
       - alert: SloApiBurnFast
         expr: homepi:slo_api_error_ratio:1h > 0.144 and homepi:slo_api_error_ratio:5m > 0.144
@@ -104,6 +107,9 @@ groups:
         labels:
           severity: warning
           slo: api
+          # A state that lasts days: notified when it starts and when it ends, not every 4 hours
+          # (v1.83.0, docs/incidents/2026-12-04-nftables-flush.md cause 3)
+          notify: once
         annotations:
           summary: "Device API SLO: 28-day error budget spent"
-          description: "Policy (docs/slo.md): no release that is not a fix for this SLO until the budget is positive again."
+          description: "Policy (docs/slo.md): no release touching the paths of this SLO (docs/slo-frozen-paths) until the budget is positive again; scripts/slo-gate enforces it."

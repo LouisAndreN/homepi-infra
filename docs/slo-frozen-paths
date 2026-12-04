@@ -1,0 +1,9 @@
+# Paths each SLO depends on (docs/slo.md, docs/adr/0003-error-budget-freeze-scope.md). While an SLO's
+# 28-day budget is spent, scripts/slo-gate refuses a release that changes one of its paths, unless
+# SLO_EXCEPTION names why (a fix for that SLO, a security fix). One line: <slo> <extended regex>.
+# Shared by both SLOs: the broker, its certificates and ACL, the IoT network, the boot order, storage.
+ingest ^ansible/roles/(telegraf|influxdb|pki|pki_crl|mqtt_acl|network|dns|wifi_driver|service_ordering|storage|firewall_guard)/
+ingest ^ansible/(site|storage)\.yml$
+api    ^apps/api/
+api    ^ansible/roles/(provisioning_api|nginx|pki|pki_crl|mqtt_acl|network|dns|service_ordering|storage|firewall_guard)/
+api    ^ansible/(site|storage)\.yml$
