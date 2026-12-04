@@ -1,3 +1,4 @@
+import { DemoBanner } from './components/DemoBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
 import { useState, useRef, useEffect } from 'react'
 import { StoreProvider, useStore, useT } from './store/index.jsx'
@@ -449,6 +450,8 @@ function AppInner(){
       <div data-theme={theme} data-nav={navMode} className="hp-shell" style={{ '--chart-k': state.settings.chartText ?? 1.3 }}>
 
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
+          {/* v1.78.0: on every screen while the data are samples */}
+          <DemoBanner/>
           <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
           {/* v1.77.0: no salary or bill prompts in presentation mode */}
           {!presenting && <PayPrompt/>}

@@ -1,3 +1,4 @@
+import { isDemo } from '../demo/mode.js'
 import { usePresentation, presentedContract } from '../presentation.js'
 import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState } from 'react'
 import { getTranslations } from '../i18n/index.js'
@@ -40,14 +41,18 @@ function load() {
   try { const r=localStorage.getItem(STORE_KEY); return r?JSON.parse(r):null } catch { return null }
 }
 // the income (salary, bonuses: v1.60.0) is never cached in the browser, it stays on the Pi
-function persist(s) { try { localStorage.setItem(STORE_KEY,JSON.stringify({...s,contracts:{activeId:s.contracts.activeId,list:s.contracts.list}})) } catch {} }
+// v1.78.0: in demo mode only the settings are saved; the real contracts kept in this browser stay as they were
+function persist(s) { try {
+  if(isDemo()){ const old=load()||{}; localStorage.setItem(STORE_KEY,JSON.stringify({...old,settings:s.settings})); return }
+  localStorage.setItem(STORE_KEY,JSON.stringify({...s,contracts:{activeId:s.contracts.activeId,list:s.contracts.list}})) } catch {} }
 
 const saved=load()
+const savedContracts=isDemo()?null:saved?.contracts   // v1.78.0: the demo starts from its own contracts
 const initialState={
   settings:{ ...DEFAULT_SETTINGS,...(saved?.settings||{}), editor:{...DEFAULT_EDITOR,...(saved?.settings?.editor||{})} },
   contracts:{
-    activeId: saved?.contracts?.activeId||'default',
-    list:     saved?.contracts?.list?.length ? saved.contracts.list : [DEFAULT_CONTRACT],
+    activeId: savedContracts?.activeId||'default',
+    list:     savedContracts?.list?.length ? savedContracts.list : [DEFAULT_CONTRACT],
     income:   null,   // read from the Pi only (null until then)
   },
 }
@@ -124,7 +129,7 @@ export function StoreProvider({children}){
   const setIncome         = useCallback(income=>mutate({type:'SET_INCOME',income}),[])          // eslint-disable-line react-hooks/exhaustive-deps
   const realContract        = state.contracts.list.find(c=>c.id===state.contracts.activeId)||state.contracts.list[0]||DEFAULT_CONTRACT
   // v1.77.0: presentation mode (presentation.js): the screens get no income and a contract without rent and subscriptions
-  const presenting        = usePresentation()
+  const presenting        = usePresentation() && !isDemo()   // v1.78.0: the demo's data are not personal
   const activeContract    = presenting ? presentedContract(realContract) : realContract
 
   return(

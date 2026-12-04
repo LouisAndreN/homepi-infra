@@ -18,6 +18,7 @@ terraform.tfstate*
 # Build output and caches
 node_modules/
 dist/
+dist-demo/
 __pycache__/
 *.pyc
 # Editor backups and leftovers

@@ -4,6 +4,7 @@ import { LANGUAGES }      from '../i18n/index.js'
 import { HomeLocation } from '../components/HomeLocation.jsx'
 import { OfflineSettings } from '../components/OfflineSettings.jsx'
 import { PresentationSettings } from '../components/PresentationSettings.jsx'
+import { DemoSettings } from '../components/DemoSettings.jsx'
 
 export function SettingsTab(){
   const {state,setSettingsBulk,presenting}=useStore()
@@ -62,6 +63,8 @@ export function SettingsTab(){
         {/* v1.74.0: the offline copy of this device (applies at once, not with Apply) */}
         {/* v1.77.0: presentation mode of this device (applies at once) */}
         <PresentationSettings S={S}/>
+        {/* v1.78.0: the demo on sample data */}
+        <DemoSettings/>
         <OfflineSettings S={S}/>
 
         <Row label="Chart text size" sub="Text in the charts (values, axes, legends, weather); kept on this device">
