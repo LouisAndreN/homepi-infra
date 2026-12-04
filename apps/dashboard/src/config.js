@@ -18,7 +18,7 @@ export const GRAFANA_DASHBOARDS = {
   security: {
     uid:   'ioxg69q', // Dashboard CrowdSec + Auditd
     slug:  'security',
-    label: 'Sécurité',
+    label: 'Security',
   },
   sensors: {
     uid:   'io2k8lp', // IoT sensors dashboard

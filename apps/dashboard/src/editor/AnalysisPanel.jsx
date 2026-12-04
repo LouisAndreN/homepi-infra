@@ -222,9 +222,9 @@ export function AnalysisPanel({ selectionRects, sensors, walls, weightedSample, 
                   color: avgResult.score==null?'var(--text3)':avgResult.score>=85?'var(--ok)':avgResult.score>=60?'var(--warn)':'var(--danger)'}}>
                   {avgResult.score!=null?`${avgResult.score.toFixed(0)}%`:'—'}
                 </div>}
-            <div style={{fontSize:10,color:'var(--text3)'}}>confort moyen sur la sélection · {avgResult.coverage} points de mesure/pas de temps</div>
+            <div style={{fontSize:10,color:'var(--text3)'}}>average comfort over the selection · {avgResult.coverage} measurement points per time step</div>
             <div style={{fontSize:9,color:'var(--text3)',marginTop:2}}>
-              calculé sur {Math.min(result.series.length, MAX_ANALYSIS_SAMPLES)} instants répartis sur la période
+              computed on {Math.min(result.series.length, MAX_ANALYSIS_SAMPLES)} moments spread over the period
             </div>
           </div>
           <AnalysisTimeWindow totalRangeMs={totalRangeMs} windowStart={windowStart} windowMs={windowMs}

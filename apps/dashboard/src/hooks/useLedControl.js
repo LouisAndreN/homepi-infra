@@ -43,7 +43,7 @@ export function useLedControl() {
       const ledDevices = (d.devices || []).filter(dev => dev.hw_model === 'led-strip')
       setDevices(ledDevices)
       setDeviceId(prev => prev || (ledDevices[0]?.device_id ?? null))
-    } catch (e) { console.error('Erreur chargement devices:', e) }
+    } catch (e) { console.error('Loading the devices failed:', e) }
   }, [])
 
   useEffect(() => { loadDevices() }, [loadDevices])
@@ -53,13 +53,13 @@ export function useLedControl() {
       const r = await fetch(`${API}/api/admin/led/presets`)
       const d = await r.json()
       setPresets(d.presets || [])
-    } catch (e) { console.error('Erreur chargement presets:', e) }
+    } catch (e) { console.error('Loading the presets failed:', e) }
   }, [])
 
   useEffect(() => { loadPresets() }, [loadPresets])
 
   const pushComposition = useCallback(async (layersToSend) => {
-    if (!deviceId) { setPushError('Aucun device LED sélectionné'); return }
+    if (!deviceId) { setPushError('No LED device selected'); return }
     setPushError(null)
     try {
       const r = await fetch(`${API}/api/admin/led/${deviceId}/composition`, {
@@ -72,7 +72,7 @@ export function useLedControl() {
         throw new Error(`HTTP ${r.status}: ${body}`)
       }
     } catch (e) {
-      console.error('Erreur publication composition:', e)
+      console.error('Publishing the composition failed:', e)
       setPushError(e.message)
     }
   }, [deviceId])
@@ -191,7 +191,7 @@ export function useLedControl() {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ordered_ids: newOrderedPresets.map(p => p.id) }),
       })
-    } catch (e) { console.error('Erreur reorder:', e); loadPresets() }
+    } catch (e) { console.error('Reordering failed:', e); loadPresets() }
   }, [loadPresets])
 
   const movePreset = useCallback((fromIdx, toIdx) => {

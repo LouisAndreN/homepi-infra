@@ -735,8 +735,8 @@ function NormalizedMultiChart({ deviceId, availableMetrics, rangeKey='h24', heig
   for (const m in byMetric) byMetric[m].sort((a,b)=>a.t-b.t)
   const metrics = availableMetrics.filter(m => byMetric[m]?.length > 1)
 
-  if (hist.loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Chargement…</div>
-  if (!metrics.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Pas assez de données</div>
+  if (hist.loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Loading…</div>
+  if (!metrics.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Not enough data</div>
 
   const AXIS_W = 62
   const W = 340 + metrics.length*AXIS_W
@@ -1017,7 +1017,7 @@ function NavDetailPanel({ el, activeContract, onClose, rangeKey='h24', cursorTs=
         {isSensorEl && panelTab==='detail' && (
           availableMetrics.length
             ? <NormalizedMultiChart deviceId={el.deviceId} availableMetrics={availableMetrics} rangeKey={rangeKey} cursorTs={cursorTs} onScrub={onScrub}/>
-            : <div style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>Aucune métrique déclarée pour ce capteur — édite-le pour en ajouter.</div>
+            : <div style={{fontSize:'var(--fs-xs)',color:'var(--text3)'}}>No metric declared for this sensor: edit it to add some.</div>
         )}
 
         {isSensorEl && panelTab==='comfort' && (
@@ -1208,7 +1208,7 @@ function LayersPanel({showAppl,setShowAppl,showFurn,setShowFurn,showSens,setShow
       {showIAQ&&<>
         <div style={{display:'flex',gap:4,paddingTop:'var(--sp-2)'}}>
           {['composite','single'].map(md=>(
-            <button key={md} onClick={()=>setHeatmapMode(md)} className="hp-focus-visible" style={{flex:1,padding:'4px 0',borderRadius:'var(--r-sm)',fontSize:'var(--fs-2xs)',fontWeight:700,cursor:'pointer',border:'none',background:heatmapMode===md?'var(--accent-vivid)':'var(--bg3)',color:heatmapMode===md?'#fff':'var(--text3)'}}>{md==='composite'?'Confort':'Métrique'}</button>
+            <button key={md} onClick={()=>setHeatmapMode(md)} className="hp-focus-visible" style={{flex:1,padding:'4px 0',borderRadius:'var(--r-sm)',fontSize:'var(--fs-2xs)',fontWeight:700,cursor:'pointer',border:'none',background:heatmapMode===md?'var(--accent-vivid)':'var(--bg3)',color:heatmapMode===md?'#fff':'var(--text3)'}}>{md==='composite'?'Comfort':'Metric'}</button>
           ))}
         </div>
         {heatmapMode==='single' && (
@@ -1349,7 +1349,7 @@ function CompassWidget({deg,onChange,timeLabel,lat,lon,onSetGPS}){
   return(
     <div className="hp-card hp-card--elevated" style={{padding:'var(--sp-2)',boxShadow:'var(--shadow-3)',userSelect:'none'}}>
       <div style={{display:'flex',justifyContent:'flex-end',marginBottom:2}}>
-        <button data-widget-interactive="1" onClick={()=>setShowGPS(s=>!s)} className="hp-focus-visible" title="Coordonnées GPS (pour les horaires de lever/coucher)"
+        <button data-widget-interactive="1" onClick={()=>setShowGPS(s=>!s)} className="hp-focus-visible" title="GPS coordinates (for the sunrise and sunset times)"
           style={{background:'none',border:'none',color:hasGPS?'var(--accent-vivid)':'var(--text3)',cursor:'pointer',fontSize:11,padding:0}}>⚙ GPS</button>
       </div>
       {showGPS&&(
@@ -1362,7 +1362,7 @@ function CompassWidget({deg,onChange,timeLabel,lat,lon,onSetGPS}){
             style={{padding:'4px 0',borderRadius:'var(--r-sm)',border:'none',background:'var(--accent-vivid)',color:'#fff',fontSize:11,fontWeight:600,cursor:'pointer'}}>Valider</button>
         </div>
       )}
-      <div ref={ref} data-widget-interactive="1" onMouseDown={start} onTouchStart={start} title="Glisser pour régler l'orientation (informatif uniquement)"
+      <div ref={ref} data-widget-interactive="1" onMouseDown={start} onTouchStart={start} title="Drag to set the orientation (information only)"
         style={{width:56,height:56,borderRadius:'50%',border:'0.5px solid var(--border-strong)',background:'var(--bg3)',position:'relative',cursor:'grab',touchAction:'none',margin:'0 auto'}}>
         <div style={{position:'absolute',inset:0,transform:`rotate(${deg}deg)`}}>
           <div style={{position:'absolute',left:'50%',top:4,width:0,height:0,transform:'translateX(-50%)',borderLeft:'5px solid transparent',borderRight:'5px solid transparent',borderBottom:'12px solid var(--danger)'}}/>
@@ -2164,8 +2164,8 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
         </label>}
 
         <div style={{display:'flex',gap:4,alignItems:'center',marginLeft:'auto'}}>
-          <button onClick={undo} disabled={!canUndoNow} title="Annuler (Ctrl+Z)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canUndoNow?'var(--text2)':'var(--text3)',cursor:canUndoNow?'pointer':'default',opacity:canUndoNow?1:.45}}>↶</button>
-          <button onClick={redo} disabled={!canRedoNow} title="Rétablir (Ctrl+Y)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canRedoNow?'var(--text2)':'var(--text3)',cursor:canRedoNow?'pointer':'default',opacity:canRedoNow?1:.45}}>↷</button>
+          <button onClick={undo} disabled={!canUndoNow} title="Undo (Ctrl+Z)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canUndoNow?'var(--text2)':'var(--text3)',cursor:canUndoNow?'pointer':'default',opacity:canUndoNow?1:.45}}>↶</button>
+          <button onClick={redo} disabled={!canRedoNow} title="Redo (Ctrl+Y)" className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:canRedoNow?'var(--text2)':'var(--text3)',cursor:canRedoNow?'pointer':'default',opacity:canRedoNow?1:.45}}>↷</button>
           <button onClick={()=>setRot(r=>r?0:90)} title="Turn the plan a quarter (0° / 90°)" aria-label={`Plan turned ${rot}°, switch to ${rot?0:90}°`} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:rot?'none':'0.5px solid var(--border)',background:rot?'var(--accent-soft)':'var(--bg2)',color:rot?'var(--accent-vivid)':'var(--text2)',cursor:'pointer',fontFamily:'var(--mono)'}}>⟳ {rot}°</button>
           <button onClick={fitToContent} className="hp-focus-visible" style={{padding:'var(--sp-1) var(--sp-2)',borderRadius:'var(--r-sm)',fontSize:'var(--fs-xs)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer'}}>⊡ Fit</button>
           <button onClick={()=>setZoom(z=>Math.max(0.1,z-0.25))} className="hp-focus-visible" style={{padding:'3px var(--sp-2)',borderRadius:'var(--r-sm)',border:'0.5px solid var(--border)',background:'var(--bg2)',color:'var(--text2)',cursor:'pointer',fontSize:'var(--fs-md)'}}>−</button>
@@ -2181,7 +2181,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
       </div>
 
       {(mode==='edit'||drawingAnalysis!==null)&&<div style={{padding:'3px var(--sp-3)',fontSize:'var(--fs-xs)',color:'var(--text3)',borderBottom:'0.5px solid var(--border)',flexShrink:0,background:'var(--bg)'}}>
-        {mode==='navigate'?'Dessine un rectangle sur le plan pour analyser cette zone'
+        {mode==='navigate'?'Draw a rectangle on the plan to analyse this area'
         :tool==='select'?'Select · Shift+click multi-select · Drag empty area = box select · Del to erase · Alt+drag corner = rotate'
         :tool==='wall'  ?`Drag to draw wall · Shift = angle snap · ${gridCm}cm grid`
         :['door-hinged','door-sliding'].includes(tool)?'Click wall, drag to set door width'
@@ -2197,7 +2197,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
                 <HierarchySidebar db={db} save={save} sel={sel} setSel={setSel}/>
                 {mode==='edit'&&unplacedSensors.length>0&&(
                   <div style={{padding:'var(--sp-2) var(--sp-3)',borderTop:'0.5px solid var(--border)'}}>
-                    <div className="hp-eyebrow" style={{marginBottom:'var(--sp-2)'}}>Capteurs non placés ({unplacedSensors.length})</div>
+                    <div className="hp-eyebrow" style={{marginBottom:'var(--sp-2)'}}>Unplaced sensors ({unplacedSensors.length})</div>
                     <div style={{display:'flex',flexDirection:'column',gap:4}}>
                       {unplacedSensors.map(devId=>(
                         <button key={devId} onClick={()=>placeDetectedSensor(devId)} className="hp-focus-visible" style={{

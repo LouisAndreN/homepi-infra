@@ -17,7 +17,7 @@ export function ComfortScoreCard({ start='-24h', every='10m', label='24h' }) {
           </div>
       }
       <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:4 }}>
-        du temps toutes métriques dans la zone acceptable
+        of the time with every metric in the acceptable range
       </div>
     </div>
   )

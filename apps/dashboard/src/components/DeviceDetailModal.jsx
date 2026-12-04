@@ -41,7 +41,7 @@ function LiveBadge({ isLive, lastSeen }) {
     ? 'LIVE'
     : lastSeen
       ? `Silencieux depuis ${Math.round((Date.now() - lastSeen) / 60000)}min`
-      : 'Aucune donnée'
+      : 'No data'
   return (
     <span style={{
       display:'inline-flex', alignItems:'center', gap:5,
@@ -64,7 +64,7 @@ function PresenceTimeline({ deviceId, rangeKey, setRangeKey }) {
   return (
     <div>
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:6 }}>
-        <span style={{ fontSize:'var(--fs-xs)', color:'var(--text3)', fontWeight:600 }}>Connectivité</span>
+        <span style={{ fontSize:'var(--fs-xs)', color:'var(--text3)', fontWeight:600 }}>Connectivity</span>
         <div style={{ display:'flex', gap:3 }}>
           {Object.entries(RANGE_CFG).map(([k, c]) => (
             <button key={k} onClick={() => setRangeKey(k)} className="hp-focus-visible" style={{
@@ -81,7 +81,7 @@ function PresenceTimeline({ deviceId, rangeKey, setRangeKey }) {
         {loading
           ? <div style={{ flex:1, background:'var(--bg3)' }}/>
           : segments.length === 0
-            ? <div style={{ flex:1, background:'var(--bg3)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, color:'var(--text3)' }}>Pas de données</div>
+            ? <div style={{ flex:1, background:'var(--bg3)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, color:'var(--text3)' }}>No data</div>
             : segments.map((s, i) => (
               <div key={i} title={new Date(s.t).toLocaleString()} style={{
                 flex:1, background: s.connected ? 'var(--ok)' : 'var(--danger)', opacity:0.85,
@@ -91,8 +91,8 @@ function PresenceTimeline({ deviceId, rangeKey, setRangeKey }) {
       </div>
 
       <div style={{ fontSize:9, color:'var(--text3)', marginTop:4, lineHeight:1.4 }}>
-        Résolution {RANGE_CFG[rangeKey].every} · un segment rouge peut aussi venir d'une panne
-        API/InfluxDB côté Pi, pas uniquement d'une perte réseau du module.
+        Resolution {RANGE_CFG[rangeKey].every} · a red segment can also come from an API or InfluxDB
+        outage on the Pi, not only from the module losing the network.
       </div>
     </div>
   )
@@ -142,7 +142,7 @@ function MetricTabs({ deviceId, readings, rangeKey }) {
   if (!METRICS.length) {
     return (
       <div style={{ height:130, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>
-        Aucune métrique disponible
+        No metric available
       </div>
     )
   }
@@ -165,7 +165,7 @@ function MetricTabs({ deviceId, readings, rangeKey }) {
         ))}
       </div>
       {series.length < 2
-        ? <div style={{ height:120, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Pas assez de données</div>
+        ? <div style={{ height:120, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Not enough data</div>
         : <MiniAxisChart series={series} metric={shown}/>
       }
     </div>

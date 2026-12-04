@@ -1,9 +1,12 @@
 import { usePromInstant, Q, scalar, allSeries } from '../hooks/usePrometheus.js'
 import { useDevices } from '../hooks/useDevices.js'
+import { useTr } from '../store/index.jsx'
+// v1.79.0: English by default, translated through tr() (i18n/tr.js)
 
 const GRAFANA_SOC = '/grafana/d/ioxg69q/security?kiosk=tv&theme=dark'
 
 function StatusBanner({ allUp, localThreats }) {
+  const tr = useTr()
   const ok = allUp && localThreats === 0
   return (
     <div className="hp-card hp-card--elevated" style={{
@@ -14,10 +17,10 @@ function StatusBanner({ allUp, localThreats }) {
       <div style={{ fontSize: 32 }}>{ok ? '🛡️' : '⚠️'}</div>
       <div>
         <div style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: ok ? 'var(--ok)' : 'var(--warn)' }}>
-          {ok ? 'Votre maison est protégée' : 'Activité à vérifier'}
+          {ok ? tr('Your home is protected') : tr('Activity to check')}
         </div>
         <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text2)' }}>
-          {allUp ? 'Tous les systèmes de sécurité sont actifs' : 'Un service de sécurité est arrêté'}
+          {allUp ? tr('Every security service is running') : tr('A security service is stopped')}
         </div>
       </div>
     </div>
@@ -25,6 +28,7 @@ function StatusBanner({ allUp, localThreats }) {
 }
 
 function DevicesSummary() {
+  const tr = useTr()
   const { devices, loading, counts } = useDevices(30000)
   if (loading && !devices.length) return null
 
@@ -39,16 +43,16 @@ function DevicesSummary() {
 
   return (
     <div className="hp-card" style={{ marginTop: 'var(--sp-4)', padding: 'var(--sp-5)' }}>
-      <div className="hp-eyebrow" style={{ marginBottom: 'var(--sp-3)' }}>Appareils connectés</div>
+      <div className="hp-eyebrow" style={{ marginBottom: 'var(--sp-3)' }}>{tr('Connected devices')}</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-3)' }}>
         <span style={{ fontSize: 24 }}>{allGood ? '✅' : '⚠️'}</span>
         <div>
           <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>
-            {active}/{total} appareils connectés en sécurité
+            {tr('{active}/{total} devices connected securely', { active, total })}
           </div>
           {expiringSoon.length > 0 && (
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>
-              {expiringSoon.length} certificat(s) à renouveler bientôt
+              {tr('{n} certificate(s) to renew soon', { n: expiringSoon.length })}
             </div>
           )}
         </div>
@@ -58,6 +62,7 @@ function DevicesSummary() {
 }
 
 export function SecurityTab() {
+  const tr = useTr()
   const svcs  = usePromInstant(Q.secServices, 30000)
   const local = usePromInstant(Q.bansLocal,   60000)
 
@@ -70,10 +75,10 @@ export function SecurityTab() {
       <StatusBanner allUp={allUp} localThreats={localThreats} />
 
       <div className="hp-card" style={{ marginTop: 'var(--sp-4)', padding: 'var(--sp-5)', textAlign: 'center' }}>
-        <div className="hp-eyebrow">Tentatives bloquées cette semaine</div>
+        <div className="hp-eyebrow">{tr('Attempts blocked this week')}</div>
         <div className="hp-kpi-value--hero" style={{ marginTop: 8 }}>{localThreats}</div>
         <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 4 }}>
-          Depuis votre réseau uniquement — n'inclut pas la protection communautaire mondiale
+          {tr('From your network only: the worldwide community blocklist is not counted')}
         </div>
       </div>
 
@@ -83,7 +88,7 @@ export function SecurityTab() {
         display: 'block', marginTop: 'var(--sp-4)', textAlign: 'center', padding: 'var(--sp-3)',
         borderRadius: 'var(--r-md)', border: '0.5px solid var(--border)', color: 'var(--text2)', textDecoration: 'none',
       }}>
-        Voir le détail technique →
+        {tr('Technical details')} →
       </a>
     </div>
   )

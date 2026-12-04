@@ -5,9 +5,9 @@ import { useComfortScoreDaily } from '../hooks/useComfortScore.js'
 // 30 times, without saying whether the overall trend is improving).
 export function ComfortMonthChart({ days=30, height=180 }) {
   const { daily, loading } = useComfortScoreDaily(days)
-  if (loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Chargement…</div>
+  if (loading) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Loading…</div>
   const valid = daily.filter(d => d.score != null)
-  if (!valid.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Pas assez de données</div>
+  if (!valid.length) return <div style={{ height, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>Not enough data</div>
 
   const W = 600, PAD = { left:36, right:8, top:12, bottom:24 }
   const pw = W - PAD.left - PAD.right, ph = height - PAD.top - PAD.bottom

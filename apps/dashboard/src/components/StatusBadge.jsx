@@ -2,7 +2,7 @@ const META = {
   active:    { label: 'Actif',      bg: 'color-mix(in srgb, var(--ok) 18%, transparent)',     color: 'var(--ok)' },
   seen:      { label: 'Vu',         bg: 'color-mix(in srgb, var(--accent-vivid) 18%, transparent)', color: 'var(--accent-vivid)' },
   suspended: { label: 'Suspendu',   bg: 'color-mix(in srgb, var(--danger) 18%, transparent)',  color: 'var(--danger)' },
-  pre_registered: { label: 'Pré-enregistré', bg: 'color-mix(in srgb, var(--info) 18%, transparent)', color: 'var(--info)' },
+  pre_registered: { label: 'Pre-registered', bg: 'color-mix(in srgb, var(--info) 18%, transparent)', color: 'var(--info)' },
   bootstrapped:   { label: 'Bootstrap',      bg: 'color-mix(in srgb, var(--warn) 18%, transparent)', color: 'var(--warn)' },
 }
 

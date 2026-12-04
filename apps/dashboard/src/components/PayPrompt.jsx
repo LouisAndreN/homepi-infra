@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useStore } from '../store/index.jsx'
+import { useStore, useTr } from '../store/index.jsx'
 import { duePayments, withAmount } from '../energy/income.js'
 import { dueBills, withBill } from '../energy/bills.js'
 import { waterPeriodOf } from '../energy/tariff.js'
@@ -11,6 +11,7 @@ import { waterPeriodOf } from '../energy/tariff.js'
 // v1.69.0: then the bills to enter (energy/bills.js: gas every month, and every category paid on paper), one at a
 // time the same way, saved in the active contract on the Pi.
 export function PayPrompt() {
+  const tr = useTr()   // v1.79.0
   const { income, setIncome, activeContract, updateContract, contractSync } = useStore()
   const [later, setLater] = useState(() => { try { return JSON.parse(sessionStorage.getItem('homepi_pay_later') || '[]') } catch { return [] } })
   const [value, setValue] = useState('')
@@ -34,16 +35,16 @@ export function PayPrompt() {
     <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap', padding: 'var(--sp-1) var(--sp-4)',
       background: 'var(--bg2)', borderBottom: '0.5px solid var(--border)', fontSize: 'var(--fs-sm)' }}>
       <span aria-hidden="true">{p.bill ? '🧾' : '💴'}</span>
-      {p.bill ? <span><b>{p.label}</b> bill: amount?</span>
-        : <span><b>{p.label}</b> <span style={{ color: 'var(--text3)' }}>paid {when}</span>: amount received?</span>}
+      {p.bill ? <span><b>{p.label}</b> {tr('bill: amount?')}</span>
+        : <span><b>{p.label}</b> <span style={{ color: 'var(--text3)' }}>{tr('paid {when}', { when })}</span>: {tr('amount received?')}</span>}
       <input inputMode="numeric" value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save() }}
-        placeholder="¥" aria-label={p.bill ? `Bill amount for ${p.label}` : `Amount received for ${p.label}`}
+        placeholder="¥" aria-label={p.bill ? tr('Bill amount for {label}', { label: p.label }) : tr('Amount received for {label}', { label: p.label })}
         style={{ width: 120, padding: '3px 8px', borderRadius: 'var(--r-sm)', border: '0.5px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontFamily: 'var(--mono)' }} />
       <button onClick={save} disabled={!(amount > 0)} className="hp-focus-visible"
-        style={{ padding: '3px 10px', borderRadius: 'var(--r-sm)', border: 'none', background: amount > 0 ? 'var(--accent)' : 'var(--bg3)', color: amount > 0 ? '#fff' : 'var(--text3)', fontWeight: 600, cursor: amount > 0 ? 'pointer' : 'default' }}>Save</button>
+        style={{ padding: '3px 10px', borderRadius: 'var(--r-sm)', border: 'none', background: amount > 0 ? 'var(--accent)' : 'var(--bg3)', color: amount > 0 ? '#fff' : 'var(--text3)', fontWeight: 600, cursor: amount > 0 ? 'pointer' : 'default' }}>{tr('Save')}</button>
       <button onClick={() => setLater(l => [...l, p.key])} className="hp-focus-visible"
-        style={{ padding: '3px 8px', border: 'none', background: 'none', color: 'var(--text3)', cursor: 'pointer' }}>Later</button>
-      {due.length > 1 && <span style={{ color: 'var(--warn)', fontSize: 'var(--fs-xs)' }}>{due.length - 1} more missing</span>}
+        style={{ padding: '3px 8px', border: 'none', background: 'none', color: 'var(--text3)', cursor: 'pointer' }}>{tr('Later')}</button>
+      {due.length > 1 && <span style={{ color: 'var(--warn)', fontSize: 'var(--fs-xs)' }}>{tr('{n} more missing', { n: due.length - 1 })}</span>}
     </div>
   )
 }

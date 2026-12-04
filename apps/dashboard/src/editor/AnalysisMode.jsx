@@ -125,13 +125,13 @@ export function AnalysisPanel({ selectionRect, sensors, onClose }) {
       </div>
 
       <div style={{fontSize:11,color:'var(--text3)',marginBottom:'var(--sp-3)'}}>
-        {includedSensors.length} capteur{includedSensors.length>1?'s':''} détecté{includedSensors.length>1?'s':''} dans la sélection
+        {includedSensors.length} sensor{includedSensors.length>1?'s':''} found in the selection
         {includedSensors.length>0 && <span style={{display:'block',marginTop:2,fontFamily:'var(--mono)'}}>{includedSensors.map(s=>s.deviceId).join(', ')}</span>}
       </div>
 
       {includedSensors.length === 0 ? (
         <div style={{fontSize:12,color:'var(--text3)',textAlign:'center',padding:'var(--sp-4) 0'}}>
-          Aucun capteur dans cette zone — élargis la sélection.
+          No sensor in this area: widen the selection.
         </div>
       ) : (
         <>
@@ -142,7 +142,7 @@ export function AnalysisPanel({ selectionRect, sensors, onClose }) {
                   color: score==null?'var(--text3)':score>=85?'var(--ok)':score>=60?'var(--warn)':'var(--danger)'}}>
                   {score!=null?`${score.toFixed(0)}%`:'—'}
                 </div>}
-            <div style={{fontSize:10,color:'var(--text3)'}}>confort sur la période sélectionnée</div>
+            <div style={{fontSize:10,color:'var(--text3)'}}>comfort over the selected period</div>
           </div>
           <AnalysisTimeWindow totalRangeMs={totalRangeMs} windowStart={windowStart} windowMs={windowMs}
             onChange={(s,m)=>{setWindowStart(s);setWindowMs(m)}} loading={loading}/>

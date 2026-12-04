@@ -52,7 +52,7 @@ export function normalizeValue(metric, value) {
 
 export const METRIC_DOMAIN = { temperature:[15,32], humidity:[0,100], co2:[400,1500], lux:[0,150] }
 export const METRIC_UNIT  = { temperature:'°C', humidity:'%', co2:'ppm', lux:'lx', iaq:'', pressure:'hPa' }
-export const METRIC_LABEL = { temperature:'Température', humidity:'Humidité', co2:'CO₂', lux:'Luminosité', iaq:'IAQ', pressure:'Pression' }
+export const METRIC_LABEL = { temperature:'Temperature', humidity:'Humidity', co2:'CO₂', lux:'Light', iaq:'IAQ', pressure:'Pressure' }
 
 // Fixed palette per metric for series identity in multi-line charts
 // (NormalizedMultiChart), distinct from statusColorForValue (which encodes a

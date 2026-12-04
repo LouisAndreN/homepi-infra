@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStore, useT } from '../store/index.jsx'
+import { useStore, useT, useTr } from '../store/index.jsx'
 import { LANGUAGES }      from '../i18n/index.js'
 import { HomeLocation } from '../components/HomeLocation.jsx'
 import { OfflineSettings } from '../components/OfflineSettings.jsx'
@@ -9,6 +9,7 @@ import { DemoSettings } from '../components/DemoSettings.jsx'
 export function SettingsTab(){
   const {state,setSettingsBulk,presenting}=useStore()
   const t=useT()
+  const tr=useTr()   // v1.79.0
 
   // Local draft — only committed on Apply
   const [draft,setDraft]=useState({...state.settings})
@@ -38,15 +39,14 @@ export function SettingsTab(){
     <div style={{height:'100%',overflow:'auto',padding:'var(--sp-5) var(--sp-6)'}}>
 
       <div className="hp-card" style={{fontSize:'var(--fs-sm)',color:'var(--text3)',marginBottom:'var(--sp-4)',padding:'var(--sp-2) var(--sp-3)'}}>
-        Changes are applied only when you click <strong style={{color:'var(--text)'}}>Apply changes</strong>.
-        Utility contracts are managed in the <strong style={{color:'#BA7517'}}>Energy</strong> tab.
+        {tr('Changes are applied only when you click Apply changes. Utility contracts are managed in the Energy tab.')}
       </div>
 
       {/* General */}
       <div style={{marginBottom:'var(--sp-6)'}}>
-        <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>General</div>
+        <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>{tr('General')}</div>
 
-        <Row label={t.settings.language} sub="Applies instantly without reload">
+        <Row label={t.settings.language} sub={tr('Applies instantly without reload')}>
           <select style={S} value={draft.language} onChange={e=>set('language',e.target.value)}>
             {Object.entries(LANGUAGES).map(([k,v])=><option key={k} value={k}>{v}</option>)}
           </select>
@@ -67,19 +67,19 @@ export function SettingsTab(){
         <DemoSettings/>
         <OfflineSettings S={S}/>
 
-        <Row label="Chart text size" sub="Text in the charts (values, axes, legends, weather); kept on this device">
+        <Row label={tr('Chart text size')} sub={tr('Text in the charts (values, axes, legends, weather); kept on this device')}>
           <select style={S} value={draft.chartText ?? 1.3} onChange={e=>set('chartText',parseFloat(e.target.value))}>
-            {[[1,'Small'],[1.3,'Medium'],[1.6,'Large'],[2,'Extra large']].map(([k,v])=><option key={k} value={k}>{v}</option>)}
+            {[[1,'Small'],[1.3,'Medium'],[1.6,'Large'],[2,'Extra large']].map(([k,v])=><option key={k} value={k}>{tr(v)}</option>)}
           </select>
         </Row>
 
-        <Row label={t.settings.refreshInterval} sub="How often metrics refresh">
+        <Row label={t.settings.refreshInterval} sub={tr('How often metrics refresh')}>
           <input type="number" min="5" max="300" style={{...S,minWidth:80}} value={draft.refreshInterval} onChange={e=>set('refreshInterval',parseInt(e.target.value)||15)}/>
         </Row>
 
-        <Row label={t.settings.defaultWindow} sub="Default chart time window">
+        <Row label={t.settings.defaultWindow} sub={tr('Default chart time window')}>
           <select style={S} value={draft.defaultTimeWindow} onChange={e=>set('defaultTimeWindow',e.target.value)}>
-            {[['h24','24h'],['d3','3 days'],['w1','1 week'],['m1','1 month'],['m3','3 months'],['y1','1 year']].map(([k,v])=><option key={k} value={k}>{v}</option>)}
+            {[['h24','24h'],['d3','3 days'],['w1','1 week'],['m1','1 month'],['m3','3 months'],['y1','1 year']].map(([k,v])=><option key={k} value={k}>{tr(v)}</option>)}
           </select>
         </Row>
       </div>
@@ -91,7 +91,7 @@ export function SettingsTab(){
 
       {/* Home location (weather): saved on the Pi at once, resolved locally; v1.77.0: hidden in presentation mode */}
       {!presenting&&<div style={{marginBottom:'var(--sp-6)'}}>
-        <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>Home location (weather)</div>
+        <div className="hp-eyebrow" style={{marginBottom:'var(--sp-3)',paddingBottom:'var(--sp-1)',borderBottom:'0.5px solid var(--border)'}}>{tr('Home location (weather)')}</div>
         <HomeLocation/>
       </div>}
 

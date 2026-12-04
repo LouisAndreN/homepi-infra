@@ -1,3 +1,4 @@
+import { translate } from '../i18n/tr.js'
 import { isDemo } from '../demo/mode.js'
 import { usePresentation, presentedContract } from '../presentation.js'
 import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState } from 'react'
@@ -146,6 +147,12 @@ export function useStore(){
 }
 
 // Reactive translation hook — re-renders automatically when language changes
+// v1.79.0: tr('English text', vars) in the language of the settings (i18n/tr.js); English by default
+export function useTr(){
+  const lang=useContext(StoreContext)?.state?.settings?.language||'en'
+  return useCallback((text,vars)=>translate(lang,text,vars),[lang])
+}
+
 export function useT(){
   const ctx=useContext(StoreContext)
   return getTranslations(ctx?.state?.settings?.language)

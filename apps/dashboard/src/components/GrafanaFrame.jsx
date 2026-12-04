@@ -22,7 +22,7 @@ export function GrafanaFrame({ dash }) {
             animation: 'spin 0.8s linear infinite',
           }}/>
           <span style={{ fontSize: 12, color: 'var(--text2)' }}>
-            Chargement {dash.label}…
+            Loading {dash.label}…
           </span>
         </div>
       )}

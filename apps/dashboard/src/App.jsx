@@ -1,7 +1,7 @@
 import { DemoBanner } from './components/DemoBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
 import { useState, useRef, useEffect } from 'react'
-import { StoreProvider, useStore, useT } from './store/index.jsx'
+import { StoreProvider, useStore, useT, useTr } from './store/index.jsx'
 // import { SystemTab }    from './tabs/SystemTab.jsx'
 import { SecurityTab }  from './tabs/SecurityTab.jsx'
 import { SensorsTab }   from './tabs/SensorsTab.jsx'
@@ -196,13 +196,14 @@ function RefreshButton({ label }){
 }
 
 function NewVersionBanner(){
+  const tr = useTr()
   if (!useNewVersion()) return null
   return (
     <div role="status" style={{ position:'fixed', left:'50%', bottom:'calc(58px + env(safe-area-inset-bottom, 0px))', transform:'translateX(-50%)', zIndex:900,
       display:'flex', alignItems:'center', gap:'var(--sp-3)', padding:'var(--sp-2) var(--sp-3)', borderRadius:'var(--r-md, 10px)',
       background:'var(--bg2)', border:'0.5px solid var(--accent-vivid)', boxShadow:'var(--shadow-3)', fontSize:'var(--fs-sm)' }}>
-      <span>A new dashboard version is deployed (running {APP_VERSION}).</span>
-      <RefreshButton label="Reload"/>
+      <span>{tr('A new dashboard version is deployed (running {v}).', { v: APP_VERSION })}</span>
+      <RefreshButton label={tr('Reload')}/>
     </div>
   )
 }
@@ -210,13 +211,14 @@ function NewVersionBanner(){
 // ─── Top bar: the tab you are on, the release, reload, sign out ───────────
 // Routines (v1.47.0): in the top bar on every tab, beside the release; edited here, followed by every view
 function RoutinesButton(){
+  const tr = useTr()
   const [routines, setRoutines] = useRoutines()
   const [open, setOpen] = useState(false)
   const n = routines.filter(r => r.enabled !== false).length
   return (<>
-    <button onClick={() => setOpen(true)} className="hp-focus-visible" aria-label="Routines" title={`Routines${n ? ` (${n} declared)` : ''}`}
+    <button onClick={() => setOpen(true)} className="hp-focus-visible" aria-label={tr('Routines')} title={n ? tr('Routines ({n} declared)', { n }) : tr('Routines')}
       style={{ flexShrink:0, padding:'var(--sp-1) var(--sp-3)', borderRadius:'var(--r-sm)', fontSize:'var(--fs-xs)', fontWeight:600, border:'0.5px solid var(--border)', background:'var(--bg2)', color:'var(--text2)', cursor:'pointer' }}>
-      <span aria-hidden="true">⏱</span><span className="hp-act-label"> Routines{n ? ` (${n})` : ''}</span></button>
+      <span aria-hidden="true">⏱</span><span className="hp-act-label"> {tr('Routines')}{n ? ` (${n})` : ''}</span></button>
     {open && createPortal(<Modal onClose={() => setOpen(false)}>
       <RoutinesEditor routines={routines} onSaved={d => setRoutines(d.routines || [])} onClose={() => setOpen(false)} />
     </Modal>, document.body)}
@@ -228,18 +230,19 @@ function RoutinesButton(){
 // to the login. Two taps within 3 s, so a stray tap on the tablet does not cost a new 2FA login.
 const LOGOUT_URL = `https://auth.homepi.internal/logout?rd=${encodeURIComponent('https://homepi.internal/')}`
 function LogoutButton(){
+  const tr = useTr()
   const [armed, setArmed] = useState(false)
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t) }, [armed])
   return (
     <button onClick={() => armed ? window.location.assign(LOGOUT_URL) : setArmed(true)} className="hp-focus-visible"
-      aria-label={armed ? 'Tap again to sign out' : 'Sign out'} title={armed ? 'Tap again to sign out' : 'Sign out of HomePi (Authelia)'}
+      aria-label={armed ? tr('Tap again to sign out') : tr('Sign out')} title={armed ? tr('Tap again to sign out') : tr('Sign out of HomePi (Authelia)')}
       style={{ flexShrink:0, padding:'var(--sp-1) var(--sp-3)', borderRadius:'var(--r-sm)', fontSize:'var(--fs-xs)', fontWeight:600,
         border:`0.5px solid ${armed ? 'var(--danger)' : 'var(--border)'}`, background:'var(--bg2)',
         color: armed ? 'var(--danger)' : 'var(--text2)', cursor:'pointer', whiteSpace:'nowrap' }}>
       {/* drawn, not the ⏻ character (v1.55.0): Android and Windows fonts lack it and showed a rectangle */}
       <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" style={{ verticalAlign: '-2px' }}>
         <path d="M12 3v8" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" /></svg>
-      <span className="hp-act-label"> Sign out</span>{armed && '?'}</button>
+      <span className="hp-act-label"> {tr('Sign out')}</span>{armed && '?'}</button>
   )
 }
 
@@ -351,6 +354,8 @@ function AppInner(){
     setSeen(s=>ids.every(id=>s.has(id))?s:new Set([...s,...ids])) },[tab,landscape]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
+  // v1.79.0: the page's language follows the setting (screen readers, fonts)
+  useEffect(() => { document.documentElement.setAttribute('lang', state.settings.language || 'en') }, [state.settings.language])
 
   // First visit on an orientation: the pages nudge once along the axis that changes the main tab, then the
   // Energy pages along theirs, to show that they can be swiped (remembered per orientation on this device;
