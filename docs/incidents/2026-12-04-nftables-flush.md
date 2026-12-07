@@ -24,7 +24,7 @@ same flush in the unit's `ExecStop` had not been noticed.
 | 11-29 17:03 | Last boot; the bouncer starts and creates its tables |
 | 12-04 06:41:10 | unattended-upgrades: `nftables` and `libnftables1` upgraded; `nftables.service` restarted; ruleset flushed |
 | 07:13 | `GitopsCheckFailing` (warning) fires: the hourly check-mode run fails on `homepi-crowdsec-check` (`FAIL nftables sets: missing`) |
-| 07:23 | `SystemdUnitFailed` (warning) fires, until 20:03 (unit to identify, below) |
+| 07:23 | `SystemdUnitFailed` (warning) fires, until 20:03: the unit is `homepi-gitops@check.service`, the same failing check (Prometheus `node_systemd_unit_state`, read 2026-12-07) |
 | 19:58 | v1.74.0 to v1.80.0 pushed in one go; the apply of v1.74.0 fails on the same check |
 | 20:15, 20:26 | The apply of v1.80.0 fails twice on the same check; `GitopsApplyFailing` (critical) from 20:21 |
 | 20:28 | `GitopsTagHeld`: v1.80.0 is no longer retried |
@@ -63,6 +63,7 @@ Alertmanager delivered 46 Slack notifications over the day, none failed.
 | `homepi-firewall-metrics` every minute: one gauge per table and owner, the CrowdSec sets, whether a stop would flush | done, v1.81.0 |
 | `FirewallTableMissing` (critical, 5 min), `FirewallCrowdsecSetsMissing` (critical), `FirewallStopFlushes`, `FirewallMetricsStale`; promtool test `firewall_test.yml` replays this morning | done, v1.81.0 |
 | Runbook `network.md`: repair without `docker`, the drop-in explained | done, v1.81.0 |
-| Identify the unit behind `SystemdUnitFailed` from 07:23 to 20:03 and whether it was a consequence | open |
+| Identify the unit behind `SystemdUnitFailed` from 07:23 to 20:03: `homepi-gitops@check.service` (and `homepi-gitops@apply.service` from 20:20), no other unit failed; a consequence, and the same cause reported twice | done, 2026-12-07 |
+| Inhibit `SystemdUnitFailed` for `homepi-gitops@*` while `GitopsCheckFailing` or `GitopsApplyFailing` fires, so one cause gives one alert (Alertmanager inhibit rule, four scenarios in `inhibit-test`) | done, v1.85.0 |
 | Stop the permanent warnings: `notify: once` on `...BudgetExhausted` and `ThirdPartyUpgradesPending` (Slack when they start, end, and weekly); the budget policy enforced by `scripts/slo-gate` before each release commit instead of by repeated warnings (`docs/adr/0003-error-budget-freeze-scope.md`) | done, v1.83.0 |
 | Apply the pending third-party upgrades (`apt list --upgradable`, `docs/runbooks/apt.md`) so `ThirdPartyUpgradesPending` resolves | open |

@@ -23,11 +23,22 @@ F=${1:-}; DRY=${2:-}
 log() { echo "$(date -Is) [$F] $*" | tee -a "$LOG"; }
 die() { log "ERROR: $*"; exit 1; }
 audit() { dpkg --audit 2>/dev/null | grep -cE '^ [a-z]'; }
+# Every apt and dpkg run (v1.85.0): no terminal and no needrestart. With a terminal (ssh -t), needrestart
+# waited for an answer nobody saw (its dialog is not in the log) until the 900 s timeout killed apt, on
+# 2026-12-07 for grafana and alloy, twice each (install, then rollback). This script restarts and checks
+# the services itself. A timeout is logged as such.
+quiet_apt() {
+  local t=$1; shift
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=a timeout "$t" "$@" < /dev/null >> "$LOG" 2>&1
+  local rc=$?
+  [ "$rc" = 124 ] && log "timed out after ${t} s: $*"
+  return "$rc"
+}
 # Finish a half-configured dpkg once; true when dpkg is clean afterwards
 settle() {
   [ "$(audit)" = 0 ] && return 0
   log "dpkg half-configured: running dpkg --configure -a"
-  DEBIAN_FRONTEND=noninteractive timeout 600 dpkg --configure -a >> "$LOG" 2>&1
+  quiet_apt 600 dpkg --configure -a
   [ "$(audit)" = 0 ]
 }
 # Run a homepi-gitops-sync mode and print its last line; wait while another run holds the lock
@@ -84,7 +95,7 @@ timeout 1200 systemctl start homepi-backup@state.service || die "state backup fa
 ok=1
 for spec in $PLAN; do
   log "installing $spec"
-  DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q --only-upgrade -o Dpkg::Options::=--force-confold "$spec" >> "$LOG" 2>&1 || { log "apt-get install $spec failed"; ok=0; break; }
+  quiet_apt 900 apt-get install -y -q --only-upgrade -o Dpkg::Options::=--force-confold "$spec" || { log "apt-get install $spec failed"; ok=0; break; }
   sleep 5
 done
 # The checks count only data that arrived after the install (flow checks)
@@ -109,7 +120,7 @@ for p in ${PKGS[$F]}; do
   d=$(ls "$R"/"${p}"_*.deb 2> /dev/null | head -1)
   [ -n "$d" ] || { log "ERROR: no kept package for $p"; continue; }
   [ "$(dpkg-query -W -f '${Version}' "$p" 2>/dev/null)" = "${OLD[$p]}" ] && continue
-  DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q --allow-downgrades -o Dpkg::Options::=--force-confold "$d" >> "$LOG" 2>&1 || log "apt-get reported an error while reinstalling $p"
+  quiet_apt 900 apt-get install -y -q --allow-downgrades -o Dpkg::Options::=--force-confold "$d" || log "apt-get reported an error while reinstalling $p"
   sleep 5
 done
 settle || true

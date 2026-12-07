@@ -28,3 +28,15 @@ packagecloud source; the release block printed the errors without stopping. Both
 packagecloud; an hour later both answered 200 from the Pi and the laptop and apt-get update was
 clean, so it was a transient outage and no source or key changed. The release blocks now have to
 stop on any Err or E line.
+
+## homepi-upgrade and needrestart (v1.85.0)
+
+On 2026-12-07 `homepi-upgrade grafana` and `homepi-upgrade alloy`, run through `ssh -t`, each hung twice for
+exactly 900 s (install, then rollback) right after "Restarting ... OK": with a terminal, Ubuntu's
+`needrestart` (apt hook `99needrestart`) asked which services to restart in a dialog that was not in the log,
+until the timeout killed apt. The rollback worked and dpkg stayed clean. Run again with
+`NEEDRESTART_SUSPEND=1` and no terminal, all three families passed in one to two minutes. Every apt and dpkg
+call of `homepi-upgrade` now goes through `quiet_apt`: no terminal (`< /dev/null`), `NEEDRESTART_SUSPEND=1`,
+and a timeout logged as "timed out after N s" instead of a bare failure. The script restarts and checks the
+services itself, so needrestart has nothing to add there.
+

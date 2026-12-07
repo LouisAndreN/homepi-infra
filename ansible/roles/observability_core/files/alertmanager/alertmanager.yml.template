@@ -99,6 +99,13 @@ inhibit_rules:
     target_matchers:
       - alertname =~ "SystemdUnitFailed|SystemdServiceRestartLoop"
     equal: ['name']
+  # A failing GitOps run is already GitopsCheckFailing or GitopsApplyFailing, which say what failed: its
+  # unit failed too is the same cause told twice (2026-12-04, docs/incidents/2026-12-04-nftables-flush.md)
+  - source_matchers:
+      - alertname =~ "GitopsCheckFailing|GitopsApplyFailing"
+    target_matchers:
+      - alertname = SystemdUnitFailed
+      - name =~ "homepi-gitops@.+[.]service"
   # Prometheus reads the device registry metrics on 127.0.0.1:3001: nginx, then homepi-api.service
   - source_matchers:
       - alertname = NginxDown
