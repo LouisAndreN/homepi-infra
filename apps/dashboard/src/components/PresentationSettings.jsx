@@ -34,7 +34,7 @@ export function PresentationSettings({ S }) {
         <div>
           <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text2)' }}>{tr('Presentation mode')} {on && <span style={{ color: 'var(--ok)', fontWeight: 700 }}>· {tr('on')}</span>}</div>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2, maxWidth: 520 }}>
-            {tr('To show this device to others: income, savings, the account, the rent and the subscriptions are hidden, as are the home location, the contract editor and the prompts. Energy, bills of the utilities and the system stay. This device only; nothing changes on the Pi.')}
+            {tr('To show this device to others: the real system (energy in kWh, sensors, system, security), every amount in yen as ¥•••• and the charts in yen drawn from sample amounts; the home location, the contract editor and the prompts are hidden. This device only; nothing changes on the Pi.')}
             {' '}{mode === 'none' ? tr('Leaving it is not protected: turn the offline copy on to protect it.') : tr("Leaving it asks for this device's unlock.")}</div>
         </div>
         {!on ? <button style={btn} onClick={() => { setMsg(''); setPresenting(true) }}>{tr('Turn on')}</button>

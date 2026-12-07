@@ -1,7 +1,8 @@
 import { translate, setLanguage } from '../i18n/tr.js'
 import { isDemo } from '../demo/mode.js'
-import { usePresentation, presentedContract } from '../presentation.js'
-import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState } from 'react'
+import { usePresentation, presentedMoney } from '../presentation.js'
+import { setMoneyMasked } from '../money.js'
+import { createContext, useContext, useReducer, useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { getTranslations } from '../i18n/index.js'
 import { API_BASE } from '../config.js'
 
@@ -130,12 +131,15 @@ export function StoreProvider({children}){
   const setActiveContract = useCallback(id=>mutate({type:'SET_ACTIVE_CONTRACT',id}),[])
   const setIncome         = useCallback(income=>mutate({type:'SET_INCOME',income}),[])          // eslint-disable-line react-hooks/exhaustive-deps
   const realContract        = state.contracts.list.find(c=>c.id===state.contracts.activeId)||state.contracts.list[0]||DEFAULT_CONTRACT
-  // v1.77.0: presentation mode (presentation.js): the screens get no income and a contract without rent and subscriptions
+  // v1.77.0: presentation mode (presentation.js); v1.84.0: the money is sample, every yen figure ¥••••
   const presenting        = usePresentation() && !isDemo()   // v1.78.0: the demo's data are not personal
-  const activeContract    = presenting ? presentedContract(realContract) : realContract
+  // v1.84.0: in presentation the money is the demo's sample (presentation.js), and every yen figure reads ¥•••• (money.js)
+  const sample            = useMemo(() => presenting ? presentedMoney() : null, [presenting])
+  setMoneyMasked(presenting)
+  const activeContract    = presenting ? sample.contract : realContract
 
   return(
-    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync,income:presenting?null:state.contracts.income,setIncome:presenting?(()=>{}):setIncome,presenting}}>
+    <StoreContext.Provider value={{state,setSetting,setSettingsBulk,setEditorSetting,addContract,updateContract,deleteContract,setActiveContract,activeContract,contractSync:sync,income:presenting?sample.income:state.contracts.income,setIncome:presenting?(()=>{}):setIncome,presenting}}>
       {children}
     </StoreContext.Provider>
   )

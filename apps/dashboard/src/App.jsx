@@ -1,5 +1,6 @@
 import { tr } from './i18n/tr.js'   // v1.80.0: translated texts
 import { DemoBanner } from './components/DemoBanner.jsx'
+import { PresentationBanner } from './components/PresentationBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
 import { useState, useRef, useEffect } from 'react'
 import { StoreProvider, useStore, useT, useTr } from './store/index.jsx'
@@ -461,6 +462,8 @@ function AppInner(){
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           {/* v1.78.0: on every screen while the data are samples */}
           <DemoBanner/>
+          {/* v1.84.0: the single mode to show the dashboard: real system, money hidden */}
+          <PresentationBanner/>
           <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
           {/* v1.77.0: no salary or bill prompts in presentation mode */}
           {!presenting && <PayPrompt/>}

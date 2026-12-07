@@ -13,6 +13,7 @@ import { ComfortMonthChart } from '../components/ComfortMonthChart.jsx'
 import { AnalysisPanel } from './AnalysisPanel.jsx'
 import { detectZones, assignSensorsToZones } from './zoneDetection.js'
 import { zoneColor, zoneKey } from '../energy/zoneColors.js'
+import { MASK, moneyMasked } from '../money.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const CM_PER_PX=2
@@ -1006,7 +1007,7 @@ function NavDetailPanel({ el, activeContract, onClose, rangeKey='h24', cursorTs=
       <div data-widget-interactive="1">
         {isApp&&(
           <div style={{background:'var(--bg3)',borderRadius:'var(--r-sm)',padding:'var(--sp-2) var(--sp-3)',marginBottom:'var(--sp-2)'}}>
-            {[['Daily',`¥${Math.round(costDay)}`],['Monthly',`¥${Math.round(costDay*30)}`]].map(([l,v])=>(
+            {[['Daily',moneyMasked()?MASK:`¥${Math.round(costDay)}`],['Monthly',moneyMasked()?MASK:`¥${Math.round(costDay*30)}`]].map(([l,v])=>(
               <div key={l} style={{display:'flex',justifyContent:'space-between',fontSize:'var(--fs-sm)',marginBottom:3}}>
                 <span style={{color:'var(--text3)'}}>{l}</span>
                 <span style={{fontFamily:'var(--mono)',color:'var(--text)',fontWeight:700}}>{v}</span>

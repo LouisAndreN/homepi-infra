@@ -497,4 +497,7 @@ export const JA = {
   "All": "すべて",
   "This device cannot derive a key from its fingerprint or screen lock (WebAuthn PRF): keep the PIN on this device": "この端末は指紋や画面ロックから鍵を作れません（WebAuthn PRF 非対応）。この端末ではPINを使ってください",
   "Android could not create the key. Check: Google as the preferred password service, a screen lock (PIN, pattern or password), Chrome and Google Play services up to date. Otherwise keep the PIN on this device.": "Androidが鍵を作成できませんでした。確認してください：優先するパスワードサービスをGoogleに設定、画面ロック（PIN・パターン・パスワード）の設定、ChromeとGoogle Playサービスの更新。それでもだめな場合は、この端末ではPINを使ってください。",
+  "Presentation · live system · amounts hidden, charts in yen drawn from sample amounts": "プレゼンテーション · 実システム · 金額は非表示、円のグラフはサンプル金額",
+  "To show this device to others: the real system (energy in kWh, sensors, system, security), every amount in yen as ¥•••• and the charts in yen drawn from sample amounts; the home location, the contract editor and the prompts are hidden. This device only; nothing changes on the Pi.": "他の人に見せるためのモード：実システム（kWhのエネルギー、センサー、システム、セキュリティ）はそのまま、円の金額はすべて¥••••、円のグラフはサンプル金額で表示。自宅の位置、契約エディター、入力の催促は非表示。この端末のみで、Piは変更されません。",
+  "Every screen on generated data (energy, bills, salary, savings, sensors, system), marked DEMO on every screen. Nothing is read from or written to a real home.": "すべての画面が生成データ（エネルギー、請求、給与、貯蓄、センサー、システム）で、各画面にDEMOと表示されます。実際の家のデータは一切読み書きしません。",
 }

@@ -25,6 +25,7 @@ import { dayFeatures, nearest, similarPrediction, similarTotals } from '../energ
 import { monthCumulative } from '../energy/monthCumulative.js'
 import { hourBadges, periodSummary, badgeText, NOTABLE } from '../energy/notable.js'
 import { WEEKDAYS } from '../energy/week.js'
+import { MASK, moneyMasked } from '../money.js'
 
 // Sub-tabs of Energy, in swipe order (App.jsx swipes through them before moving to the next tab)
 export const ENERGY_SUB_TABS = [
@@ -56,7 +57,7 @@ const fluxTime = ms => `time(v: "${new Date(ms).toISOString()}")`
 const isNum = v => v != null && Number.isFinite(v)
 const fmtKwh = (v, digits = 2) => isNum(v) ? `${v.toFixed(digits)} kWh` : '—'
 const fmtW = v => !isNum(v) ? '—' : Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(2)} kW` : `${Math.round(v)} W`
-const fmtYen = v => isNum(v) ? `¥${Math.round(v).toLocaleString()}` : '—'
+const fmtYen = v => isNum(v) ? (moneyMasked() ? MASK : `¥${Math.round(v).toLocaleString()}`) : '—'   // v1.84.0: ¥•••• in presentation
 const fmtHM = m => `${pad2(Math.floor(m / 60) % 24)}:${pad2(Math.floor(m % 60))}`
 const fmtPct = v => isNum(v) ? `${Math.round(v * 100)}%` : '—'
 

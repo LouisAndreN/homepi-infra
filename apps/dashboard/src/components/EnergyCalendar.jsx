@@ -5,6 +5,7 @@ import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { useStore } from '../store/index.jsx'
 import { dailyCosts } from '../energy/tariff.js'
 import { salaryByMonth, savingsOverDays, yearForecast, avgElec, categoryDays, monthTotals } from '../energy/savings.js'
+import { MASK, moneyMasked } from '../money.js'
 
 // GitHub-style calendar of the daily bill over a year: one cell per day, columns are weeks (Monday first).
 // Colour (v1.53.0) = the day's cost, electricity + water (energy/tariff.js dailyCosts), on a continuous scale
@@ -53,7 +54,7 @@ export function seqColor(t) {
   const x = Math.min(1, t) * (STOPS.length - 1), i = Math.min(STOPS.length - 2, Math.floor(x)), f = x - i
   return `rgb(${STOPS[i].map((c, j) => Math.round(c + (STOPS[i + 1][j] - c) * f)).join(',')})`
 }
-const yen = v => `¥${Math.round(v).toLocaleString()}`
+const yen = v => moneyMasked() ? MASK : `¥${Math.round(v).toLocaleString()}`   // v1.84.0: ¥•••• in presentation
 // a category's colour scale (v1.72.0): from a dark tint to its hue
 const DARK = [30, 34, 44]
 const rampColor = (hex, t) => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), f = 0.12 + 0.88 * Math.max(0, Math.min(1, t))
@@ -71,7 +72,7 @@ export function blueColor(t) {
   return `rgb(${BLUE[i].map((c, j) => Math.round(c + (BLUE[i + 1][j] - c) * f)).join(',')})`
 }
 // a change in yen (v1.70.0): sign always shown; colour: better green, 0 white, worse yellow / orange / red by size
-export const fmtDelta = v => { const r = Math.round(v); return r === 0 ? '±¥0' : `${r > 0 ? '+' : '−'}¥${Math.abs(r).toLocaleString()}` }
+export const fmtDelta = v => { if (moneyMasked()) return MASK; const r = Math.round(v); return r === 0 ? '±¥0' : `${r > 0 ? '+' : '−'}¥${Math.abs(r).toLocaleString()}` }
 export function deltaColor(v, goodUp) {
   const r = Math.round(v); if (r === 0) return 'var(--text)'
   if (goodUp ? r > 0 : r < 0) return 'var(--ok)'
@@ -165,7 +166,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
   const mg = series ? { months: monthTotals(series).map(m => ({ ...m, saved: m.v })) } : null, RIGHT = 0, BARS = mg ? Math.round(24 + 9 * k) : 0
   const GW = LEFT + grid.length * (CELL + GAP), GH = TOP + 7 * (CELL + GAP)
   const W = GW + RIGHT, H = GH + BARS
-  const kYen = v => v == null ? '—' : `${v < 0 ? '−' : ''}¥${Math.abs(v) >= 1e4 ? `${Math.round(Math.abs(v) / 1000)}k` : (Math.abs(v) / 1000).toFixed(1) + 'k'}`
+  const kYen = v => v == null ? '—' : moneyMasked() ? MASK : `${v < 0 ? '−' : ''}¥${Math.abs(v) >= 1e4 ? `${Math.round(Math.abs(v) / 1000)}k` : (Math.abs(v) / 1000).toFixed(1) + 'k'}`
   // each month's span in the grid: from its first day's column to its last's; a column shared with the next or the
   // previous month is split in its middle so two bars never overlap
   const monthSpans = useMemo(() => {
