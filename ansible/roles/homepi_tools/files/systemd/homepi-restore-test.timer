@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly restore test, Sunday after the weekly export and its upload
+
+[Timer]
+OnCalendar=Sun *-*-* 05:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

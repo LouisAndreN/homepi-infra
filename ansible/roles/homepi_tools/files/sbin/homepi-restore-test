@@ -1,0 +1,168 @@
+#!/bin/bash
+# homepi-restore-test: weekly restore test on the Pi (ADR 0006, timer homepi-restore-test.timer).
+#
+# Takes the newest native InfluxDB backup and the newest state archive that were uploaded off-site
+# (marker .offsite: S3 holds the same bytes, checked by SHA-256 at upload), verifies their checksums,
+# decrypts them with the Pi's restore-test key (a third recipient, never the laptop or paper key),
+# and proves they restore:
+#   - InfluxDB: `influx restore --full` into a throwaway influxd on 127.0.0.1:18086, then the
+#     buckets, the downsampling task, the original operator token, and the number of temperature
+#     points in iot-hot over the 24 hours before the backup, compared with production;
+#   - state: every required path of the R3 allowlist is in the archive, and the four SQLite
+#     databases pass PRAGMA integrity_check.
+# It never touches production: the throwaway server has its own files and port, and is stopped and
+# removed on exit. Results go to node_exporter (homepi_restore_test_*), alerts in backups.yml.
+# What this cannot prove: that the laptop and paper keys decrypt. homepi-key-drill does that, monthly.
+set -euo pipefail
+umask 077
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+DEST=/mnt/data/backups/homepi
+KEY=/etc/homepi-backup/restore-test.key
+LIB=/usr/local/lib/homepi-restore
+TOKEN_FILE=/var/lib/secrets/influx-operator.token
+METRICS=/var/lib/node_exporter/textfile_collector/homepi_restore_test.prom
+URL=http://127.0.0.1:18086
+LIVE=http://127.0.0.1:8086
+EXPECTED_BUCKETS="iot-hot iot-archives"
+EXPECTED_TASK=downsample_iot_hot_to_archives
+NAME_TAIL='-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}([0-9]{2})?\.tar\.age'
+START=$(date +%s)
+PID=""
+WORK=""
+RAM=""
+
+log() { echo "homepi-restore-test: $*"; }
+
+write_metrics() {
+  local tmp
+  tmp=$(mktemp "$(dirname "$METRICS")/.tmp.XXXXXX")
+  printf '%s\n' "$@" > "$tmp"
+  chmod 0644 "$tmp"
+  mv "$tmp" "$METRICS"
+}
+
+last_success() { sed -n 's/^homepi_restore_test_last_success_timestamp_seconds //p' "$METRICS" 2> /dev/null || true; }
+
+fail() {
+  local last
+  last=$(last_success)
+  log "FAILED: $1"
+  write_metrics \
+    "homepi_restore_test_success 0" \
+    "homepi_restore_test_last_success_timestamp_seconds ${last:-0}" \
+    "homepi_restore_test_last_run_timestamp_seconds $(date +%s)"
+  exit 1
+}
+
+cleanup() {
+  if [ -n "$PID" ]; then kill "$PID" 2> /dev/null || true; wait "$PID" 2> /dev/null || true; fi
+  [ -z "$WORK" ] || rm -rf "$WORK"
+  [ -z "$RAM" ] || rm -rf "$RAM"
+}
+trap cleanup EXIT
+
+# Newest archive of a kind that has an .offsite marker and an intact checksum
+pick() {
+  local f
+  while read -r f; do
+    [ -e "$f.offsite" ] || continue
+    ( cd "$DEST" && sha256sum -c --status "$(basename "$f").sha256" ) || fail "checksum mismatch: $(basename "$f")"
+    echo "$f"
+    return 0
+  done < <(find "$DEST" -maxdepth 1 -regextype posix-extended -regex ".*/$1$NAME_TAIL" -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+  return 1
+}
+
+count_points() {  # URL START STOP: temperature points in iot-hot over [START, STOP)
+  INFLUX_TOKEN=$(cat "$TOKEN_FILE") influx query --host "$1" --org iot-org --raw \
+    "from(bucket: \"iot-hot\") |> range(start: $2, stop: $3) |> filter(fn: (r) => r._field == \"temperature\") |> count() |> group() |> sum()" 2> /dev/null \
+    | awk -F, '$0 !~ /^#/ && NF > 1 {v = $NF} END {print v + 0}'
+}
+
+[ "$EUID" -eq 0 ] || fail "run as root"
+for c in age influx influxd tar sqlite3 curl setpriv; do command -v "$c" > /dev/null || fail "missing command: $c"; done
+[ -r "$KEY" ] || fail "$KEY is missing (homepi_tools role)"
+[ -r "$TOKEN_FILE" ] || fail "$TOKEN_FILE is missing"
+[ -x "$LIB/homepi-r3-restore" ] && [ -r "$LIB/r3-paths.txt" ] || fail "R3 check not installed in $LIB"
+mountpoint -q /mnt/data/backups || fail "/mnt/data/backups is not mounted"
+if curl -fsS --max-time 2 "$URL/health" > /dev/null 2>&1; then fail "something already answers on $URL"; fi
+
+NATIVE=$(pick influx-native) || fail "no native InfluxDB backup with an .offsite marker"
+STATE=$(pick homepi-state) || fail "no state archive with an .offsite marker"
+log "native: $(basename "$NATIVE"), state: $(basename "$STATE")"
+
+# ---- State archive: allowlist and databases (small: decrypted in RAM) ----
+RAM=$(mktemp -d /run/homepi-restore-test.XXXXXX)
+age -d -i "$KEY" "$STATE" | HOMEPI_R3_PATHS="$LIB/r3-paths.txt" "$LIB/homepi-r3-restore" --check > "$RAM/r3.log" 2>&1 \
+  || { tail -3 "$RAM/r3.log" >&2; fail "state archive: the R3 allowlist check failed (or the restore-test key cannot decrypt it)"; }
+DBS="./sqlite/var/lib/homepi/devices.db ./sqlite-extra/db.sqlite3 ./sqlite-extra/grafana.db ./sqlite-extra/crowdsec.db"
+# shellcheck disable=SC2086
+age -d -i "$KEY" "$STATE" | tar -x -C "$RAM" -f - $DBS || fail "state archive: a SQLite database is missing"
+for db in $DBS; do
+  [ "$(sqlite3 "$RAM/$db" 'PRAGMA integrity_check;')" = ok ] || fail "state archive: integrity check failed for $db"
+done
+rm -rf "${RAM:?}"/sqlite "${RAM:?}"/sqlite-extra
+log "state archive: allowlist complete, 4 databases intact"
+
+# ---- Native InfluxDB backup: full restore into a throwaway server ----
+WORK=$(mktemp -d /mnt/data/backups/restore-test-work.XXXXXX)
+need=$(( $(stat -c %s "$NATIVE") * 3 ))
+avail=$(df --output=avail -B1 "$WORK" | tail -n 1)
+[ "$avail" -gt "$need" ] || fail "not enough space on /mnt/data/backups ($avail bytes free, $need needed)"
+install -d -m 0700 "$WORK/backup" "$WORK/noconfig"
+install -d -o influxdb -g influxdb -m 0700 "$WORK/influx"
+age -d -i "$KEY" "$NATIVE" | tar -x -C "$WORK/backup" -f - || fail "native backup: cannot decrypt or unpack"
+ls "$WORK/backup"/*.manifest > /dev/null 2>&1 || fail "native backup: no manifest"
+
+# An empty config directory: the throwaway server must not read the production config.toml
+# setpriv execs: $PID is influxd itself, so the trap stops the server and not a wrapper
+setpriv --reuid=influxdb --regid=influxdb --init-groups --reset-env env INFLUXD_CONFIG_PATH="$WORK/noconfig" influxd \
+  --bolt-path "$WORK/influx/influxd.bolt" --engine-path "$WORK/influx/engine" --sqlite-path "$WORK/influx/influxd.sqlite" \
+  --http-bind-address 127.0.0.1:18086 --reporting-disabled --ui-disabled --log-level error > "$WORK/influxd.log" 2>&1 &
+PID=$!
+for _ in $(seq 1 60); do curl -fsS --max-time 2 "$URL/health" > /dev/null 2>&1 && break; sleep 2; done
+curl -fsS --max-time 2 "$URL/health" > /dev/null 2>&1 || { tail -3 "$WORK/influxd.log" >&2; fail "throwaway influxd did not start"; }
+
+masked_tail() { tail -5 "$1" | sed -E 's/[A-Za-z0-9_-]{60,}={0,2}/<masked>/g' >&2; }
+export INFLUX_CONFIGS_PATH="$WORK/influx-configs"
+influx setup --host "$URL" --org restore-tmp --bucket restore-tmp --username restore-tmp \
+  --password "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')" --force > /dev/null || fail "throwaway setup failed"
+# Same two passes as R5: the KV snapshot replaces the throwaway token before the SQL snapshot
+if ! influx restore --host "$URL" --full "$WORK/backup" > "$WORK/restore.log" 2>&1; then
+  grep -q 'failed to restore SQL snapshot: 401' "$WORK/restore.log" || { masked_tail "$WORK/restore.log"; fail "influx restore failed"; }
+  unset INFLUX_CONFIGS_PATH
+  INFLUX_TOKEN=$(cat "$TOKEN_FILE") influx restore --host "$URL" --full "$WORK/backup" > "$WORK/restore2.log" 2>&1 \
+    || { masked_tail "$WORK/restore2.log"; fail "influx restore failed (second pass, with the production operator token)"; }
+fi
+unset INFLUX_CONFIGS_PATH
+rm -rf "${WORK:?}/backup"
+
+buckets=$(INFLUX_TOKEN=$(cat "$TOKEN_FILE") influx bucket list --host "$URL" --org iot-org --hide-headers 2> /dev/null | awk '{print $2}') \
+  || fail "the operator token does not work on the restored server"
+for b in $EXPECTED_BUCKETS; do printf '%s\n' "$buckets" | grep -qx "$b" || fail "bucket $b missing after the restore"; done
+INFLUX_TOKEN=$(cat "$TOKEN_FILE") influx task list --host "$URL" --org iot-org --hide-headers 2> /dev/null | grep -q "$EXPECTED_TASK" \
+  || fail "task $EXPECTED_TASK missing after the restore"
+
+# The 24 hours that ended 1 hour before the backup: complete in the backup, unchanged in production
+stamp=$(basename "$NATIVE" .tar.age | sed -E 's/^influx-native-([0-9-]{10})-([0-9]{2})([0-9]{2})([0-9]{2})?$/\1 \2:\3:\4/; s/:$/:00/')
+T=$(date -d "$stamp" +%s) || fail "cannot read the backup time from $(basename "$NATIVE")"
+S=$(date -u -d "@$((T - 25 * 3600))" +%FT%TZ)
+E=$(date -u -d "@$((T - 3600))" +%FT%TZ)
+restored=$(count_points "$URL" "$S" "$E")
+live=$(count_points "$LIVE" "$S" "$E")
+log "temperature points in iot-hot, $S to $E: restored $restored, production $live"
+[ "$restored" -gt 0 ] || fail "the restored iot-hot holds no temperature point in the day before the backup"
+# Production may gain a few late points (devices replay their buffer after an outage), never lose any
+[ $((restored * 1000)) -ge $((live * 995)) ] || fail "restored data incomplete: $restored points, production has $live"
+
+NOW=$(date +%s)
+write_metrics \
+  "homepi_restore_test_success 1" \
+  "homepi_restore_test_last_success_timestamp_seconds $NOW" \
+  "homepi_restore_test_last_run_timestamp_seconds $NOW" \
+  "homepi_restore_test_duration_seconds $((NOW - START))" \
+  "homepi_restore_test_points{source=\"restored\"} $restored" \
+  "homepi_restore_test_points{source=\"production\"} $live" \
+  "homepi_restore_test_backup_age_seconds $((NOW - T))"
+log "PASS in $((NOW - START)) s: $(basename "$NATIVE") and $(basename "$STATE") restore"

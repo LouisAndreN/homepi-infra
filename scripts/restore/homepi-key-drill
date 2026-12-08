@@ -1,0 +1,11 @@
+#!/bin/bash
+# homepi-key-drill: monthly, on the laptop (ADR 0006). The Pi's weekly restore test uses its own key;
+# only this proves that the key that will actually be used after a disaster still decrypts: it runs
+# homepi-r0-fetch (download from S3, checksum against S3, streamed decryption with the laptop key, no
+# plaintext on disk), then records the success on the Pi for the KeyDrillTooOld alert (35 days).
+# The paper key is proven by hand once a year (docs/runbooks/restore-test.md).
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+"$HERE/homepi-r0-fetch" || { echo "STOPPED: R0 failed: nothing recorded on the Pi"; exit 1; }
+ssh homepi 'sudo /usr/local/sbin/homepi-key-check-record' < /dev/null || { echo "STOPPED: R0 passed but the Pi did not record it"; exit 1; }
+echo "key drill done: the laptop key decrypts the newest off-site archives"

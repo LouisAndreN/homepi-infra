@@ -19,6 +19,8 @@
     - homepi-cli-check
     - homepi-docker-check
     - homepi-kernel-trial
+    - homepi-key-check-record
+    - homepi-restore-test
     - homepi-sqlite-write-probe
     - homepi-netbird-check
     - homepi-telegraf-check
@@ -47,13 +49,60 @@
     group: root
     mode: "0755"
 
+# ADR 0006: a third recipient whose private key never leaves the Pi, so that the weekly restore
+# test can decrypt. It is generated here once; a rebuilt Pi gets a new one (older archives then fail
+# the test until the next nightly backups, which is expected and visible).
+- name: Generate the restore-test age key (Pi only, root only)
+  ansible.builtin.command:
+    cmd: age-keygen -o /etc/homepi-backup/restore-test.key
+    creates: /etc/homepi-backup/restore-test.key
+
+- name: Keep the restore-test key root-only
+  ansible.builtin.file:
+    path: /etc/homepi-backup/restore-test.key
+    owner: root
+    group: root
+    mode: "0400"
+  # In check mode on the first run the key does not exist yet: the module would fail on a missing path
+  when: not ansible_check_mode
+
+- name: Read the restore-test public key
+  ansible.builtin.command:
+    cmd: age-keygen -y /etc/homepi-backup/restore-test.key
+  register: homepi_restore_test_pub
+  changed_when: false
+  check_mode: false
+  # Absent only in check mode before the first real run
+  failed_when: homepi_restore_test_pub.rc != 0 and not ansible_check_mode
+
 - name: Install the backup recipients (public keys only)
   ansible.builtin.copy:
     dest: /etc/homepi-backup/recipients
-    content: "{{ homepi_backup_recipients | join('\n') }}\n"
+    content: "{{ (homepi_backup_recipients + ([homepi_restore_test_pub.stdout] if homepi_restore_test_pub.rc == 0 else [])) | join('\n') }}\n"
     owner: root
     group: root
     mode: "0644"
+
+# The R3 allowlist check, run by homepi-restore-test against the state archive: the same files as the
+# disaster restore, so the weekly test checks what a rebuild would need
+- name: Create the restore check directory
+  ansible.builtin.file:
+    path: /usr/local/lib/homepi-restore
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install the R3 check and its allowlist from the repository
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/restore/{{ item.name }}"
+    dest: "/usr/local/lib/homepi-restore/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {name: homepi-r3-restore, mode: "0750"}
+    - {name: r3-paths.txt, mode: "0640"}
 
 - name: Install the Influx CLI config of the backups (token decrypted on the controller)
   vars:

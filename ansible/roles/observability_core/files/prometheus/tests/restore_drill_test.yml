@@ -1,0 +1,66 @@
+# promtool test rules restore_drill_test.yml (from this directory)
+rule_files:
+  - ../rules/backups.yml
+evaluation_interval: 1m
+tests:
+  # A failed weekly test pages after 5 minutes; a passing one never does
+  - interval: 1m
+    input_series:
+      - series: homepi_restore_test_success
+        values: '1x5 0x10'
+      - series: homepi_restore_test_last_success_timestamp_seconds
+        values: '0x15'
+      - series: homepi_key_drill_last_success_timestamp_seconds
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RestoreTestFailing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RestoreTestFailing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The weekly restore test failed: the newest off-site backups may not restore"
+              description: "Read: journalctl -u homepi-restore-test.service (the FAILED line says which check). Run it again: sudo systemctl start homepi-restore-test.service. Runbook: docs/runbooks/restore-test.md"
+  # Last success at t=0: quiet for 8 days, then one warning
+  - interval: 1h
+    input_series:
+      - series: homepi_restore_test_last_success_timestamp_seconds
+        values: '0x220'
+      - series: homepi_key_drill_last_success_timestamp_seconds
+        values: '0x220'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RestoreTestTooOld
+        exp_alerts: []
+      - eval_time: 194h
+        alertname: RestoreTestTooOld
+        exp_alerts:
+          - exp_labels: {severity: warning, notify: once}
+            exp_annotations:
+              summary: "No successful restore test for more than 8 days"
+              description: "Weekly, Sunday 05:30. Read: systemctl list-timers homepi-restore-test.timer; journalctl -u homepi-restore-test.service"
+  # Never recorded: both staleness alerts fire after their hour
+  - interval: 10m
+    input_series:
+      - series: homepi_backup_success{kind="state"}
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: KeyDrillTooOld
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: KeyDrillTooOld
+        exp_alerts:
+          - exp_labels: {severity: warning, notify: once}
+            exp_annotations:
+              summary: "The laptop key has not decrypted the off-site backups for more than 35 days"
+              description: "Monthly, on the laptop: scripts/restore/homepi-key-drill (5 minutes). The Pi's restore test uses its own key and cannot prove this one."
+      - eval_time: 70m
+        alertname: RestoreTestTooOld
+        exp_alerts:
+          - exp_labels: {severity: warning, notify: once}
+            exp_annotations:
+              summary: "No successful restore test for more than 8 days"
+              description: "Weekly, Sunday 05:30. Read: systemctl list-timers homepi-restore-test.timer; journalctl -u homepi-restore-test.service"

@@ -1,5 +1,9 @@
 # Shell helpers for the laptop. Load them with: . ~/homepi-infra/scripts/lib.sh
 
+# The repository, fixed when this file is loaded: BASH_SOURCE may be relative (". scripts/lib.sh"),
+# and release() leaves the shell in ~, where awsmgmt then could not find the SOPS files (2026-12-09)
+HOMEPI_LIB_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
 # B11: the repository venv (built from ansible/requirements.txt) comes first, never the system Ansible
 if [ -x "$HOME/homepi-infra/.venv/bin/ansible-playbook" ]; then
   case ":$PATH:" in *":$HOME/homepi-infra/.venv/bin:"*) ;; *) export PATH="$HOME/homepi-infra/.venv/bin:$PATH" ;; esac
@@ -115,7 +119,7 @@ awsenv() {
   export TF_VAR_homepi_account_id="$me"
   # heartbeat.tf needs the alert address: it stays in SOPS and reaches Terraform through the
   # environment only, never argv, never printed
-  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  root=$HOMEPI_LIB_ROOT
   TF_VAR_alert_email=$(sops -d --extract '["alert_email"]' "$root/ansible/secrets/aws.sops.yaml") || { echo "STOPPED: could not decrypt alert_email from SOPS"; return 1; }
   [ -n "$TF_VAR_alert_email" ] || { echo "STOPPED: alert_email is empty in SOPS"; return 1; }
   export TF_VAR_alert_email
@@ -142,7 +146,7 @@ awsmgmt() {
   mgmt=$(aws organizations describe-organization --query Organization.MasterAccountId --output text) || return 1
   [ "$me" = "$mgmt" ] || { echo "STOPPED: profile homepi-mgmt does not point at the management account"; return 1; }
   export TF_VAR_management_account_id="$me"
-  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  root=$HOMEPI_LIB_ROOT
   TF_VAR_log_archive_email=$(sops -d --extract '["log_archive_email"]' "$root/ansible/secrets/aws.sops.yaml") || { echo "STOPPED: log_archive_email missing from SOPS"; return 1; }
   TF_VAR_backup_vault_email=$(sops -d --extract '["backup_vault_email"]' "$root/ansible/secrets/aws.sops.yaml") || { echo "STOPPED: backup_vault_email missing from SOPS"; return 1; }
   [ -n "$TF_VAR_log_archive_email" ] && [ -n "$TF_VAR_backup_vault_email" ] || { echo "STOPPED: an account e-mail is empty in SOPS"; return 1; }

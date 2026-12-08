@@ -14,6 +14,8 @@ homepi_tools_units:
   - homepi-wifi-check.service
   - homepi-wifi-check.timer
   - homepi-kernel-trial.service
+  - homepi-restore-test.service
+  - homepi-restore-test.timer
 
 homepi_tools_timers:
   - homepi-cert-expiry.timer
@@ -24,8 +26,10 @@ homepi_tools_timers:
   - homepi-backup-influx-native.timer
   - homepi-backup-influx-delta.timer
   - homepi-wifi-check.timer
+  - homepi-restore-test.timer
 
-# Backups are encrypted for the laptop key and the recovery key, never for the Pi itself
+# Backups are encrypted for the laptop key and the paper recovery key; the tasks add a third,
+# restore-test key generated on the Pi for the weekly restore test only (ADR 0006)
 homepi_backup_recipients:
   - age19pzszgu50mddaw92mmeg8yqs7jl45pywszqlmp27mwfuvjx3xe7q62d8ls
   - age1vpw0xxettmeucah0jv8anw2m59zu9n7awayksgdegzp2y62x5a7sej5ekg  # paper key (2026-11-08), held offline in two copies

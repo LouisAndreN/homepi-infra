@@ -1,0 +1,10 @@
+#!/bin/bash
+# homepi-key-check-record: called over SSH by homepi-key-drill (laptop) after the laptop age key
+# downloaded and decrypted the newest off-site archives. Records the time for the KeyDrillTooOld alert.
+set -euo pipefail
+METRICS=/var/lib/node_exporter/textfile_collector/homepi_key_drill.prom
+tmp=$(mktemp "$(dirname "$METRICS")/.tmp.XXXXXX")
+echo "homepi_key_drill_last_success_timestamp_seconds $(date +%s)" > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$METRICS"
+echo "key drill recorded on the Pi"

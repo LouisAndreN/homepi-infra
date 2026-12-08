@@ -54,3 +54,34 @@ groups:
         annotations:
           summary: "No {{ $labels.kind }} backup metrics: the backup never ran or its metrics file is gone"
           description: "Read: systemctl list-timers 'homepi-backup-*'; journalctl -u homepi-backup@{{ $labels.kind }}.service"
+
+      # ADR 0006: a backup is proven only by restoring it. Weekly on the Pi (its own key), monthly on
+      # the laptop (the key that a disaster would actually use).
+      - alert: RestoreTestFailing
+        expr: homepi_restore_test_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The weekly restore test failed: the newest off-site backups may not restore"
+          description: "Read: journalctl -u homepi-restore-test.service (the FAILED line says which check). Run it again: sudo systemctl start homepi-restore-test.service. Runbook: docs/runbooks/restore-test.md"
+
+      - alert: RestoreTestTooOld
+        expr: time() - homepi_restore_test_last_success_timestamp_seconds > 8 * 86400 or absent(homepi_restore_test_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          notify: once
+        annotations:
+          summary: "No successful restore test for more than 8 days"
+          description: "Weekly, Sunday 05:30. Read: systemctl list-timers homepi-restore-test.timer; journalctl -u homepi-restore-test.service"
+
+      - alert: KeyDrillTooOld
+        expr: time() - homepi_key_drill_last_success_timestamp_seconds > 35 * 86400 or absent(homepi_key_drill_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          notify: once
+        annotations:
+          summary: "The laptop key has not decrypted the off-site backups for more than 35 days"
+          description: "Monthly, on the laptop: scripts/restore/homepi-key-drill (5 minutes). The Pi's restore test uses its own key and cannot prove this one."

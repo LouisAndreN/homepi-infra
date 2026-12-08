@@ -1,0 +1,13 @@
+[Unit]
+Description=Weekly restore test of the newest off-site backups (ADR 0006)
+RequiresMountsFor=/mnt/data
+After=influxdb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homepi-restore-test
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=200%
+MemoryMax=2G
+TimeoutStartSec=2h
