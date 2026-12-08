@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Offline test of vault_freshness.py: every case that must count as stale does, and a fresh vault does not."""
+import contextlib
+import io
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.modules.setdefault("boto3", type(sys)("boto3"))  # never called: clients are injected
+import vault_freshness as vf  # noqa: E402
+
+NOW = datetime(2026, 12, 8, 12, 40, tzinfo=timezone.utc)
+fails = 0
+
+
+class Paginator:
+    def __init__(self, objects):
+        self.objects = objects
+
+    def paginate(self, Bucket, Prefix):
+        keys = [o for o in self.objects if o["Key"].startswith(Prefix)]
+        # Two pages, to prove the newest object is found across pages
+        yield {"Contents": keys[: len(keys) // 2]} if keys[: len(keys) // 2] else {}
+        yield {"Contents": keys[len(keys) // 2:]} if keys[len(keys) // 2:] else {}
+
+
+class S3:
+    def __init__(self, ages_h):
+        self.objects = []
+        for kind, ages in ages_h.items():
+            for i, age in enumerate(ages):
+                self.objects.append({"Key": "%s/a%d.tar.age" % (kind, i), "LastModified": NOW - timedelta(hours=age)})
+
+    def get_paginator(self, name):
+        assert name == "list_objects_v2"
+        return Paginator(self.objects)
+
+
+class CloudWatch:
+    def __init__(self):
+        self.calls = []
+
+    def put_metric_data(self, Namespace, MetricData):
+        self.calls.append((Namespace, MetricData))
+
+
+def run(name, ages, want, drill=False):
+    global fails
+    os.environ["VAULT_BUCKET"] = "test-vault"
+    cw = CloudWatch()
+    with contextlib.redirect_stdout(io.StringIO()):  # the function logs one JSON line per run
+        out = vf.handler({"drill": True} if drill else {}, None, s3=S3(ages), cloudwatch=cw, now=NOW)
+    values = [d["Value"] for _, data in cw.calls for d in data]
+    ok = out["stale_kinds"] == want and values and all(v == want for v in values) and cw.calls[0][0] == "HomePi/Vault"
+    if drill:
+        ok = ok and len(values) == 2
+    print("%s %s (stale %s, want %s)" % ("ok  " if ok else "FAIL", name, out["stale_kinds"], want))
+    fails += 0 if ok else 1
+
+
+FRESH = {"state": [30, 6], "influx-native": [29, 5], "influx-lp": [100, 20], "influx-delta": [2.5, 0.5]}
+run("fresh vault", FRESH, 0)
+run("newest object on the second page counts", {**FRESH, "influx-delta": [9, 8, 0.4]}, 0)
+run("delta 3.5 h old is stale", {**FRESH, "influx-delta": [3.5, 5]}, 1)
+run("state 37 h old is stale", {**FRESH, "state": [37]}, 1)
+run("weekly export 9 days old is stale", {**FRESH, "influx-lp": [9 * 24]}, 1)
+run("empty prefix is stale", {k: v for k, v in FRESH.items() if k != "influx-native"}, 1)
+run("empty vault: all four stale", {}, 4)
+run("drill on a fresh vault publishes 4, twice", FRESH, 4, drill=True)
+
+print("\nvault-freshness-test %s" % ("PASS" if fails == 0 else "FAIL: %d" % fails))
+sys.exit(1 if fails else 0)

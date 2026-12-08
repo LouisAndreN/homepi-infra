@@ -49,7 +49,7 @@ case "${1:-}" in
     for t in ansible/roles/boot_chain/tests/boot-chain-test ansible/roles/gitops_runtime/tests/gitops-hold-test \
              ansible/roles/homepi_tools/tests/influx-delta-convert-test ansible/roles/provisioning_api/tests/venv-rebuild-test \
              scripts/restore/tests/restore-orchestrator-test scripts/tests/ship-test scripts/tests/slo-gate-test \
-             scripts/demo/tests/leak-scan-test; do
+             scripts/demo/tests/leak-scan-test terraform/aws/vault/lambda/tests/vault-freshness-test; do
       run "$(basename "$t")" "$t"
     done
     ;;

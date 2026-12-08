@@ -40,3 +40,4 @@ __pycache__/
 # B11: local Ansible runtime, rebuilt from ansible/requirements.*
 /.venv/
 /ansible/collections/
+terraform/aws/**/.build/

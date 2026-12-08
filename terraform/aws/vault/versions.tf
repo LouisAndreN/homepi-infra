@@ -6,6 +6,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "6.71.0"
     }
+    # Zips the freshness Lambda (check.tf)
+    archive = {
+      source  = "hashicorp/archive"
+      version = "2.7.1"
+    }
   }
   backend "s3" {
     key          = "vault/terraform.tfstate"
