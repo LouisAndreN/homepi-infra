@@ -14,6 +14,7 @@ Terraform roots and their state:
 | `terraform/aws/homepi` | homepi | same bucket |
 | `terraform/aws/mgmt-bootstrap` | management | `homepi-tfstate-<management>` (its own bucket) |
 | `terraform/aws/org` | management | same bucket |
+| `terraform/aws/demo` | demo (+ parent zone in management) | management bucket (`docs/runbooks/demo.md`) |
 
 The organization state lives in the management account: an admin of a workload account must not be
 able to rewrite it.

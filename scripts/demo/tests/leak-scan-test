@@ -1,0 +1,42 @@
+#!/bin/bash
+# leak-scan-test: the demo leak scan must pass a clean build and fail on each kind of leak (a check that has
+# never been seen failing is not a check: incident 2026-11-15).
+set -uo pipefail
+SCAN="$(cd "$(dirname "$0")/.." && pwd)/leak-scan"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fails=0
+# Fake key material is assembled at run time: written whole, it would trip the gitleaks pre-commit hook
+AKID="AKIA""ABCDEFGHIJKLMNOP"
+PKEY="-----BEGIN OPENSSH ""PRIVATE KEY-----"
+AGEK="AGE-SECRET""-KEY-1QQQQ"
+expect() {  # expect 0|1 label content [file name]
+  local want=$1 label=$2 content=$3 name=${4:-index.js}
+  rm -rf "$T/d"; mkdir -p "$T/d/assets"
+  printf '%s\n' 'const ns="http://www.w3.org/2000/svg"; new URL(p, "http://x")' > "$T/d/assets/base.js"
+  printf '%s\n' "$content" > "$T/d/assets/$name"
+  "$SCAN" "$T/d" > "$T/out" 2>&1; local rc=$?
+  if [ "$rc" = "$want" ]; then echo "ok   $label"; else echo "FAIL $label (exit $rc, wanted $want)"; cat "$T/out"; fails=$((fails + 1)); fi
+}
+expect 0 "clean build"                 'fetch("/api/admin/devices")'
+expect 1 "internal host name"          'const u="https://auth.homepi.internal/logout"'
+expect 1 "private IPv4 address"        'const ip="192.168.200.1"'
+expect 1 "10/8 address"                'const ip="10.0.12.3"'
+expect 1 "e-mail address"              'const m="someone@example.com"'
+expect 1 "AWS access key ID"           "const k=\"$AKID\""
+expect 1 "AWS ARN"                     'const r="arn:aws:iam::123456789012:role/x"'
+expect 1 "private key"                 "$PKEY"
+expect 1 "age secret key"              "$AGEK"
+expect 1 "external host"               'fetch("https://api.example.net/data")'
+expect 1 "source map"                  '{}' index.js.map
+# a private pattern from the secret file: reported by number, the text never printed
+printf '%s\n' '# comment' 'Secret\s+Street' > "$T/patterns"
+export DEMO_LEAK_PATTERNS_FILE="$T/patterns"
+expect 1 "private pattern"             'const a="12 Secret Street"'
+if grep -q 'Secret Street' "$T/out"; then echo "FAIL private pattern text printed"; fails=$((fails + 1)); else echo "ok   private pattern text not printed"; fi
+expect 0 "private patterns, clean"     'const a="Demo home"'
+unset DEMO_LEAK_PATTERNS_FILE
+# an empty directory checks nothing: refused
+rm -rf "$T/e"; mkdir "$T/e"
+if "$SCAN" "$T/e" > /dev/null 2>&1; then echo "FAIL empty directory accepted"; fails=$((fails + 1)); else echo "ok   empty directory refused"; fi
+echo "leak-scan-test: $fails failure(s)"
+[ "$fails" = 0 ]

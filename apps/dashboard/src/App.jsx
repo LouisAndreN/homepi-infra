@@ -230,7 +230,10 @@ function RoutinesButton(){
 // Sign out (v1.52.0): ends the Authelia session on the Pi, then the login page comes back. Authelia owns the
 // session, so this only sends the browser to its logout page; it returns to the dashboard (rd), which redirects
 // to the login. Two taps within 3 s, so a stray tap on the tablet does not cost a new 2FA login.
-const LOGOUT_URL = `https://auth.homepi.internal/logout?rd=${encodeURIComponent('https://homepi.internal/')}`
+// The demo build (v1.86.0) has no Authelia and must not carry internal host names: import.meta.env is
+// replaced at build time, so the URL and the button are dropped from the public bundle.
+const DEMO_BUILD = import.meta.env.VITE_DEMO === '1'
+const LOGOUT_URL = DEMO_BUILD ? '' : `https://auth.homepi.internal/logout?rd=${encodeURIComponent('https://homepi.internal/')}`
 function LogoutButton(){
   const tr = useTr()
   const [armed, setArmed] = useState(false)
@@ -286,7 +289,7 @@ function Topbar({ current, also }){
       <RoutinesButton/>
       <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title={`Dashboard release · loaded bundle ${versionLabel()}`}>{APP_VERSION}</span>
       <RefreshButton/>
-      <LogoutButton/>
+      {!DEMO_BUILD && <LogoutButton/>}
     </div>
   )
 }

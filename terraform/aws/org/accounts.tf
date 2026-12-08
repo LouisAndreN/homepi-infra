@@ -2,6 +2,7 @@
 #   root
 #   ├── management (louis-management: billing, Organizations, IAM Identity Center, organization trail)
 #   ├── OU Workloads ── homepi        (the Pi's backups, heartbeat, Roles Anywhere; created by hand)
+#   │               └─ demo          (the public demo, fictional data only: terraform/aws/demo, ADR 0004)
 #   └── OU Security  ── log-archive   (organization CloudTrail, Object Lock)
 #                    └─ backup-vault  (replica of the backups, unreachable from homepi)
 # The management account and the homepi account existed before this root: they are read, not managed.
@@ -49,6 +50,25 @@ resource "aws_organizations_account" "backup_vault" {
     prevent_destroy = true
     ignore_changes  = [role_name, email]
   }
+}
+
+# The public demo (ADR 0004): a static site with fictional data, isolated from everything else. Under the
+# Workloads SCP like homepi. Free tier only; never closed (closing frees nothing and takes 90 days).
+resource "aws_organizations_account" "demo" {
+  name              = "demo"
+  email             = var.demo_email
+  parent_id         = local.workloads_ou_id
+  role_name         = "OrganizationAccountAccessRole"
+  close_on_deletion = false
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [role_name, email]
+  }
+}
+
+output "demo_account_id" {
+  value = aws_organizations_account.demo.id
 }
 
 output "log_archive_account_id" {

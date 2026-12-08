@@ -19,12 +19,7 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js')
-        })
-      }
-    </script>
+    <!-- external, not inline (v1.86.0): the public demo's CSP allows scripts from 'self' only -->
+    <script src="/register-sw.js"></script>
   </body>
 </html>

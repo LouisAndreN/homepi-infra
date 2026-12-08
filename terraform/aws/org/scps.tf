@@ -64,6 +64,8 @@ data "aws_iam_policy_document" "guardrails" {
       "tax:*", "trustedadvisor:*", "cloudfront:*", "waf:*", "shield:*", "globalaccelerator:*",
       "s3:GetAccountPublicAccessBlock", "s3:PutAccountPublicAccessBlock", "s3:ListAllMyBuckets",
       "notifications:*", "cost-optimization-hub:*",
+      # ACM: CloudFront takes certificates from us-east-1 only (the demo); limited by DenyAcmOutsideTokyoAndVirginia
+      "acm:*",
     ]
     resources = ["*"]
     condition {
@@ -72,13 +74,28 @@ data "aws_iam_policy_document" "guardrails" {
       values   = ["ap-northeast-1"]
     }
   }
+
+  # ACM is exempt above for one reason: a CloudFront certificate must live in us-east-1 (public demo,
+  # ADR 0004). Everywhere else than Tokyo and us-east-1, it stays denied.
+  statement {
+    sid       = "DenyAcmOutsideTokyoAndVirginia"
+    effect    = "Deny"
+    actions   = ["acm:*"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:RequestedRegion"
+      values   = ["ap-northeast-1", "us-east-1"]
+    }
+  }
 }
 
 resource "aws_organizations_policy" "guardrails" {
   name        = "homepi-guardrails"
   description = "Member accounts: stay in the organization, no root, CloudTrail untouched, no Object Lock bypass, Tokyo only"
   type        = "SERVICE_CONTROL_POLICY"
-  content     = data.aws_iam_policy_document.guardrails.json
+  # Minified: an SCP holds at most 5,120 characters, and the ACM statement (v1.86.0) adds to it
+  content = data.aws_iam_policy_document.guardrails.minified_json
 }
 
 resource "aws_organizations_policy_attachment" "guardrails_workloads" {

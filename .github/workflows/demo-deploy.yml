@@ -1,0 +1,127 @@
+# Public demo (ADR 0004): every release tag v* publishes the demo build of the dashboard. Only finished,
+# tested versions reach the public page; a commit on a branch never does.
+#   1. tests of the dashboard, the demo coverage test, then the demo build (fictional data, no Pi address);
+#   2. the leak scan on the built files (scripts/demo/leak-scan, plus private patterns from a secret);
+#   3. one hour of homepi-demo-deploy through OIDC (no AWS key in GitHub), in the `demo` environment, which
+#      only v* tags may use: replace the files of the bucket, refresh CloudFront, check the public page.
+# Nothing here can reach the Pi or any account but `demo`, which holds no data.
+name: demo-deploy
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:   # republish the latest tag by hand (the environment still refuses a branch)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-deploy
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Skipped until the demo exists (docs/runbooks/demo.md step 5 sets DEMO_URL): no red run on every tag before
+    if: vars.DEMO_URL != ''
+    runs-on: ubuntu-24.04
+    environment: demo
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DEMO_ACCOUNT_ID: ${{ secrets.DEMO_ACCOUNT_ID }}
+      DEMO_DISTRIBUTION_ID: ${{ secrets.DEMO_DISTRIBUTION_ID }}
+      DEMO_URL: ${{ vars.DEMO_URL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Settings of the environment
+        run: |
+          set -eu
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || { echo "STOPPED: the demo is published from a v* tag only ($GITHUB_REF)"; exit 1; }
+          [[ "$DEMO_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "STOPPED: environment secret DEMO_ACCOUNT_ID is missing"; exit 1; }
+          [ -n "$DEMO_DISTRIBUTION_ID" ] || { echo "STOPPED: environment secret DEMO_DISTRIBUTION_ID is missing"; exit 1; }
+          [[ "$DEMO_URL" == https://*/ ]] || { echo "STOPPED: environment variable DEMO_URL must look like https://demo.example.com/"; exit 1; }
+
+      # The runner's Node: Vite 8 needs 20.19+ or 22.12+
+      - name: Node version
+        run: |
+          set -eu
+          node --version
+          node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)||(a===20&&b>=19)?0:1)' \
+            || { echo "STOPPED: Node 20.19+ or 22.12+ is needed"; exit 1; }
+
+      - name: Install (lock file only)
+        working-directory: apps/dashboard
+        run: npm ci --no-audit --no-fund
+
+      - name: Tests of the dashboard (demo coverage included)
+        working-directory: apps/dashboard
+        run: |
+          set -eu
+          fails=0
+          for t in tests/*.test.mjs; do
+            node "$t" > "$RUNNER_TEMP/t.log" 2>&1 || { echo "FAIL $t"; cat "$RUNNER_TEMP/t.log"; fails=$((fails + 1)); }
+          done
+          [ "$fails" = 0 ] || { echo "STOPPED: $fails test file(s) failed"; exit 1; }
+
+      - name: Demo build
+        working-directory: apps/dashboard
+        run: npm run build:demo
+
+      - name: Leak scan of the files to publish
+        env:
+          DEMO_LEAK_PATTERNS: ${{ secrets.DEMO_LEAK_PATTERNS }}
+        run: |
+          set -eu
+          umask 077
+          printf '%s\n' "$DEMO_LEAK_PATTERNS" > "$RUNNER_TEMP/leak-patterns"
+          DEMO_LEAK_PATTERNS_FILE="$RUNNER_TEMP/leak-patterns" scripts/demo/leak-scan apps/dashboard/dist-demo
+          rm -f "$RUNNER_TEMP/leak-patterns"
+
+      # The OIDC token goes to a file, never on a command line; the AWS CLI exchanges it itself
+      - name: One hour of homepi-demo-deploy through OIDC
+        run: |
+          set -eu
+          umask 077
+          printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" > "$RUNNER_TEMP/oidc-header"
+          curl -fsS -H @"$RUNNER_TEMP/oidc-header" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | jq -r .value > "$RUNNER_TEMP/oidc-token"
+          rm -f "$RUNNER_TEMP/oidc-header"
+          grep -q '^ey' "$RUNNER_TEMP/oidc-token" || { echo "STOPPED: no OIDC token from GitHub"; exit 1; }
+          {
+            echo "AWS_ROLE_ARN=arn:aws:iam::${DEMO_ACCOUNT_ID}:role/homepi-demo-deploy"
+            echo "AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token"
+            echo "AWS_ROLE_SESSION_NAME=github-demo-${GITHUB_RUN_ID}"
+            echo "AWS_REGION=ap-northeast-1"
+          } >> "$GITHUB_ENV"
+
+      # Hashed assets never change: cached for a year. Everything else (index.html, sw.js, manifest,
+      # register-sw.js, icons) is revalidated, so a new release shows at the next visit.
+      - name: Publish
+        run: |
+          set -eu
+          bucket="homepi-demo-${DEMO_ACCOUNT_ID}"
+          aws s3 sync apps/dashboard/dist-demo/assets "s3://$bucket/assets" --no-progress \
+            --cache-control 'public, max-age=31536000, immutable'
+          aws s3 sync apps/dashboard/dist-demo "s3://$bucket" --no-progress --exclude 'assets/*' \
+            --cache-control 'no-cache'
+          # Older builds' files are deleted last: a page loading during the upload still finds its assets
+          aws s3 sync apps/dashboard/dist-demo "s3://$bucket" --no-progress --delete --size-only > /dev/null
+          id=$(aws cloudfront create-invalidation --distribution-id "$DEMO_DISTRIBUTION_ID" --paths '/*' \
+            --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DEMO_DISTRIBUTION_ID" --id "$id"
+          echo "published ${GITHUB_REF_NAME} to s3://$bucket, invalidation $id"
+
+      - name: The public page serves this release
+        run: |
+          set -eu
+          js=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' apps/dashboard/dist-demo/index.html | head -1)
+          [ -n "$js" ] || { echo "STOPPED: no script in the built index.html"; exit 1; }
+          curl -fsS "$DEMO_URL" -o "$RUNNER_TEMP/page.html"
+          grep -q "$js" "$RUNNER_TEMP/page.html" || { echo "STOPPED: the public page does not reference $js"; exit 1; }
+          curl -fsSI "${DEMO_URL%/}$js" | grep -qi '^content-type: .*javascript' || { echo "STOPPED: $js is not served"; exit 1; }
+          curl -fsSI "$DEMO_URL" | grep -qi '^content-security-policy:' || { echo "STOPPED: no CSP header on the page"; exit 1; }
+          echo "### Demo ${GITHUB_REF_NAME} published: $DEMO_URL" >> "$GITHUB_STEP_SUMMARY"

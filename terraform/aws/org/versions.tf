@@ -38,6 +38,12 @@ variable "backup_vault_email" {
   sensitive = true
 }
 
+# Root e-mail of the demo account (ADR 0004): in SOPS like the two above
+variable "demo_email" {
+  type      = string
+  sensitive = true
+}
+
 # Budget notifications (same address as the heartbeat alarm, from SOPS through awsmgmt)
 variable "alert_email" {
   type      = string
