@@ -16,6 +16,8 @@ homepi_tools_units:
   - homepi-kernel-trial.service
   - homepi-restore-test.service
   - homepi-restore-test.timer
+  - homepi-exposure-check.service
+  - homepi-exposure-check.timer
 
 homepi_tools_timers:
   - homepi-cert-expiry.timer
@@ -27,6 +29,7 @@ homepi_tools_timers:
   - homepi-backup-influx-delta.timer
   - homepi-wifi-check.timer
   - homepi-restore-test.timer
+  - homepi-exposure-check.timer
 
 # Backups are encrypted for the laptop key and the paper recovery key; the tasks add a third,
 # restore-test key generated on the Pi for the weekly restore test only (ADR 0006)

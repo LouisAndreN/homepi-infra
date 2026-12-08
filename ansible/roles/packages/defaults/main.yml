@@ -96,6 +96,8 @@ packages_present:
   - dnsutils
   - gnupg2
   - mc
+  # Lists the router's UPnP port mappings for homepi-exposure-check (ADR 0007)
+  - miniupnpc
   - python3-pip
   - python3-venv
   - smartmontools

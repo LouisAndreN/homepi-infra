@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""homepi-exposure-check: hourly, what the router could expose to the Internet (ADR 0007).
+
+On 2026-12-09 an external scan of the 1000 usual TCP ports found nothing open, yet the router held
+five port mappings that UPnP and NAT-PMP clients had created on their own (NetBird, Syncthing), two
+of them reachable from the Internet. A scan from outside cannot know which ports to try; the router's
+own table can. This check asks the router directly, and the Pi itself, every hour:
+
+  homepi_exposure_upnp_present         1 when the gateway answers UPnP (unicast SSDP, its HTTP
+                                       description, or TCP 1900), 0 when it does not
+  homepi_exposure_natpmp_present       1 when the gateway answers NAT-PMP
+  homepi_exposure_upnp_mappings        port mappings the gateway lists (0 without UPnP)
+  homepi_exposure_global_ipv6_addresses  global IPv6 addresses on the Pi (reachable without the router)
+  homepi_exposure_last_run_timestamp_seconds
+
+Every probe is unicast to the gateway, so the replies are ordinary conntrack replies: no firewall
+rule is opened for this check. Alerts in rules/exposure.yml.
+"""
+import os
+import re
+import socket
+import subprocess
+import time
+import urllib.request
+
+# The overrides exist for the offline test only (homepi_tools/tests/exposure-check-test)
+METRICS = os.environ.get("HOMEPI_EXPOSURE_METRICS", "/var/lib/node_exporter/textfile_collector/homepi_exposure.prom")
+SSDP_ST = "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
+TIMEOUT = 3.0
+
+
+def gateway():
+    if os.environ.get("HOMEPI_EXPOSURE_GATEWAY"):
+        return os.environ["HOMEPI_EXPOSURE_GATEWAY"]
+    out = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True).stdout
+    m = re.search(r"default via (\d+\.\d+\.\d+\.\d+)", out)
+    if not m:
+        raise SystemExit("homepi-exposure-check: no IPv4 default gateway")
+    return m.group(1)
+
+
+def ssdp_location(gw):
+    """LOCATION of the gateway's UPnP description, from a unicast M-SEARCH, or None."""
+    msg = ("M-SEARCH * HTTP/1.1\r\nHOST: %s:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: %s\r\n\r\n" % (gw, SSDP_ST)).encode()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(TIMEOUT)
+        try:
+            s.sendto(msg, (gw, 1900))
+            data, _ = s.recvfrom(4096)
+        except OSError:
+            return None
+    m = re.search(rb"(?im)^location:\s*(\S+)", data)
+    return m.group(1).decode() if m else "unknown"
+
+
+def http_description(gw, location):
+    """True when an HTTP description answers (the URL seen once, or the usual miniupnpd path)."""
+    urls = [location] if location and location.startswith("http") else []
+    urls.append("http://%s:1900/rootDesc.xml" % gw)
+    for url in urls:
+        try:
+            with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
+                if r.status == 200:
+                    return url
+        except OSError:
+            continue
+    return None
+
+
+def tcp_open(gw, port):
+    """True when the gateway accepts TCP on port (its UPnP HTTP server listens on 1900 here)."""
+    try:
+        with socket.create_connection((gw, port), timeout=TIMEOUT):
+            return True
+    except OSError:
+        return False
+
+
+def natpmp(gw):
+    """True when the gateway answers a NAT-PMP external-address request (RFC 6886)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(TIMEOUT)
+        try:
+            s.sendto(b"\x00\x00", (gw, 5351))
+            data, _ = s.recvfrom(64)
+        except OSError:
+            return False
+    return len(data) >= 2 and data[1] == 128
+
+
+def mappings(location):
+    out = subprocess.run(["upnpc", "-u", location, "-l"], capture_output=True, text=True, timeout=20).stdout
+    return len(re.findall(r"(?m)^\s*\d+\s+(TCP|UDP)\s+\d+->", out))
+
+
+def global_ipv6():
+    out = subprocess.run(["ip", "-6", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True).stdout
+    return len([line for line in out.splitlines() if line.strip()])
+
+
+def main():
+    gw = gateway()
+    location = ssdp_location(gw)
+    url = http_description(gw, location)
+    # Three independent signs, so that a router ignoring unicast M-SEARCH is still seen
+    upnp = 1 if (location or url or tcp_open(gw, 1900)) else 0
+    count = mappings(url) if url else 0
+    pmp = 1 if natpmp(gw) else 0
+    v6 = global_ipv6()
+    lines = [
+        "homepi_exposure_upnp_present %d" % upnp,
+        "homepi_exposure_natpmp_present %d" % pmp,
+        "homepi_exposure_upnp_mappings %d" % count,
+        "homepi_exposure_global_ipv6_addresses %d" % v6,
+        "homepi_exposure_last_run_timestamp_seconds %d" % time.time(),
+    ]
+    tmp = METRICS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, METRICS)
+    print("homepi-exposure-check: gateway %s: UPnP %s, NAT-PMP %s, %d mapping(s), %d global IPv6 address(es)"
+          % (gw, "on" if upnp else "off", "on" if pmp else "off", count, v6))
+
+
+if __name__ == "__main__":
+    main()

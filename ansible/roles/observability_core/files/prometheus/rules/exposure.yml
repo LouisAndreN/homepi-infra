@@ -1,0 +1,41 @@
+# Managed by Ansible (observability_core). What the router could expose to the Internet, read every hour
+# by homepi-exposure-check (ADR 0007). UPnP and NAT-PMP were turned off on the router on 2026-12-09
+# after they had opened five ports on their own: their return is the alert, not a state to live with.
+groups:
+  - name: homepi-exposure
+    rules:
+      - alert: RouterUpnpEnabled
+        expr: homepi_exposure_upnp_present == 1 or homepi_exposure_natpmp_present == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPnP or NAT-PMP answers again on the router: any device on the LAN can open ports to the Internet"
+          description: "Turned off on 2026-12-09 (ADR 0007). Usual causes: a router reset or a firmware update. Turn it off again (Advanced, NAT Forwarding, UPnP), then: sudo systemctl start homepi-exposure-check"
+
+      - alert: RouterPortMappings
+        expr: homepi_exposure_upnp_mappings > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The router forwards {{ $value }} port(s) from the Internet into the LAN"
+          description: "List them: upnpc -u <description URL from the check log> -l. Remove them by turning UPnP and NAT-PMP off. Runbook: docs/runbooks/exposure.md"
+
+      - alert: PiGlobalIPv6
+        expr: homepi_exposure_global_ipv6_addresses > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The Pi has a global IPv6 address: it may be reachable from the Internet without the router"
+          description: "Only nftables protects it then. Check: ip -6 addr show scope global; sudo nft list ruleset | grep -A5 'table inet'. Decide: filter, or disable IPv6 router advertisements on eth0."
+
+      - alert: ExposureCheckStale
+        expr: time() - homepi_exposure_last_run_timestamp_seconds > 3 * 3600 or absent(homepi_exposure_last_run_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The router exposure check has not run for 3 hours"
+          description: "Hourly. Check: systemctl list-timers homepi-exposure-check.timer; journalctl -u homepi-exposure-check.service -n 5"

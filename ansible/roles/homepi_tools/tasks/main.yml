@@ -18,6 +18,7 @@
     - homepi-backup-state
     - homepi-cli-check
     - homepi-docker-check
+    - homepi-exposure-check
     - homepi-kernel-trial
     - homepi-key-check-record
     - homepi-restore-test

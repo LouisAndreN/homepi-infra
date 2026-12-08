@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Offline test of homepi-exposure-check against a fake router on 127.0.0.1: each sign of UPnP alone
+(unicast SSDP, HTTP description, TCP 1900) and NAT-PMP alone must be seen, mappings counted, global
+IPv6 counted, and a silent router must read as all zero."""
+import http.server
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().parent.parent / "files/sbin/homepi-exposure-check"
+fails = 0
+
+
+class Fake:
+    def __init__(self, ssdp=False, web=False, natpmp=False):
+        self.stop = threading.Event()
+        self.threads = []
+        if ssdp:
+            self.udp(1900, lambda d: b"HTTP/1.1 200 OK\r\nST: urn:x\r\nLOCATION: http://127.0.0.1:1900/desc.xml\r\n\r\n" if b"M-SEARCH" in d else None)
+        if natpmp:
+            self.udp(5351, lambda d: b"\x00\x80\x00\x00" + b"\x00" * 8 if d[:2] == b"\x00\x00" else None)
+        if web:
+            class H(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200); self.end_headers(); self.wfile.write(b"<root/>")
+
+                def log_message(self, *a):
+                    pass
+            http.server.HTTPServer.allow_reuse_address = True
+            self.httpd = http.server.HTTPServer(("127.0.0.1", 1900), H)
+            t = threading.Thread(target=self.httpd.serve_forever, daemon=True); t.start()
+        else:
+            self.httpd = None
+
+    def udp(self, port, reply):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", port)); s.settimeout(0.2)
+
+        def loop():
+            while not self.stop.is_set():
+                try:
+                    d, a = s.recvfrom(4096)
+                except OSError:
+                    continue
+                out = reply(d)
+                if out:
+                    s.sendto(out, a)
+            s.close()
+        t = threading.Thread(target=loop, daemon=True); t.start(); self.threads.append(t)
+
+    def close(self):
+        self.stop.set()
+        for t in self.threads:
+            t.join()
+        if self.httpd:
+            self.httpd.shutdown(); self.httpd.server_close()
+
+
+def run(name, fake, want, mappings=0, v6=0):
+    global fails
+    with tempfile.TemporaryDirectory() as d:
+        stub = Path(d)
+        (stub / "upnpc").write_text("#!/bin/sh\n" + "".join("echo ' %d TCP %d->192.168.0.9:22 x'\n" % (i, 1000 + i) for i in range(mappings)))
+        (stub / "ip").write_text("#!/bin/sh\n" + "".join("echo '2: eth0 inet6 2001:db8::%d/64 scope global'\n" % i for i in range(v6)))
+        for f in ("upnpc", "ip"):
+            os.chmod(stub / f, 0o755)
+        env = dict(os.environ, PATH="%s:%s" % (stub, os.environ["PATH"]), HOMEPI_EXPOSURE_GATEWAY="127.0.0.1",
+                   HOMEPI_EXPOSURE_METRICS=str(stub / "m.prom"))
+        r = subprocess.run([sys.executable, str(CHECK)], env=env, capture_output=True, text=True)
+        fake.close()
+        got = {}
+        if (stub / "m.prom").exists():
+            for line in (stub / "m.prom").read_text().splitlines():
+                k, v = line.split()
+                got[k.replace("homepi_exposure_", "")] = int(v)
+        ok = r.returncode == 0 and all(got.get(k) == v for k, v in want.items())
+        print("%s %s %s" % ("ok  " if ok else "FAIL", name, "" if ok else (got, r.stderr[-200:])))
+        fails += 0 if ok else 1
+
+
+Z = {"upnp_present": 0, "natpmp_present": 0, "upnp_mappings": 0, "global_ipv6_addresses": 0}
+run("silent router: all zero", Fake(), Z)
+run("SSDP + description: UPnP, mappings counted", Fake(ssdp=True, web=True), dict(Z, upnp_present=1, upnp_mappings=3), mappings=3)
+run("unicast SSDP alone is UPnP", Fake(ssdp=True), dict(Z, upnp_present=1))
+run("HTTP description alone is UPnP", Fake(web=True), dict(Z, upnp_present=1))
+run("NAT-PMP alone", Fake(natpmp=True), dict(Z, natpmp_present=1))
+run("global IPv6 counted", Fake(), dict(Z, global_ipv6_addresses=2), v6=2)
+print("\nexposure-check-test %s" % ("PASS" if fails == 0 else "FAIL: %d" % fails))
+sys.exit(1 if fails else 0)

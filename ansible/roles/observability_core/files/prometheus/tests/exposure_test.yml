@@ -1,0 +1,76 @@
+# promtool test rules exposure_test.yml (from this directory)
+rule_files:
+  - ../rules/exposure.yml
+evaluation_interval: 1m
+tests:
+  # Router reset: UPnP back with two mappings, the Pi gets a global IPv6 address
+  - interval: 1m
+    input_series:
+      - series: homepi_exposure_upnp_present
+        values: '0x5 1x30'
+      - series: homepi_exposure_natpmp_present
+        values: '0x35'
+      - series: homepi_exposure_upnp_mappings
+        values: '0x5 2x30'
+      - series: homepi_exposure_global_ipv6_addresses
+        values: '0x5 1x30'
+      - series: homepi_exposure_last_run_timestamp_seconds
+        values: '0+60x35'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RouterPortMappings
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RouterPortMappings
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The router forwards 2 port(s) from the Internet into the LAN"
+              description: "List them: upnpc -u <description URL from the check log> -l. Remove them by turning UPnP and NAT-PMP off. Runbook: docs/runbooks/exposure.md"
+      - eval_time: 15m
+        alertname: RouterUpnpEnabled
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: RouterUpnpEnabled
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "UPnP or NAT-PMP answers again on the router: any device on the LAN can open ports to the Internet"
+              description: "Turned off on 2026-12-09 (ADR 0007). Usual causes: a router reset or a firmware update. Turn it off again (Advanced, NAT Forwarding, UPnP), then: sudo systemctl start homepi-exposure-check"
+      - eval_time: 22m
+        alertname: PiGlobalIPv6
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "The Pi has a global IPv6 address: it may be reachable from the Internet without the router"
+              description: "Only nftables protects it then. Check: ip -6 addr show scope global; sudo nft list ruleset | grep -A5 'table inet'. Decide: filter, or disable IPv6 router advertisements on eth0."
+      - eval_time: 30m
+        alertname: ExposureCheckStale
+        exp_alerts: []
+  # NAT-PMP alone counts too; a check that stops running alerts
+  - interval: 1m
+    input_series:
+      - series: homepi_exposure_upnp_present
+        values: '0x240'
+      - series: homepi_exposure_natpmp_present
+        values: '1x240'
+      - series: homepi_exposure_last_run_timestamp_seconds
+        values: '0x240'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: RouterUpnpEnabled
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "UPnP or NAT-PMP answers again on the router: any device on the LAN can open ports to the Internet"
+              description: "Turned off on 2026-12-09 (ADR 0007). Usual causes: a router reset or a firmware update. Turn it off again (Advanced, NAT Forwarding, UPnP), then: sudo systemctl start homepi-exposure-check"
+      - eval_time: 3h
+        alertname: ExposureCheckStale
+        exp_alerts: []
+      - eval_time: 3h40m
+        alertname: ExposureCheckStale
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "The router exposure check has not run for 3 hours"
+              description: "Hourly. Check: systemctl list-timers homepi-exposure-check.timer; journalctl -u homepi-exposure-check.service -n 5"

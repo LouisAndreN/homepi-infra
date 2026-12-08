@@ -1,0 +1,14 @@
+[Unit]
+Description=Router UPnP/NAT-PMP, its port mappings and the Pi's global IPv6 (ADR 0007, textfile metrics)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homepi-exposure-check
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile_collector
