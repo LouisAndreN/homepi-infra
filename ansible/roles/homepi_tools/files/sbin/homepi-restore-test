@@ -110,8 +110,14 @@ WORK=$(mktemp -d /mnt/data/backups/restore-test-work.XXXXXX)
 need=$(( $(stat -c %s "$NATIVE") * 3 ))
 avail=$(df --output=avail -B1 "$WORK" | tail -n 1)
 [ "$avail" -gt "$need" ] || fail "not enough space on /mnt/data/backups ($avail bytes free, $need needed)"
-install -d -m 0700 "$WORK/backup" "$WORK/noconfig"
+# mktemp makes WORK 0700: the throwaway server runs as influxdb and must traverse it (0711: no
+# listing), while the decrypted backup below stays root-only (v1.88.0 failed here, 2026-12-09)
+chmod 0711 "$WORK"
+install -d -m 0700 "$WORK/backup"
+install -d -m 0755 "$WORK/noconfig"
 install -d -o influxdb -g influxdb -m 0700 "$WORK/influx"
+setpriv --reuid=influxdb --regid=influxdb --init-groups test -w "$WORK/influx" \
+  || fail "user influxdb cannot write $WORK/influx (check the modes of /mnt/data and /mnt/data/backups)"
 age -d -i "$KEY" "$NATIVE" | tar -x -C "$WORK/backup" -f - || fail "native backup: cannot decrypt or unpack"
 ls "$WORK/backup"/*.manifest > /dev/null 2>&1 || fail "native backup: no manifest"
 

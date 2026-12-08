@@ -14,6 +14,11 @@ tests. scripts/restore/homepi-key-drill proves monthly, with the laptop key, tha
 decrypt, and records it on the Pi (KeyDrillTooOld after 35 days). scripts/lib.sh fixes the repository
 path when loaded, so awsenv and awsmgmt work from any directory.
 
+v1.88.1: the throwaway server runs as influxdb and could not enter the 0700 work directory made by mktemp
+(first run, 2026-12-09); the directory is now 0711 and the script checks that influxdb can write before
+starting it.
+
+- `v1.88.1` 2026-12-09: Restore test: the throwaway InfluxDB can enter its work directory
 - `v1.88.0` 2026-12-09: Restore test: weekly full restore on the Pi with its own key, monthly drill of the laptop key
 
 ## 1.87
