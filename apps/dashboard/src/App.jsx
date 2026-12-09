@@ -13,7 +13,8 @@ import { FleetTab }     from './tabs/FleetTab.jsx'
 import { LedTab }       from './tabs/LedTab.jsx'
 import { SettingsTab }  from './tabs/SettingsTab.jsx'
 import { currentEditorMode, useEditorMode } from './editorMode.js'
-import { swipeIntent, applySwipe, mainAxisOf } from './swipe.js'
+import { swipeIntent, applySwipe, mainAxisOf, wheelStep, keyIntent } from './swipe.js'
+import { useFinePointer } from './hooks/useFinePointer.js'
 import { useRoutines } from './hooks/useRoutines.js'
 import { RoutinesEditor } from './components/RoutinesEditor.jsx'
 import { Modal } from './components/Modal.jsx'
@@ -77,6 +78,16 @@ const CSS = `
   .hp-mainpager .pill.named .name, .hp-mainpager button.on:hover .pill .name{ max-width:180px; opacity:1; padding:0 4px 0 14px; }
   .hp-mainpager.h .pill.named .name, .hp-mainpager.h button.on:hover .pill .name{ padding:0 4px 0 14px; }
   .hp-mainpager .pill .ic{ width:35px; display:flex; justify-content:center; flex-shrink:0; }
+  /* v1.92.0, mouse or trackpad: every tab named, in a bar along the bottom; the dots stay for touch screens */
+  .hp-mainpager.labeled{ height:52px; gap:4px; padding:0 var(--sp-3); justify-content:center; overflow-x:auto; border-top:0.5px solid var(--border); }
+  .hp-mainpager.labeled button, .hp-mainpager.labeled button.on{ width:auto; height:36px; padding:0 14px; gap:8px; border-radius:18px;
+    font-size:var(--fs-sm); font-weight:600; color:var(--text2); flex-shrink:0; }
+  .hp-mainpager.labeled button:hover{ background:var(--bg2); color:var(--text); }
+  .hp-mainpager.labeled button.on{ color:var(--text); }
+  .hp-mainpager.labeled .ic{ font-size:17px; line-height:1; }
+  @media (max-width: 760px){ .hp-mainpager.labeled .lbl{ display:none; } }
+  /* a mouse drag between tabs: no text selected on the way */
+  .hp-dragging, .hp-dragging *{ user-select:none !important; -webkit-user-select:none !important; cursor:grabbing !important; }
 `
 
 // Navigation mode from the screen's orientation (not the window's: see the CSS above)
@@ -106,7 +117,8 @@ const TABS_META=[
 // so it reads as "the subject you are on", unlike the neutral named dots of a tab's own pages (Energy).
 // On a change of tab its name opens beside the icon for a moment, then folds back into it (v1.15.0).
 // The dots are buttons: with a mouse, where there is no swipe, a click goes to the tab.
-function MainPager({ tabs, active, onSelect, vertical }) {
+// v1.92.0, labeled (mouse or trackpad): every tab shows its icon and its name, the one shown in its colour.
+function MainPager({ tabs, active, onSelect, vertical, labeled }) {
   // after a change of tab, its name shows for a moment (not on the first load)
   const [named, setNamed] = useState(false)
   const first = useRef(true)
@@ -114,6 +126,17 @@ function MainPager({ tabs, active, onSelect, vertical }) {
     if (first.current) { first.current = false; return }
     setNamed(true); const id = setTimeout(() => setNamed(false), 1400); return () => clearTimeout(id)
   }, [active])
+  if (labeled) return (
+    <nav aria-label={tr('Main tabs')} className="hp-mainpager h labeled">
+      {tabs.map((t, i) => (
+        <button key={t.id} onClick={() => onSelect(i)} aria-current={i === active ? 'page' : undefined} title={`${t.label} (${i + 1})`}
+          className={`hp-focus-visible${i === active ? ' on' : ''}`}
+          style={i === active ? { borderColor: t.color, background: `color-mix(in srgb, ${t.color} 18%, var(--bg))` } : undefined}>
+          <span className="ic" style={{ color: t.color }} aria-hidden="true">{t.icon}</span><span className="lbl">{t.label}</span>
+        </button>
+      ))}
+    </nav>
+  )
   return (
     <nav aria-label={tr('Main tabs')} className={`hp-mainpager ${vertical ? 'v' : 'h'}`}>
       {tabs.map((t, i) => (
@@ -339,6 +362,8 @@ function AppInner(){
   // in portrait the other way round (swipe.js). The main tabs slide, and their pager sits, along mainAxis.
   const landscape=navMode!=='bottom', mainAxis=mainAxisOf(landscape), mainY=mainAxis==='y'
   const editorMode=useEditorMode()
+  // v1.92.0: a mouse or a trackpad: tabs named in a bar, wheel and drag move like a swipe, keys too
+  const fine=useFinePointer()
 
   const theme=state.settings.theme==='auto'
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
@@ -403,16 +428,14 @@ function AppInner(){
     }
     return null
   }
-  function onTouchStart(e){
+  // v1.92.0: one gesture, from a finger (touch events) or a mouse (pointer events): start, move, end
+  function startGesture(x, y, target){
     // A chart with a cursor (data-no-swipe) reads values under the finger; sliders keep their own gesture
-    // a second finger (a pinch, v1.35.0) ends any swipe the first one started, page put back
-    if(e.touches.length>1){ endDrag(touch.current); touch.current=null; return }
-    if(e.target.closest?.('[data-no-swipe], input[type="range"], input[type="color"], input[type="text"]')){ touch.current=null; return }
+    if(target.closest?.('[data-no-swipe], input[type="range"], input[type="color"], input[type="text"]'))return null
     // Floor plan in edit mode: dragging on the plan moves items; a swipe elsewhere on the tab (toolbar, panels) still navigates
-    if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'&&e.target.closest?.('canvas, svg')){ touch.current=null; return }
-    const box=scrollBoxOf(e.target)
-    touch.current={ x:e.touches[0].clientX, y:e.touches[0].clientY,
-      atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1, drag:null, locked:false }
+    if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'&&target.closest?.('canvas, svg'))return null
+    const box=scrollBoxOf(target)
+    return { x, y, atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1, drag:null, locked:false }
   }
   // The page follows the finger while it moves (v1.11.0): that is what tells a swipe is possible. Past the
   // first or last page it resists (rubber band). The transform is set on the element directly, then put back.
@@ -424,37 +447,126 @@ function AppInner(){
     const sub=TABS[tab].id==='energy'?mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'):null
     return sub?{ el:sub, axis, free:energySub+dir>=0&&energySub+dir<ENERGY_SUB_TABS.length }:null
   }
-  function onTouchMove(e){
-    const t0=touch.current; if(!t0)return
-    const dx=e.touches[0].clientX-t0.x, dy=e.touches[0].clientY-t0.y
+  // -> true once the gesture is a drag (past 12 px)
+  function moveGesture(t0, x, y){
+    const dx=x-t0.x, dy=y-t0.y
     if(!t0.locked){
-      if(Math.max(Math.abs(dx),Math.abs(dy))<12)return
+      if(Math.max(Math.abs(dx),Math.abs(dy))<12)return false
       t0.locked=true
       const axis=Math.abs(dx)>Math.abs(dy)?'x':'y'
       const d=dragTarget(t0, axis, (axis==='x'?dx:dy)<0?1:-1)
       if(d&&d.el){ d.base=d.el.style.transform; d.trans=d.el.style.transition; d.el.style.transition='none'; t0.drag=d }
     }
-    const d=t0.drag; if(!d)return
+    const d=t0.drag; if(!d)return true
     const v=(d.axis==='x'?dx:dy)*(d.free?1:0.25)
     d.el.style.transform=`${d.base} translate${d.axis==='x'?'X':'Y'}(${v}px)`
+    return true
   }
   function endDrag(t0){
     const d=t0?.drag; if(!d)return
     d.el.style.transition=d.trans; d.el.style.transform=d.base
   }
-  function onTouchEnd(e){
-    const t0=touch.current; touch.current=null
-    if(!t0)return
-    endDrag(t0)
-    const dx=e.changedTouches[0].clientX-t0.x, dy=e.changedTouches[0].clientY-t0.y
+  // a swipe, a wheel step or a key: the same intent, the same result
+  function applyIntent(intent){
+    if(!intent)return
     const isEnergy=TABS[tab].id==='energy'
     // Energy has pages of its own in landscape only (in portrait its charts share one screen)
     const pages=isEnergy&&landscape
-    const r=applySwipe(swipeIntent({ dx, dy, atTop:t0.atTop, atBottom:t0.atBottom }),
-      { tab, sub:pages?energySub:0, nTabs:TABS.length, nSubs:pages?ENERGY_SUB_TABS.length:1, mainAxis })
+    const r=applySwipe(intent, { tab, sub:pages?energySub:0, nTabs:TABS.length, nSubs:pages?ENERGY_SUB_TABS.length:1, mainAxis })
     if(r.tab===tab){ if(pages&&r.sub!==energySub)setEnergySub(r.sub); return }
     setTab(r.tab)   // a tab keeps the page it was left on
   }
+  function endGesture(t0, x, y){
+    if(!t0)return
+    endDrag(t0)
+    applyIntent(swipeIntent({ dx:x-t0.x, dy:y-t0.y, atTop:t0.atTop, atBottom:t0.atBottom }))
+  }
+
+  function onTouchStart(e){
+    // a second finger (a pinch, v1.35.0) ends any swipe the first one started, page put back
+    if(e.touches.length>1){ endDrag(touch.current); touch.current=null; return }
+    touch.current=startGesture(e.touches[0].clientX, e.touches[0].clientY, e.target)
+  }
+  function onTouchMove(e){ if(touch.current)moveGesture(touch.current, e.touches[0].clientX, e.touches[0].clientY) }
+  function onTouchEnd(e){
+    const t0=touch.current; touch.current=null
+    endGesture(t0, e.changedTouches[0].clientX, e.changedTouches[0].clientY)
+  }
+
+  // v1.92.0, mouse: press, drag, release = a swipe. Buttons, links and fields keep their click; after a drag the
+  // click that the release would send is swallowed, so letting go over a button does not press it.
+  const mouse=useRef(null), dragged=useRef(false)
+  function onPointerDown(e){
+    if(e.pointerType!=='mouse'||e.button!==0)return
+    if(e.target.closest?.('button, a, input, select, textarea, label, [contenteditable="true"], [role="slider"], [role="dialog"]'))return
+    mouse.current=startGesture(e.clientX, e.clientY, e.target)
+    if(mouse.current)mouse.current.pid=e.pointerId
+  }
+  function onPointerMove(e){
+    const t0=mouse.current; if(!t0||e.pointerId!==t0.pid)return
+    const was=t0.locked
+    if(moveGesture(t0, e.clientX, e.clientY)&&!was){
+      // from here it is a drag: the page holds the pointer, and no text gets selected
+      try{ e.currentTarget.setPointerCapture(e.pointerId) }catch{ /* pointer gone */ }
+      try{ window.getSelection()?.removeAllRanges() }catch{ /* none */ }
+      document.documentElement.classList.add('hp-dragging')
+      dragged.current=true
+    }
+  }
+  function onPointerEnd(e){
+    const t0=mouse.current; if(!t0||e.pointerId!==t0.pid)return
+    mouse.current=null
+    document.documentElement.classList.remove('hp-dragging')
+    try{ e.currentTarget.releasePointerCapture(e.pointerId) }catch{ /* released */ }
+    // the click this release sends comes right away; any later click is a real one
+    if(dragged.current)setTimeout(()=>{ dragged.current=false },0)
+    if(e.type==='pointercancel'){ endDrag(t0); return }
+    endGesture(t0, e.clientX, e.clientY)
+  }
+  function onClickCapture(e){
+    if(dragged.current){ dragged.current=false; e.preventDefault(); e.stopPropagation() }
+  }
+
+  // v1.92.0, wheel and trackpad: one page per gesture (swipe.js wheelStep). Anything under the pointer that uses
+  // the wheel itself (the day chart's zoom, the floor plan's) marks the event, and the gesture is left to it.
+  const wheel=useRef(null)
+  function scrollBoxXOf(el){
+    for(let n=el;n&&!n.classList?.contains('hp-main');n=n.parentElement){
+      const ox=getComputedStyle(n).overflowX
+      if((ox==='auto'||ox==='scroll')&&n.scrollWidth>n.clientWidth+1)return n
+    }
+    return null
+  }
+  function onWheel(e){
+    if(e.ctrlKey)return   // a pinch on a trackpad, or the browser's zoom
+    const k=e.deltaMode===1?16:e.deltaMode===2?(window.innerHeight||800):1
+    const box=scrollBoxOf(e.target)
+    // a row that scrolls sideways keeps sideways wheel moves
+    const dx=scrollBoxXOf(e.target)?0:e.deltaX*k
+    const r=wheelStep(wheel.current, { dx, dy:e.deltaY*k, t:e.timeStamp||performance.now(), taken:e.defaultPrevented,
+      atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1 })
+    wheel.current=r.state
+    applyIntent(r.intent)
+  }
+
+  // v1.92.0, keyboard: arrows along the two axes (as a swipe), PageUp/PageDown the tab's pages, 1-9 a tab.
+  // Not while typing, in a dialog, or on the floor plan being edited (its keys move items).
+  const keyRef=useRef(null)
+  keyRef.current=e=>{
+    if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey)return
+    const el=e.target
+    if(el?.closest?.('input, textarea, select, [contenteditable="true"], [role="slider"], [role="dialog"], [aria-modal="true"]'))return
+    if(document.querySelector('[aria-modal="true"], [role="dialog"]'))return
+    if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit')return
+    if(/^[1-9]$/.test(e.key)){ const i=+e.key-1; if(i<TABS.length){ setTab(i); e.preventDefault() } return }
+    const intent=keyIntent(e.key); if(!intent)return
+    e.preventDefault()
+    applyIntent(intent)
+  }
+  useEffect(()=>{
+    const on=e=>keyRef.current(e)
+    window.addEventListener('keydown',on); return()=>window.removeEventListener('keydown',on)
+  },[])
 
   return(
     <>
@@ -475,6 +587,8 @@ function AppInner(){
           {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in
               landscape (horizontal swipe), a column on the right in portrait (vertical swipe) */}
           <div className="hp-main" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={()=>{ endDrag(touch.current); touch.current=null }}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
+            onClickCapture={onClickCapture} onWheel={onWheel}
             style={{flex:1,overflow:'hidden',display:'flex',flexDirection:mainY?'row':'column',minHeight:0}}>
             <div style={{flex:1,overflow:'hidden',position:'relative',minWidth:0,minHeight:0}}>
               {/* the tabs slide along the same axis: left/right in landscape, up/down in portrait */}
@@ -488,7 +602,7 @@ function AppInner(){
                     {seen.has(t2.id)&&<>
                     {/* {t2.id==='system'    &&<SystemTab/>} */}
                     {t2.id==='security'  &&<SecurityTab/>}
-                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={landscape?'tabs':'stack'} active={i===tab}/>}
+                    {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={landscape?'tabs':'stack'} active={i===tab} pointer={fine?'fine':'touch'}/>}
                     {t2.id==='sensors'   &&<SensorsTab/>}
                     {t2.id==='floorPlan' &&<FloorPlanTab split={landscape}/>}
                     {t2.id==='led'       &&<LedTab/>}
@@ -499,7 +613,7 @@ function AppInner(){
                 ))}
               </div>
             </div>
-            <MainPager tabs={TABS} active={tab} onSelect={setTab} vertical={mainY}/>
+            <MainPager tabs={TABS} active={tab} onSelect={setTab} vertical={mainY} labeled={fine&&!mainY}/>
           </div>
         </div>
 

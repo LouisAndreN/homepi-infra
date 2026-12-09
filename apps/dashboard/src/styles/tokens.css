@@ -158,3 +158,10 @@
 .hp-pager.big i.lbl { width:auto; height:20px; line-height:20px; padding:0 10px; border-radius:10px; font-size:11px; }
 .hp-pager.big.v { flex-direction:column; align-items:center; }
 .hp-pager.big.v i.lbl { width:auto; }   /* the name written across (v1.20.0), as in the row */
+/* v1.92.0, mouse or trackpad: the pages of a tab as named buttons, in a column beside the pages */
+.hp-subnav { display:flex; flex-direction:column; gap:4px; padding:4px; border-radius:12px; background:color-mix(in srgb, var(--bg) 85%, transparent);
+  border:0.5px solid var(--border); }
+.hp-subnav button { padding:4px 12px; border-radius:8px; border:none; background:none; color:var(--text3); font-size:var(--fs-xs); font-weight:700;
+  cursor:pointer; text-align:center; }
+.hp-subnav button:hover { color:var(--text); background:var(--bg2); }
+.hp-subnav button.on { color:var(--bg); background:var(--text); }

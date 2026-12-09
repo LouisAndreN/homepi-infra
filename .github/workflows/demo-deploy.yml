@@ -21,7 +21,9 @@ concurrency:
 
 jobs:
   publish:
-    # Skipped until the demo exists (docs/runbooks/demo.md step 5 sets DEMO_URL): no red run on every tag before
+    # Skipped until the demo exists (docs/runbooks/demo.md step 5 sets DEMO_URL): no red run on every tag before.
+    # DEMO_URL must be a REPOSITORY variable: this if is read before the job enters the `demo` environment, so an
+    # environment variable is not visible here (the job was skipped, 2026-12-10)
     if: vars.DEMO_URL != ''
     runs-on: ubuntu-24.04
     environment: demo

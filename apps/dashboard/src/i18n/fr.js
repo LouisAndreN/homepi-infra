@@ -78,6 +78,7 @@ export const FR = {
   '{n} more missing': '{n} autres manquants',
   // v1.80.0: the Energy tab, the year calendar, routines, the room timeline, the home location, System, Security details
   "Main tabs": "Onglets principaux",
+  "Energy pages": "Pages Énergie",
   "Reload the dashboard (latest version and data)": "Recharger le dashboard (dernière version et données)",
   "Reload the dashboard": "Recharger le dashboard",
   "Savings": "Épargne",

@@ -35,8 +35,10 @@ by `.github/workflows/demo-deploy.yml` on every v* tag.
    pattern `v*`. Environment secrets: `DEMO_ACCOUNT_ID`, `DEMO_DISTRIBUTION_ID` (output
    `distribution_id`), `DEMO_LEAK_PATTERNS` (one regex per line: words that must never be published, such as
    the home district or the first decimals of the home coordinates; not the name that the domain itself
-   carries, or every build would fail). Environment variable:
-   `DEMO_URL` = `https://homepi.<domain>/`.
+   carries, or every build would fail). **Repository** variable (Settings > Secrets and variables > Actions >
+   Variables, not the environment's): `DEMO_URL` = `https://homepi.<domain>/`. The job's `if:` is read before
+   the job enters its environment, so an environment variable is invisible there and the job shows
+   "skipped" (2026-12-10). The URL is public; the secrets stay in the environment.
 6. **First publication:** Actions > demo-deploy > Run workflow, on the latest tag. The last step checks that
    the public page references the new script and carries a CSP header.
 

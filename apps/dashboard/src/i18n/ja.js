@@ -78,6 +78,7 @@ export const JA = {
   '{n} more missing': 'ほか{n}件が未入力',
   // v1.80.0: the Energy tab, the year calendar, routines, the room timeline, the home location, System, Security details
   "Main tabs": "メインタブ",
+  "Energy pages": "エネルギーのページ",
   "Reload the dashboard (latest version and data)": "ダッシュボードを再読み込み（最新版とデータ）",
   "Reload the dashboard": "ダッシュボードを再読み込み",
   "Savings": "貯蓄",

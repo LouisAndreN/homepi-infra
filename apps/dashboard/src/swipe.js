@@ -31,3 +31,37 @@ export function applySwipe(intent, { tab, sub, nTabs, nSubs, mainAxis }) {
 }
 
 export const mainAxisOf = landscape => landscape ? 'x' : 'y'
+
+// ─── Mouse wheel and trackpad (v1.92.0): the same intents as a swipe, from a wheel gesture ────────────────
+// A gesture is a run of wheel events less than WHEEL_GAP ms apart (a trackpad's inertia included). It moves one
+// page at most: after its step, or once something under the pointer used the wheel (a chart's zoom, a page that
+// scrolled), the rest of the gesture is ignored. Along y it counts only if the page under the pointer was
+// already at that edge when the gesture began, so scrolling to the end of a long page never jumps further.
+// dx/dy in pixels, as the wheel event gives them (deltaY > 0 = down = next).
+export const WHEEL_STEP = 40, WHEEL_GAP = 220
+
+// state: null at first, then what this returns -> { state, intent }
+export function wheelStep(state, { dx = 0, dy = 0, t, atTop = true, atBottom = true, taken = false }) {
+  const fresh = !state || t - state.t > WHEEL_GAP
+  const s = fresh ? { t, ax: 0, ay: 0, top: atTop, bottom: atBottom, done: false } : { ...state, t }
+  if (taken) s.done = true
+  if (s.done) return { state: s, intent: null }
+  s.ax += dx; s.ay += dy
+  let intent = null
+  if (Math.abs(s.ay) >= WHEEL_STEP && Math.abs(s.ay) > Math.abs(s.ax)) {
+    const dir = s.ay > 0 ? 1 : -1
+    if (dir > 0 ? s.bottom : s.top) intent = { axis: 'y', dir }
+    else s.done = true   // the page scrolls this way: the whole gesture belongs to it
+  } else if (Math.abs(s.ax) >= WHEEL_STEP && Math.abs(s.ax) > Math.abs(s.ay)) {
+    intent = { axis: 'x', dir: s.ax > 0 ? 1 : -1 }
+  }
+  if (intent) s.done = true
+  return { state: s, intent }
+}
+
+// Keyboard (v1.92.0): arrows along the same two axes; PageUp/PageDown move the tab's own pages too
+const KEYS = { ArrowRight: ['x', 1], ArrowLeft: ['x', -1], ArrowDown: ['y', 1], ArrowUp: ['y', -1], PageDown: ['y', 1], PageUp: ['y', -1] }
+export function keyIntent(key) {
+  const k = KEYS[key]
+  return k ? { axis: k[0], dir: k[1] } : null
+}

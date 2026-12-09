@@ -2,11 +2,15 @@
 
 A Raspberry Pi 5 that runs an isolated IoT network, a private PKI for ESP32 devices, a full
 observability stack and signed OTA updates, configured entirely from this repository through
-**pull-based GitOps with signed tags**, and backed by a **four-account AWS organization**.
+**pull-based GitOps with signed tags**, and backed by a **five-account AWS organization**.
 
 It is a one-node home platform. It is built and operated with production rules: every change goes
 through Git, every control is checked, every incident gets a write-up, and every limit is written
 down.
+
+🖥️ Live demo of the dashboard (fictional data, published from every signed release tag):
+https://homepi.louisandrenicolas.com/ — with a mouse: the wheel moves Day / Month / Year, drag or the
+arrow keys change tab.
 
 📝 Article series (Japanese, Qiita): https://qiita.com/LouisAndreN/items/efdde9e36d1fd39f9991
 
@@ -27,7 +31,7 @@ flowchart LR
         NG["nginx + Authelia (2FA)"]
         GO["GitOps agent<br/>signed tags only"]
     end
-    subgraph AWS["AWS Organization (4 accounts)"]
+    subgraph AWS["AWS Organization (5 accounts)"]
         BK["S3 backups<br/>Object Lock + replication"]
         LA["log-archive<br/>CloudTrail + Pi logs"]
         CW["CloudWatch<br/>dead man's switch"]
@@ -58,7 +62,7 @@ flowchart LR
 | Intrusion detection | CrowdSec + nftables bouncer, auditd rules scoped to login sessions | `ansible/roles/crowdsec`, `auditd` |
 | Web access | nginx as the only entry point, Authelia password + TOTP, per-path source allow lists | `ansible/roles/nginx`, `authelia` |
 | GitOps | Pull model: the Pi applies only signed tags from a trusted key, hourly drift check, release gate; nginx, Alloy, Authelia and the dashboard roll back automatically when their checks fail | `ansible/roles/gitops_runtime` |
-| AWS | Organization with management, workload, log-archive and backup-vault accounts; SCP guardrails; organization CloudTrail; cross-account backup vault; budget | `terraform/aws` |
+| AWS | Organization with management, workload, log-archive, backup-vault and demo accounts; SCP guardrails; organization CloudTrail; cross-account backup vault; budget | `terraform/aws` |
 | Backups | Nightly state archive and native InfluxDB backup, weekly line-protocol export, hourly sensor delta (RPO 1 h), all age-encrypted on the Pi and uploaded to S3 | `ansible/roles/homepi_tools`, `docs/disaster-recovery.md` |
 | Disaster recovery | One-command restore orchestrator from a blank disk (phases timed in `timeline.tsv`), rehearsed twice by removing the production disk | `scripts/restore`, `docs/runbooks/restore.md` |
 

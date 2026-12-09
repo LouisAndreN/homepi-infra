@@ -33,3 +33,8 @@ reverse name of the line are omitted on purpose.
    Alerts `RouterUpnpEnabled`, `RouterPortMappings`, `PiGlobalIPv6`, `ExposureCheckStale`.
 3. To redo once a year and after any router change: the TCP scan from 4G, and a scan of any port the
    check ever reported.
+
+## Drill (2026-12-09)
+
+The alert path was proven, not assumed: UPnP turned back on at the router, `RouterUpnpEnabled` reached
+Slack at the next hourly check (19:15), then UPnP turned off again and the check back to off.

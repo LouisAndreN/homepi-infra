@@ -1401,7 +1401,8 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
 // sub / onSub: the sub-tab index lives in App.jsx, which swipes through the sub-tabs before changing tab
 // layout: 'tabs' (landscape: one sub-tab per chart, swiped sideways) or 'stack' (portrait: the day, the month
 // and the year one under the other on a page that scrolls, no sub-tabs)
-export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active = true }) {
+// pointer (v1.92.0): 'fine' (mouse, trackpad): the pages are named buttons that can be clicked; 'touch': dots
+export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active = true, pointer = 'touch' }) {
   const stacked = layout === 'stack'
   // the app's top bar keeps two places for the tab shown (App.jsx Topbar): its status and its actions
   const [slots, setSlots] = useState({})
@@ -1764,12 +1765,23 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             </div>
           </div>
           {/* over the pages (v1.26.0), not beside them, so the charts stay in the middle of the screen; the page's
-              name opens on a change, then folds back into its dot */}
+              name opens on a change, then folds back into its dot. v1.92.0, mouse or trackpad: every page named,
+              a button (the wheel moves through them too) */}
+          {pointer === 'fine' ? (
+            // beside the pages, not over them: wider than the dots, it would hide the end of the year's calendar
+            <nav aria-label={tr('Energy pages')} className="hp-subnav" style={{ alignSelf: 'center', flexShrink: 0, margin: '0 var(--sp-2)' }}>
+              {ENERGY_SUB_TABS.map((t, i) => (
+                <button key={t.key} onClick={() => onSub(i)} aria-current={t.key === subTab ? 'page' : undefined}
+                  className={`hp-focus-visible${t.key === subTab ? ' on' : ''}`}>{t.label}</button>
+              ))}
+            </nav>
+          ) : (
           <div aria-hidden="true" style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', zIndex: 3 }}>
             <div className="hp-pager big v" style={{ position: 'static' }}>
               {ENERGY_SUB_TABS.map(t => t.key === subTab ? <i key={t.key} className={subNamed ? 'on lbl' : 'on'}>{subNamed ? t.label : null}</i> : <i key={t.key} />)}
             </div>
           </div>
+          )}
         </div>
       </>)}
 
