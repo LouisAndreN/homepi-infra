@@ -1,36 +1,24 @@
-# demo.<domain>: a zone of its own in the demo account, delegated from the parent zone in the management
-# account. The demo account can change its own records only; the parent zone (and the mail subdomain
-# later, in the homepi account) stay out of its reach (interview sheet Q11.2).
-
-resource "aws_route53_zone" "demo" {
-  provider = aws.demo
-  name     = local.demo_domain
-  comment  = "HomePi public demo (fictional data)"
-}
+# homepi.<domain>: records in the parent zone of the management account, no zone of its own (ADR 0004,
+# revised 2026-12-09). The deploy role has no Route 53 right either way; a delegated zone would only make
+# the demo account manage its own DNS, for 6 $ a year. Moving to one later is a cut-over of a few minutes:
+# create the zone in the demo account, copy these records, add the NS delegation, remove them here.
 
 data "aws_route53_zone" "parent" {
   name         = var.parent_zone_name
   private_zone = false
 }
 
-resource "aws_route53_record" "delegation" {
-  zone_id = data.aws_route53_zone.parent.zone_id
-  name    = local.demo_domain
-  type    = "NS"
-  ttl     = 172800
-  records = aws_route53_zone.demo.name_servers
-}
-
 # Only Amazon may issue certificates for the demo name
 resource "aws_route53_record" "caa" {
-  provider = aws.demo
-  zone_id  = aws_route53_zone.demo.zone_id
-  name     = local.demo_domain
-  type     = "CAA"
-  ttl      = 3600
-  records  = ["0 issue \"amazon.com\"", "0 issuewild \";\""]
+  zone_id = data.aws_route53_zone.parent.zone_id
+  name    = local.demo_domain
+  type    = "CAA"
+  ttl     = 3600
+  records = ["0 issue \"amazon.com\"", "0 issuewild \";\""]
 }
 
+# The certificate belongs to the demo account (CloudFront there uses it); its validation record goes in
+# the parent zone
 resource "aws_acm_certificate" "demo" {
   provider          = aws.demo_us_east_1
   domain_name       = local.demo_domain
@@ -41,7 +29,6 @@ resource "aws_acm_certificate" "demo" {
 }
 
 resource "aws_route53_record" "validation" {
-  provider = aws.demo
   for_each = {
     for o in aws_acm_certificate.demo.domain_validation_options : o.domain_name => {
       name   = o.resource_record_name
@@ -49,7 +36,7 @@ resource "aws_route53_record" "validation" {
       record = o.resource_record_value
     }
   }
-  zone_id         = aws_route53_zone.demo.zone_id
+  zone_id         = data.aws_route53_zone.parent.zone_id
   name            = each.value.name
   type            = each.value.type
   ttl             = 300
@@ -57,18 +44,15 @@ resource "aws_route53_record" "validation" {
   allow_overwrite = true
 }
 
-# Waits until ACM sees the record, which needs the delegation from the parent zone first
 resource "aws_acm_certificate_validation" "demo" {
   provider                = aws.demo_us_east_1
   certificate_arn         = aws_acm_certificate.demo.arn
   validation_record_fqdns = [for r in aws_route53_record.validation : r.fqdn]
-  depends_on              = [aws_route53_record.delegation]
 }
 
 resource "aws_route53_record" "site" {
-  provider = aws.demo
   for_each = toset(["A", "AAAA"])
-  zone_id  = aws_route53_zone.demo.zone_id
+  zone_id  = data.aws_route53_zone.parent.zone_id
   name     = local.demo_domain
   type     = each.key
   alias {

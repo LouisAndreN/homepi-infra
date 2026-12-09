@@ -1,13 +1,13 @@
 # Public demo (ADR 0004)
 
-`https://demo.<domain>/`: the dashboard built with fictional data, static, in the `demo` account. Published
+`https://homepi.<domain>/`: the dashboard built with fictional data, static, in the `demo` account. Published
 by `.github/workflows/demo-deploy.yml` on every v* tag.
 
 | Piece | Where |
 |---|---|
 | Account | `demo`, OU Workloads (`terraform/aws/org`, `aws_organizations_account.demo`) |
 | Zone, certificate, bucket, distribution, deploy role | `terraform/aws/demo` (state in the management bucket) |
-| Delegation `demo.<domain>` NS | parent zone, management account (same root) |
+| Records `homepi.<domain>` (CAA, certificate validation, A/AAAA) | parent zone, management account (same root) |
 | Build | `apps/dashboard`: `npm run build:demo` -> `dist-demo/` |
 | Gates | dashboard tests, `tests/demo-coverage.test.mjs`, `scripts/demo/leak-scan` |
 
@@ -15,34 +15,37 @@ by `.github/workflows/demo-deploy.yml` on every v* tag.
 
 1. **Domain.** Route 53 > Registered domains > Register, from the management account (profile
    `homepi-mgmt`): privacy protection on, auto-renew on. Route 53 creates the public hosted zone.
-2. **Root e-mail of the account.** Add `demo_email` to `ansible/secrets/aws.sops.yaml` (an alias of the
-   same mailbox as the other accounts) and make `awsmgmt` export `TF_VAR_demo_email` like the two others.
-3. **Account and SCP** (`terraform/aws/org`, `apply_gated`): expected 1 creation (the account) and 1 update
-   (the SCP: ACM allowed in us-east-1, minified). Then:
-   `aws organizations list-accounts --query "Accounts[?Name=='demo'].Id" --output text --profile homepi-mgmt`
-4. **Demo root** (`terraform/aws/demo`), from the laptop:
+2. **SOPS.** `sops ansible/secrets/aws.sops.yaml`, add `demo_email` (an alias of the same mailbox as the
+   other accounts) and `parent_zone_name` (the domain, without trailing dot). `awsmgmt` exports both, and
+   the demo account ID once it exists (v1.90).
+3. **Account and SCP:**
    ```bash
-   export TF_VAR_demo_account_id=<the id above> TF_VAR_parent_zone_name=<domain>
-   terraform -chdir=terraform/aws/demo init -backend-config="bucket=homepi-tfstate-${TF_VAR_management_account_id}"
-   terraform -chdir=terraform/aws/demo plan -out=/tmp/demo.plan
+   awsmgmt && cd ~/homepi-infra/terraform/aws/org && tfinit_mgmt && terraform plan -out=/tmp/org.plan
    ```
-   Expected creations: zone, NS delegation, CAA, certificate + validation record + validation, bucket and its
-   ownership, public access block, encryption, policy, OAC, headers policy, distribution, A/AAAA, OIDC
-   provider, role and its policy. The certificate validation waits for the delegation (a few minutes).
+   Expected: 1 creation (the account), 1 update (the SCP: ACM allowed in us-east-1, minified). Apply,
+   then run `awsmgmt` again so that it finds the new account.
+4. **Demo root:**
+   ```bash
+   awsmgmt && cd ~/homepi-infra/terraform/aws/demo && tfinit_mgmt && terraform plan -out=/tmp/demo.plan
+   ```
+   Expected creations: CAA, certificate + validation record + validation, bucket and its ownership, public
+   access block, encryption, policy, OAC, headers policy, distribution, A/AAAA, OIDC provider, role and its
+   policy; nothing changed or destroyed. The certificate validation takes a few minutes.
 5. **GitHub.** Settings > Environments > New `demo`: deployment rule "Selected branches and tags", tag
    pattern `v*`. Environment secrets: `DEMO_ACCOUNT_ID`, `DEMO_DISTRIBUTION_ID` (output
    `distribution_id`), `DEMO_LEAK_PATTERNS` (one regex per line: words that must never be published, such as
-   the home district, the real name, the first decimals of the home coordinates). Environment variable:
-   `DEMO_URL` = `https://demo.<domain>/`.
+   the home district or the first decimals of the home coordinates; not the name that the domain itself
+   carries, or every build would fail). Environment variable:
+   `DEMO_URL` = `https://homepi.<domain>/`.
 6. **First publication:** Actions > demo-deploy > Run workflow, on the latest tag. The last step checks that
    the public page references the new script and carries a CSP header.
 
 ## Checks
 
 ```bash
-curl -sI https://demo.<domain>/ | grep -iE '^(HTTP|content-security-policy|strict-transport)'
-curl -s https://demo.<domain>/ | grep -c homepi.internal      # -> 0
-dig +short NS demo.<domain>                                    # -> the demo zone's name servers
+curl -sI https://homepi.<domain>/ | grep -iE '^(HTTP|content-security-policy|strict-transport)'
+curl -s https://homepi.<domain>/ | grep -c homepi.internal      # -> 0
+dig +short CAA homepi.<domain>                                   # -> 0 issue "amazon.com"
 ```
 
 The bucket itself must refuse a direct read: `curl -sI https://homepi-demo-<id>.s3.ap-northeast-1.amazonaws.com/index.html` -> 403.

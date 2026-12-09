@@ -43,7 +43,7 @@ jobs:
           [[ "$GITHUB_REF" == refs/tags/v* ]] || { echo "STOPPED: the demo is published from a v* tag only ($GITHUB_REF)"; exit 1; }
           [[ "$DEMO_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "STOPPED: environment secret DEMO_ACCOUNT_ID is missing"; exit 1; }
           [ -n "$DEMO_DISTRIBUTION_ID" ] || { echo "STOPPED: environment secret DEMO_DISTRIBUTION_ID is missing"; exit 1; }
-          [[ "$DEMO_URL" == https://*/ ]] || { echo "STOPPED: environment variable DEMO_URL must look like https://demo.example.com/"; exit 1; }
+          [[ "$DEMO_URL" == https://*/ ]] || { echo "STOPPED: environment variable DEMO_URL must look like https://homepi.example.com/"; exit 1; }
 
       # The runner's Node: Vite 8 needs 20.19+ or 22.12+
       - name: Node version

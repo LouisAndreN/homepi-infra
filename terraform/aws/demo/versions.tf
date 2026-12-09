@@ -46,8 +46,8 @@ variable "parent_zone_name" {
 
 variable "demo_subdomain" {
   type        = string
-  description = "Label of the demo under the domain: demo -> demo.example.com."
-  default     = "demo"
+  description = "Label of the demo under the domain: homepi -> homepi.example.com (one label per public project)."
+  default     = "homepi"
 }
 
 locals {

@@ -17,8 +17,8 @@ while the dashboard keeps changing.
    deterministic). Internal names are removed at build time (v1.86.0: the Authelia logout URL and button).
    No API, no backend, no data store: a static site.
 2. **A dedicated `demo` account** (OU Workloads, under the `homepi-guardrails` SCP). A mistake there cannot
-   touch the Pi's accounts; the account holds nothing worth stealing. Its subdomain is delegated from the
-   parent zone in the management account to a zone in the demo account (interview sheet Q11.2).
+   touch the Pi's accounts; the account holds nothing worth stealing. Its name, `homepi.<domain>`, is a
+   set of records in the parent zone of the management account (revised 2026-12-09, see below).
 3. **S3 + CloudFront with Origin Access Control.** The bucket is private and readable by one distribution
    only; TLS-only bucket policy; ACM certificate in us-east-1 (the only region CloudFront accepts: the SCP
    now allows ACM in Tokyo and us-east-1, nowhere else); strict security headers (CSP `script-src 'self'`,
@@ -32,6 +32,17 @@ while the dashboard keeps changing.
    can replace the bucket's files and invalidate the distribution, nothing else.
 5. **Cost:** the CloudFront always-free tier (1 TB and 10 million requests a month) and a few megabytes of
    S3 cover a portfolio demo; the organization budget alarm (10 USD) watches every account.
+
+## Revision 2026-12-09: records in the parent zone, no delegated zone
+
+The first version delegated `demo.<domain>` to a zone of its own in the demo account. Working out what it
+protected: the deploy role has no Route 53 right in either design, so the delegation only guarded against
+an administrator of the demo account, the same person and SSO session as every other account. It bought
+autonomy of the demo account's Terraform, for 6 USD a year per project. The records (CAA, certificate
+validation, A/AAAA alias) now live in the parent zone, written by this root with the management session.
+The label is `homepi`: the domain will carry one subdomain per public project and a portfolio at its root.
+Moving to a delegated zone later, when a project gets its own account and changes its DNS often, is a
+cut-over of a few minutes (create the zone, copy the records, add the NS delegation, remove them here).
 
 ## Alternatives rejected
 

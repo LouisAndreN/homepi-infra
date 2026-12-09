@@ -358,18 +358,18 @@ phase_R2() {
 
 phase_R3() {
   master_rebuilt || return 1
-  age -d -i "$AGE_KEY" "$STATE" | "$REPO/scripts/restore/homepi-r3-restore" --check || return 1
+  age -d -i <(age_identity) "$STATE" | "$REPO/scripts/restore/homepi-r3-restore" --check || return 1
   ssh "$PI" 'rm -rf /tmp/homepi-r3 && install -d -m 0700 /tmp/homepi-r3' < /dev/null || return 1
   scp -q "$REPO/scripts/restore/homepi-r3-restore" "$REPO/scripts/restore/r3-paths.txt" \
     "$REPO/scripts/restore/homepi-r5-influx" "$REPO/scripts/restore/homepi-r5-deltas" \
     "$REPO/ansible/roles/influxdb/files/config.toml" "$PI:/tmp/homepi-r3/" || return 1
-  age -d -i "$AGE_KEY" "$STATE" | ssh "$PI" 'sudo /tmp/homepi-r3/homepi-r3-restore' || return 1
+  age -d -i <(age_identity) "$STATE" | ssh "$PI" 'sudo /tmp/homepi-r3/homepi-r3-restore' || return 1
   setvar R3_DONE 1
 }
 
 phase_R5() {
   master_rebuilt || return 1
-  age -d -i "$AGE_KEY" "$NATIVE" | ssh "$PI" 'sudo /tmp/homepi-r3/homepi-r5-influx /tmp/homepi-r3/config.toml'
+  age -d -i <(age_identity) "$NATIVE" | ssh "$PI" 'sudo /tmp/homepi-r3/homepi-r5-influx /tmp/homepi-r3/config.toml'
 }
 
 phase_R5D() {
@@ -379,7 +379,7 @@ phase_R5D() {
     || scp -q "$REPO/scripts/restore/homepi-r5-deltas" "$PI:/tmp/homepi-r3/" || return 1
   for f in $(find "$BACKUP_DIR/deltas" -maxdepth 1 -name 'influx-delta-*.tar.age' | sort); do
     echo "--- $(basename "$f")"
-    age -d -i "$AGE_KEY" "$f" | ssh "$PI" 'sudo /tmp/homepi-r3/homepi-r5-deltas' || return 1
+    age -d -i <(age_identity) "$f" | ssh "$PI" 'sudo /tmp/homepi-r3/homepi-r5-deltas' || return 1
     n=$((n + 1))
   done
   log "$n deltas replayed"
@@ -612,7 +612,9 @@ main() {
   esac
   runtime_check || die "laptop Ansible runtime"
   for c in age sops ansible-playbook git scp ssh timeout; do command -v "$c" > /dev/null || die "missing command: $c"; done
-  [ -r "$AGE_KEY" ] || die "laptop age key not found ($AGE_KEY)"
+  # shellcheck source=/dev/null
+  . "$REPO/scripts/lib.sh"
+  agekey || die "laptop age key not available ($AGE_KEY or keys.txt.age)"
   # Every passphrase now, before T0 (C6)
   agent_up || die "the drill agent is not ready"
   luks_read

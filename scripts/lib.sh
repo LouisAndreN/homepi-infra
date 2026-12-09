@@ -105,10 +105,29 @@ ship() {
   ssh homepi 'sudo systemctl start homepi-gitops@apply; echo "apply: $(systemctl show -p Result --value homepi-gitops@apply), deployed: $(sudo cat /var/lib/homepi-gitops/deployed | cut -c1-14)"' < /dev/null
 }
 
+# The laptop age key (also the SOPS key) is kept passphrase-encrypted at rest as keys.txt.age (v1.90):
+# agekey decrypts it once per shell into SOPS_AGE_KEY, which sops reads, and age_identity prints it for
+# `age -d -i <(age_identity)`. A plaintext keys.txt, before the migration, keeps working as before.
+agekey() {
+  local dir="$HOME/.config/sops/age"
+  [ -n "${SOPS_AGE_KEY:-}" ] && return 0
+  if [ -f "$dir/keys.txt.age" ]; then
+    SOPS_AGE_KEY=$(age -d "$dir/keys.txt.age" | grep '^AGE-SECRET-KEY-')
+    [ -n "$SOPS_AGE_KEY" ] || { unset SOPS_AGE_KEY; echo "STOPPED: cannot decrypt $dir/keys.txt.age"; return 1; }
+    export SOPS_AGE_KEY
+  elif [ ! -r "$dir/keys.txt" ]; then
+    echo "STOPPED: no age key in $dir"; return 1
+  fi
+}
+age_identity() {
+  if [ -n "${SOPS_AGE_KEY:-}" ]; then printf '%s\n' "$SOPS_AGE_KEY"; else cat "$HOME/.config/sops/age/keys.txt"; fi
+}
+
 # Load the homepi AWS profile for Terraform. Opens a new SSO session when the current one expired,
 # refuses the management account, and passes the account ID to Terraform without storing it in the repository.
 awsenv() {
   local me mgmt root
+  agekey || return 1
   # Credentials exported by an earlier awsenv/awsmgmt would override the profile: drop them first
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION
   export AWS_PROFILE=homepi-admin
@@ -139,6 +158,7 @@ awsenv() {
 # the member accounts stay in SOPS and reach Terraform through the environment only.
 awsmgmt() {
   local me mgmt root
+  agekey || return 1
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION
   export AWS_PROFILE=homepi-mgmt
   aws sts get-caller-identity > /dev/null 2>&1 || aws sso login --no-browser || return 1
@@ -158,6 +178,13 @@ awsmgmt() {
   TF_VAR_backup_vault_account_id=$(aws organizations list-accounts --query "Accounts[?Name=='backup-vault'].Id" --output text)
   TF_VAR_homepi_account_id=$(aws organizations list-accounts --query "Accounts[?Name=='homepi'].Id" --output text)
   export TF_VAR_log_archive_account_id TF_VAR_backup_vault_account_id TF_VAR_homepi_account_id
+  # Public demo (ADR 0004): optional until the domain exists; the org root needs demo_email, the demo
+  # root the domain and the account created by org
+  TF_VAR_demo_email=$(sops -d --extract '["demo_email"]' "$root/ansible/secrets/aws.sops.yaml" 2> /dev/null || true)
+  TF_VAR_parent_zone_name=$(sops -d --extract '["parent_zone_name"]' "$root/ansible/secrets/aws.sops.yaml" 2> /dev/null || true)
+  TF_VAR_demo_account_id=$(aws organizations list-accounts --query "Accounts[?Name=='demo'].Id" --output text)
+  export TF_VAR_demo_email TF_VAR_parent_zone_name TF_VAR_demo_account_id
+  [ -n "$TF_VAR_demo_email" ] || echo "note: demo_email not in SOPS yet (needed by terraform/aws/org, docs/runbooks/demo.md)"
   # Hand Terraform the exact credentials the CLI just validated: its SDK refreshes the SSO token on its
   # own and failed with InvalidGrantException while the CLI cache still worked (2026-11-16)
   eval "$(aws configure export-credentials --format env)" || { echo "STOPPED: cannot export the session credentials"; return 1; }

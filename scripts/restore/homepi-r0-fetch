@@ -23,10 +23,11 @@ log() { echo "homepi-r0: $*"; }
 [ "$(hostname)" = "DESKTOP-581OMPC" ] || die "run this on the laptop"
 [ -z "$DAY" ] || [[ "$DAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "date must be YYYY-MM-DD"
 for c in aws age tar openssl base64; do command -v "$c" > /dev/null || die "missing command: $c"; done
-[ -r "$AGE_KEY" ] || die "laptop age key not found ($AGE_KEY)"
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=/dev/null
 . "$REPO/scripts/lib.sh"
+# One passphrase for the whole run (v1.90): the key stays in this process only
+agekey || die "laptop age key not available"
 # awsenv may print an SSO device code to open in a browser: its output stays visible
 awsenv || die "no AWS session (awsenv failed)"
 [ -n "${TF_VAR_homepi_account_id:-}" ] || die "awsenv did not set the account"
@@ -77,7 +78,7 @@ fetch() {
 prove() {
   local file
   file="$DEST/$(basename "$1")"
-  LIST=$(age -d -i "$AGE_KEY" "$file" | tar -t) && [ -n "$LIST" ] || die "cannot decrypt or read $(basename "$file") with the laptop key"
+  LIST=$(age -d -i <(age_identity) "$file" | tar -t) && [ -n "$LIST" ] || die "cannot decrypt or read $(basename "$file") with the laptop key"
   log "decrypts with the laptop key: $(basename "$file") ($(printf '%s\n' "$LIST" | wc -l) entries)"
 }
 
@@ -104,7 +105,7 @@ for key in $DELTA_KEYS; do
   file="$DEST/$(basename "$key")"
   # The listing is read whole before grep: grep -q would exit at the first entry, tar and age would get
   # SIGPIPE, and pipefail would report a valid archive as unreadable (C4, first run)
-  entries=$(age -d -i "$AGE_KEY" "$file" | tar -t) || die "cannot decrypt or read $(basename "$key")"
+  entries=$(age -d -i <(age_identity) "$file" | tar -t) || die "cannot decrypt or read $(basename "$key")"
   printf '%s\n' "$entries" | grep -qxF manifest.txt || die "$(basename "$key") holds no manifest.txt"
   DEST=$DEST_SAVED; ND=$((ND + 1))
 done
