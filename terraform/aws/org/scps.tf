@@ -73,6 +73,14 @@ data "aws_iam_policy_document" "guardrails" {
       variable = "aws:RequestedRegion"
       values   = ["ap-northeast-1"]
     }
+    # Issuing the CloudFront certificate, ACM calls KMS in us-east-1 on the caller's behalf
+    # (kms:DescribeKey on aws/acm), and this statement denied it (2026-12-09). Only those calls pass:
+    # kms:ViaService is set by ACM and absent from direct calls, which stay denied outside Tokyo.
+    condition {
+      test     = "StringNotEqualsIfExists"
+      variable = "kms:ViaService"
+      values   = ["acm.us-east-1.amazonaws.com"]
+    }
   }
 
   # ACM is exempt above for one reason: a CloudFront certificate must live in us-east-1 (public demo,
