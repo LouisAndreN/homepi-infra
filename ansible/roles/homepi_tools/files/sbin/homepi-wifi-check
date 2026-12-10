@@ -1,23 +1,33 @@
 #!/bin/bash
 # homepi-wifi-check: health of the IoT access point, of what the next boot will run, and of apt.
-# The access point (wlx0013eff27090) needs the out-of-tree 88x2bu driver, built by DKMS for every
-# kernel. On 2026-11-09 the build failed for a new kernel: unattended upgrades stopped on a dpkg
+# The access point is iot0 (v1.93.0). Until 2026-12-10 it was a USB key whose out-of-tree 88x2bu driver
+# had to be built by DKMS for every kernel; the built-in radio's driver is in-tree. On 2026-11-09 the build failed for a new kernel: unattended upgrades stopped on a dpkg
 # error, and a reboot would have left the ESP32s without network. Nothing reported it.
 # Third-party packages (Authelia, CrowdSec, NetBird, Grafana...) are never installed by unattended
 # upgrades: their pending upgrades are tracked here with the time each one was first seen.
 # Writes textfile metrics every 15 minutes; the alerts are in boot_chain.yml.
 set -u
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-IFACE=wlx0013eff27090
-MODULE=88x2bu
+IFACE=iot0
+# The radio's driver module, read from the interface (v1.93.0: the radio can change, see
+# /etc/systemd/network/10-iot0.link). Remembered, so that a missing interface still names the module.
+MODSTATE=/var/lib/homepi/iot-module
+MODULE=$(basename "$(readlink -f "/sys/class/net/$IFACE/device/driver/module" 2>/dev/null)" 2>/dev/null)
+if [ -n "$MODULE" ] && [ "$MODULE" != . ]; then
+  [ "$(cat "$MODSTATE" 2>/dev/null)" = "$MODULE" ] || { mkdir -p "${MODSTATE%/*}"; echo "$MODULE" > "$MODSTATE"; }
+else
+  MODULE=$(cat "$MODSTATE" 2>/dev/null || echo 88x2bu)
+fi
 OUT=/var/lib/node_exporter/textfile_collector/homepi_wifi.prom
 UULOG=/var/log/unattended-upgrades/unattended-upgrades.log
 PEND=/var/lib/homepi/apt-pending.tsv
 NOW=$(date +%s)
 
-# True when a module built for kernel $1 exists (plain or compressed)
+# True when kernel $1 provides the module: in-tree modules (brcmfmac, mt76) ship with every kernel;
+# an out-of-tree one (88x2bu, DKMS) must have been built for that exact kernel
 has_module() {
   local f
+  [ "$(modinfo -k "$1" -F intree "$MODULE" 2>/dev/null)" = Y ] && return 0
   f=$(find "/lib/modules/$1" -name "$MODULE.ko*" -type f 2>/dev/null | head -1)
   [ -n "$f" ] && [ "$(modinfo -F vermagic "$f" 2>/dev/null | cut -d' ' -f1)" = "$1" ]
 }

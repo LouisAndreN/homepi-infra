@@ -8,8 +8,8 @@
   hosts: pi_hosts
   become: true
   vars:
-    # The IoT access point interface (roles/network/files/20-wlx.network)
-    restore_iot_interface: wlx0013eff27090
+    # The IoT access point interface: iot0, named by roles/network/files/10-iot0.link (v1.93.0)
+    restore_iot_interface: iot0
   pre_tasks:
     - name: Refuse to run on the production disk
       ansible.builtin.shell: |

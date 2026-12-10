@@ -35,7 +35,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "Kernel {{ $labels.kernel }} (next boot) has no 88x2bu module: the IoT access point would not come up after a reboot"
+          summary: "Kernel {{ $labels.kernel }} (next boot) lacks the IoT radio's driver module: the IoT access point would not come up after a reboot"
           description: "Do not reboot. Read docs/runbooks/wifi-driver.md (dkms status, make.log)."
       - alert: IotAccessPointDown
         expr: homepi_wifi_hostapd_active == 0 or homepi_wifi_ap_stations == 0
@@ -44,15 +44,15 @@ groups:
           severity: critical
         annotations:
           summary: "IoT access point down: hostapd inactive or no station associated"
-          description: "Read: systemctl status hostapd; iw dev wlx0013eff27090 station dump; lsmod | grep 88x2bu"
+          description: "Hostapd can look active on a frozen radio (2026-12-10): read sudo hostapd_cli -i iot0 status; iw dev iot0 station dump; dmesg | grep -iE 'usb|brcmf|mt76'. Runbook: docs/runbooks/wifi-driver.md"
       - alert: WifiDriverMissingForInstalledKernel
         expr: homepi_wifi_driver_kernels_missing > 0
         for: 2h
         labels:
           severity: warning
         annotations:
-          summary: "{{ $value }} installed kernel(s) without the 88x2bu module"
-          description: "Read: dkms status rtl88x2bu; docs/runbooks/wifi-driver.md"
+          summary: "{{ $value }} installed kernel(s) without the IoT radio's driver module"
+          description: "Read: cat /var/lib/homepi/iot-module; dkms status; docs/runbooks/wifi-driver.md"
       - alert: AptUpgradesFailing
         expr: homepi_apt_unattended_last_run_ok == 0 or homepi_apt_dpkg_audit_packages > 0
         for: 2h

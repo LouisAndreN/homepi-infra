@@ -829,12 +829,12 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "{device=\"wlx0013eff27090\", instance=\"localhost:9100\", job=\"node_exporter\"}"
+              "options": "{device=\"iot0\", instance=\"localhost:9100\", job=\"node_exporter\"}"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "wlx0013eff27090"
+                "value": "iot0"
               }
             ]
           },
@@ -2423,7 +2423,7 @@
   "templating": {
     "list": [
       {
-        "allValue": "eth0|wt0|wlx0013eff27090",
+        "allValue": "eth0|wt0|iot0",
         "allowCustomValue": true,
         "current": {
           "text": "All",
@@ -2446,7 +2446,7 @@
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 1,
-        "regex": "/^(eth0|wt0|wlx0013eff27090)$/",
+        "regex": "/^(eth0|wt0|iot0)$/",
         "regexApplyTo": "value",
         "skipUrlSync": false,
         "sort": 0,

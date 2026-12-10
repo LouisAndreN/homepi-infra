@@ -120,7 +120,10 @@ production SSH host keys, connect with a separate known_hosts file: the rebuilt 
 
 ## R3: restore the state (`scripts/restore/homepi-r3-restore`, Pi)
 
-    age -d -i ~/.config/sops/age/keys.txt ~/homepi-restore/<day>/homepi-state-<...>.tar.age \
+The laptop age key is passphrase-protected since v1.90 (`docs/runbooks/age-key.md`): load it once in
+the shell first, `. ~/homepi-infra/scripts/lib.sh && agekey`; `age_identity` then prints it to age.
+
+    age -d -i <(age_identity) ~/homepi-restore/<day>/homepi-state-<...>.tar.age \
       | ssh <pi> 'sudo /tmp/homepi-r3/homepi-r3-restore'
 
 The decrypted archive goes from age through SSH straight into RAM on the Pi (`/run`, removed at
@@ -185,7 +188,7 @@ Order on the drill: R1, R2, R3, **R5 (native backup, then deltas), R3.5, then R4
 
 ## R5: InfluxDB (`scripts/restore/homepi-r5-influx`, Pi)
 
-    age -d -i ~/.config/sops/age/keys.txt ~/homepi-restore/<day>/influx-native-<...>.tar.age \
+    age -d -i <(age_identity) ~/homepi-restore/<day>/influx-native-<...>.tar.age \
       | ssh <pi> 'sudo /tmp/homepi-r3/homepi-r5-influx /tmp/homepi-r3/config.toml'
 
 Refuses an InfluxDB that already holds data or is already set up. Installs the production
@@ -198,7 +201,7 @@ The throwaway password is passed on the command line: it dies with the restore a
 Then the hourly deltas, oldest first, one at a time (the orchestrator phase R5D does this loop):
 
     for f in ~/homepi-restore/<day>/deltas/influx-delta-*.tar.age; do
-      age -d -i ~/.config/sops/age/keys.txt "$f" | ssh <pi> 'sudo /tmp/homepi-r3/homepi-r5-deltas' || break
+      age -d -i <(age_identity) "$f" | ssh <pi> 'sudo /tmp/homepi-r3/homepi-r5-deltas' || break
     done
 
 Each delta stays in RAM (`/run`); `influx write` gets the restored operator token through the

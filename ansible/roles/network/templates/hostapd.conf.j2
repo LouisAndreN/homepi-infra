@@ -1,5 +1,6 @@
-# Interface
-interface=wlx0013eff27090
+# Interface: iot0, a stable name given by /etc/systemd/network/10-iot0.link from the radio's MAC
+# (v1.93.0). Changing the radio means changing that MAC only.
+interface=iot0
 driver=nl80211
 
 # SSID IoT
@@ -24,3 +25,7 @@ rsn_pairwise=CCMP
 
 # Isolation sensors
 ap_isolate=1
+
+# Control socket (v1.93.0): hostapd_cli status and all_sta for diagnosis, root only
+ctrl_interface=/run/hostapd
+ctrl_interface_group=0

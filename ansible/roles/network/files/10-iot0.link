@@ -1,0 +1,11 @@
+# The IoT access point radio gets the stable name iot0 (v1.93.0), whatever its hardware. Before, the
+# name wlx0013eff27090 (from the USB key's MAC) was written in 13 files; on 2026-12-10 that key failed
+# and every file would have had to change. hostapd, systemd-networkd, nftables, node_exporter and the
+# checks all use iot0: replacing the radio means changing the MAC below, then a reboot.
+#   2c:cf:67:43:a0:2f  Raspberry Pi 5 built-in Wi-Fi (brcmfmac), since 2026-12-10
+#   00:13:ef:f2:70:90  Realtek RTL88x2BU USB key (out-of-tree 88x2bu), until 2026-12-10
+[Match]
+PermanentMACAddress=2c:cf:67:43:a0:2f
+
+[Link]
+Name=iot0

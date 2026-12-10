@@ -70,7 +70,7 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.device_id }} has sent no telemetry for {{ $value | humanizeDuration }}"
-          description: "Sensors publish every 30 s, the NILM bridge several times a second. Check: iw dev wlx0013eff27090 station dump; journalctl -u homepi-api --since -15min; the device's power."
+          description: "Sensors publish every 30 s, the NILM bridge several times a second. Check: iw dev iot0 station dump; journalctl -u homepi-api --since -15min; the device's power."
       - alert: DevicesMetricsMissing
         expr: up{job="homepi_devices"} == 0 or absent(homepi_device_last_seen_timestamp_seconds)
         for: 10m
