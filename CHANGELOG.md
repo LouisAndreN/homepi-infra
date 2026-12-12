@@ -27,7 +27,15 @@ scripts/homepi-nft-apply, then the link, network and hostapd files, then a reboo
   repository, required the USB key's interface; dnsmasq did not start after the switch. It is now in the
   repository (network role) and requires iot0.
 
-- `v1.93.0` 2026-12-10: IoT access point on iot0 (built-in radio)
+v1.93.1: the HomePi icon redrawn as a vector (apps/dashboard/branding/). The old favicon.svg was a 277×367 PNG
+inside a 160 KB SVG, not square, on #060606, and index.html linked no favicon at all. Now one drawing in three
+levels of detail (full, without chimney and beacon from 96 px down, house and P only at 16 and 32 px); separate
+`any` and `maskable` icons, the maskable one inside the 80 % safe circle; favicon.svg, .ico and 96 px linked;
+apple-touch-icon 180 px; theme and background colours are `--bg` (#0a0c11). The 28 px logo in the header is
+the same icon, drawn, instead of a mono "P" that changed with each device's fonts.
+
+- `v1.93.1` 2026-12-12: HomePi icon redrawn as a vector
+- `v1.93.0` 2026-12-10: iot0 stable radio name, built-in Wi-Fi as stopgap, incident 2026-12-10. SLO exception: fix for the ingest and api SLOs: the IoT access point failed on 2026-12-10 (docs/incidents/2026-12-10-iot-ap-silent.md); this moves it to iot0 on the built-in radio and restores DHCP
 
 ## 1.92
 

@@ -2,7 +2,7 @@ import { tr } from './i18n/tr.js'   // v1.80.0: translated texts
 import { DemoBanner } from './components/DemoBanner.jsx'
 import { PresentationBanner } from './components/PresentationBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useId } from 'react'
 import { StoreProvider, useStore, useT, useTr } from './store/index.jsx'
 // import { SystemTab }    from './tabs/SystemTab.jsx'
 import { SecurityTab }  from './tabs/SecurityTab.jsx'
@@ -157,13 +157,28 @@ function MainPager({ tabs, active, onSelect, vertical, labeled }) {
 
 // ─── Logo: plain badge, no decorative gradient ────────────────────────
 function Logo(){
+  // v1.93.1: the app icon at 28 px (branding/mark-small.svg), drawn, not a font glyph: the mono "P" changed
+  // with the fonts each device had. The tile stays dark in both themes, like the icon on a home screen.
+  const g = useId()
+  const s = { stroke:`url(#${g})`, strokeWidth:34, strokeLinecap:'round', strokeLinejoin:'round', fill:'none' }
+  const via = { fill:'#0A0C11', stroke:'#2F8CFF', strokeWidth:12, r:17 }
   return (
-    <div style={{
-      width:28, height:28, borderRadius:'var(--r-sm)', flexShrink:0,
-      background:'var(--bg3)', border:'0.5px solid var(--border-strong)',
-      display:'flex', alignItems:'center', justifyContent:'center',
-      fontSize:13, fontWeight:700, color:'var(--accent)', fontFamily:'var(--mono)',
-    }}>P</div>
+    <svg viewBox="0 0 512 512" width={28} height={28} aria-hidden="true" style={{ flexShrink:0, display:'block' }}>
+      <defs>
+        <linearGradient id={g} x1="0" y1="230" x2="0" y2="400" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#EEF0F7"/><stop offset="0.55" stopColor="#4FA3FF"/><stop offset="1" stopColor="#2F8CFF"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill="#0A0C11"/>
+      <g transform="translate(0 -14) translate(256 256) scale(1.08) translate(-256 -256)">
+        <path {...s} d="M148 318 V246 H112 L256 114 L400 246 H364 V318"/>
+        <path {...s} d="M148 318 Q148 342 172 342 H180 Q204 342 204 366 V400"/>
+        <path {...s} d="M364 318 Q364 342 340 342 H332 Q308 342 308 366 V400"/>
+        <path {...s} d="M224 300 V236 Q224 206 254 206 H264 Q296 206 296 240 Q296 274 264 274 H248"/>
+        <path {...s} d="M256 318 V415"/>
+        <circle {...via} cx="204" cy="419"/><circle {...via} cx="308" cy="419"/><circle {...via} cx="256" cy="434"/>
+      </g>
+    </svg>
   )
 }
 
