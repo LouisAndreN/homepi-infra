@@ -14,7 +14,7 @@ Organization `iot-org`.
 | Authorization | `grafana-read` | read `iot-hot`, `iot-archives` (Grafana data source) |
 | Authorization | `downsample-task-v2` | read `iot-hot`, write `iot-archives` (the task) |
 | Authorization | `homepi-dashboard via nginx (read iot-hot, iot-archives)` | dashboard through nginx (rotated in v1.4.0) |
-| Authorization | `cli-admin` | all organization permissions; token in SOPS `influx_admin_token`, used by Ansible |
+| Authorization | `cli-admin (2026-12-13)` | all organization permissions (rotated in v1.93.4, also the backup export token); token in SOPS `influx_admin_token`, used by Ansible |
 | Authorization | `homepi-operator (backup)` | operator (instance-wide), created with `influxd recovery auth create-operator` on 2026-11-10; SOPS `influx_operator_token`, on the Pi only in `/var/lib/secrets/influx-operator.token` (root 0600), used by native backups |
 
 Measured 2026-11-08: every token found on the Pi was tested (read, write, authorizations seen).

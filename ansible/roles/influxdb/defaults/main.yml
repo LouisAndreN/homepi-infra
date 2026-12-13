@@ -15,7 +15,6 @@ influxdb_expected:
   authorizations:
     - telegraf-write
     - grafana-read
-    - cli-admin
     - cli-admin (2026-12-13)
     - downsample-task-v2
     - homepi-dashboard via nginx (read iot-hot, iot-archives)
