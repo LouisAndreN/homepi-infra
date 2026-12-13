@@ -106,15 +106,24 @@ See `docs/incidents/2026-11-01-var-inode-exhaustion.md`.
   until its firmware sends a periodic heartbeat.
 - Btrfs applies `compress` per filesystem: the archives subvolume gets zstd:3 like the others.
 
-## SOPS history encrypted to a lost recipient (recorded 2026-11-08, v0.1.75)
+## SOPS history encrypted to a lost recipient (recorded 2026-11-08, v0.1.75; rotation 2026-12-13)
 
 Until v0.1.74 every encrypted `*.sops.yaml` was also encrypted to `age1f0lez…`, a recovery key whose
 private part cannot be located; v0.1.75 replaced it by the paper key without changing any value. The
-older versions stay in the Git history (10 commits). Once the repository is public, whoever holds
-that key can read the values committed then, which are still the current ones. Before publication:
-rotate those secrets (Grafana service account token, InfluxDB tokens, step-ca admin password,
-Prometheus scrape password, Alertmanager webhooks, AWS and network secrets) or accept the risk
-explicitly.
+older versions stay in the public Git history (10 commits).
+
+Measured 2026-12-13 by comparing every value readable in those commits with the current one, by
+SHA-256 digest, never printed: six secrets were still in use.
+
+- Rotated, the old value proven refused (HTTP 401): `grafana_scrape_password` (v1.93.2),
+  `grafana_terraform_token` (v1.93.3, old service account token deleted), `influx_admin_token`, which
+  is also `influx_backup_token` (v1.93.4 and v1.93.5, old `cli-admin` authorization deleted).
+- Accepted until rotated: `step_admin_password` and `aws_edge_provisioner_password` decrypt the JWK
+  provisioners' keys, and using them needs to reach step-ca (LAN or NetBird only);
+  `hostapd_wpa_passphrase` needs radio range of the IoT network, and the seven devices hold it in NVS:
+  rotated with the dedicated access point.
+- The other values of that history (ARNs, the InfluxDB URL and organization, the alert address) are
+  identifiers, not secrets.
 
 ## Former master.key on the Pi
 
