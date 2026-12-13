@@ -34,6 +34,7 @@ levels of detail (full, without chimney and beacon from 96 px down, house and P 
 apple-touch-icon 180 px; theme and background colours are `--bg` (#0a0c11). The 28 px logo in the header is
 the same icon, drawn, instead of a mono "P" that changed with each device's fonts.
 
+- `v1.93.4` 2026-12-13: security: new InfluxDB admin token, both accepted. SLO exception: security fix: the InfluxDB admin token was readable in the public history with a lost recovery key
 - `v1.93.3` 2026-12-13: security: rotate the Grafana Terraform token
 - `v1.93.2` 2026-12-13: security: rotate the Grafana scrape password
 - `v1.93.1` 2026-12-12: HomePi icon redrawn as a vector Vector icon in three levels of detail (branding/), separate any and maskable PWA icons, favicon linked, header logo drawn.
