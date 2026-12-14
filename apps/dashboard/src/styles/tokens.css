@@ -165,3 +165,17 @@
   cursor:pointer; text-align:center; }
 .hp-subnav button:hover { color:var(--text); background:var(--bg2); }
 .hp-subnav button.on { color:var(--bg); background:var(--text); }
+
+/* A phone (v1.94.0): the shorter side of the screen under 600 px, in either orientation (hooks/usePhone.js).
+   The same seven steps, one size smaller: the tablet sizes above read too large on a phone held in the hand. */
+@media (max-width: 599.98px) and (orientation: portrait), (max-height: 599.98px) and (orientation: landscape) {
+  :root {
+    --fs-2xs:  9px;
+    --fs-xs:   10px;
+    --fs-sm:   11px;
+    --fs-base: 13px;
+    --fs-md:   14px;
+    --fs-lg:   17px;
+    --fs-xl:   23px;
+  }
+}

@@ -8,7 +8,8 @@ import { NilmCalibrationWizard } from '../components/NilmCalibrationWizard.jsx'
 import { EnergyCalendar } from '../components/EnergyCalendar.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useNilmLegs } from '../hooks/useNilmLegs.js'
-import { useChartCursor } from '../hooks/useChartCursor.js'
+import { useChartCursor, ChartTapContext, TAP_MS, DOUBLE_MS, DOUBLE_PX, MOVE_PX } from '../hooks/useChartCursor.js'
+import { useChartTextK } from '../hooks/usePhone.js'
 import { useRoutines } from '../hooks/useRoutines.js'
 import { useWeather, useForecast } from '../hooks/useWeather.js'
 import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
@@ -200,7 +201,8 @@ function ChartTooltip({ x, rows, title }) {
 
 // Size of the text in the charts, from Settings (v1.16.0): SVG text is multiplied by it, and the paddings
 // that hold text grow with it; the HTML labels over the charts read it as the CSS variable --chart-k
-const useChartK = () => useStore().state.settings.chartText ?? 1.3
+// v1.94.0: smaller on a phone (hooks/usePhone.js)
+const useChartK = () => useChartTextK()
 
 // Minutes of the day <-> pointer, for the charts with a 0..24 h axis (padding P)
 // v1.35.0: over the window [m0, m1] of the day shown (horizontal zoom)
@@ -1081,6 +1083,91 @@ function Legend({ items }) {
   )
 }
 
+// ─── Large view of one chart (v1.94.0) ──────────────────────────────────────────────────────────────────
+// On a phone's portrait page the three charts are small, the same height, without their legends. A double tap
+// on one opens it alone, full screen and in landscape, with its legend; a double tap (or ✕, or Escape) closes it.
+// Android: the page goes full screen and the screen turns to landscape (Screen Orientation API, which needs full
+// screen). Where the screen cannot be turned (iOS, a desktop window), the view itself is turned a quarter.
+
+// A double tap, read from pointer events: the browsers do not all send dblclick for a touch. A tap is short and
+// does not move; two taps close in time and place make a double tap. Buttons and fields keep their own taps.
+function useDoubleTap(onDouble) {
+  const s = useRef({ down: null, last: null })
+  return {
+    onPointerDown: e => { s.current.down = { t: e.timeStamp, x: e.clientX, y: e.clientY } },
+    onPointerUp: e => {
+      const d = s.current.down
+      s.current.down = null
+      if (!d || e.target.closest?.('button, input, select, textarea, a, [role="tab"]')) return
+      if (e.timeStamp - d.t > TAP_MS || Math.hypot(e.clientX - d.x, e.clientY - d.y) > MOVE_PX) { s.current.last = null; return }
+      const l = s.current.last
+      if (l && e.timeStamp - l.t < DOUBLE_MS && Math.hypot(e.clientX - l.x, e.clientY - l.y) < DOUBLE_PX * 2) { s.current.last = null; onDouble() }
+      else s.current.last = { t: e.timeStamp, x: e.clientX, y: e.clientY }
+    },
+  }
+}
+
+// One of the three charts of the portrait page: a third of the height each
+function ZoomPanel({ onOpen, border, children }) {
+  const tap = useDoubleTap(onOpen)
+  return (
+    <div {...tap} style={{ flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden',
+      borderTop: border ? '0.5px solid var(--border)' : 'none' }}>{children}</div>
+  )
+}
+
+function ChartZoom({ onClose, label, children }) {
+  const ref = useRef(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
+  const [hint, setHint] = useState(true)
+  useEffect(() => {
+    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight })
+    const onKey = e => { if (e.key === 'Escape') closeRef.current() }
+    window.addEventListener('resize', onResize)
+    document.addEventListener('keydown', onKey)
+    const t = setTimeout(() => setHint(false), 2500)
+    // leaving full screen with the system's back gesture closes the view too
+    let locked = false
+    const onFs = () => { if (locked && !document.fullscreenElement) closeRef.current() }
+    document.addEventListener('fullscreenchange', onFs)
+    if (window.matchMedia?.('(pointer: coarse)').matches && ref.current?.requestFullscreen) {
+      ref.current.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => window.screen.orientation?.lock?.('landscape'))
+        .then(() => { locked = true })
+        .catch(() => { /* not allowed here: the view is turned instead */ })
+    }
+    return () => {
+      window.removeEventListener('resize', onResize)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('fullscreenchange', onFs)
+      clearTimeout(t)
+      try { window.screen.orientation?.unlock?.() } catch { /* not supported */ }
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+    }
+  }, [])
+  const tap = useDoubleTap(() => closeRef.current())
+  // still portrait (the screen could not be turned): the view is drawn landscape and turned a quarter to the left,
+  // as the phone is held in landscape (its top on the left)
+  const turn = vp.h > vp.w
+  // inside the app's shell, for its theme; data-no-swipe: no swipe changes the tab under the view
+  return createPortal(
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={label} data-no-swipe {...tap}
+      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--bg)', overflow: 'hidden', touchAction: 'none' }}>
+      <div style={{ position: 'absolute', top: turn ? vp.h : 0, left: 0, width: turn ? vp.h : vp.w, height: turn ? vp.w : vp.h,
+        transform: turn ? 'rotate(-90deg)' : 'none', transformOrigin: 'top left', display: 'flex', flexDirection: 'column',
+        paddingRight: 'var(--sp-7)' }}>
+        {children}
+        <button onClick={() => closeRef.current()} aria-label={tr('Close')} className="hp-focus-visible"
+          style={{ position: 'absolute', top: 'var(--sp-2)', right: 'var(--sp-2)', width: 36, height: 36, borderRadius: '50%',
+            border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer', fontSize: 'var(--fs-md)' }}>✕</button>
+        {hint && <div aria-hidden="true" style={{ position: 'absolute', bottom: 'var(--sp-2)', left: '50%', transform: 'translateX(-50%)',
+          fontSize: 'var(--fs-xs)', color: 'var(--text3)', pointerEvents: 'none', whiteSpace: 'nowrap' }}>{tr('Double tap to go back')}</div>}
+      </div>
+    </div>, document.querySelector('.hp-shell') || document.body)
+}
+
 function Section({ title, right, children, last, fill, center }) {
   return (
     <div style={{ padding: 'var(--sp-3) var(--sp-4)', borderBottom: last ? 'none' : '0.5px solid var(--border)',
@@ -1128,7 +1215,8 @@ const MPAD = { top: 10, right: 14, bottom: 36, left: 50 }
 const keyOfYmd = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`
 const msOfKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getTime() }
 
-function MonthChart({ energy, weather, routines, contract, income = null, minCoverage, todayPred = null, H = 260 }) {
+// legend (v1.94.0): false on the phone's portrait page, where the legend is in the large view
+function MonthChart({ energy, weather, routines, contract, income = null, minCoverage, todayPred = null, H = 260, legend = true }) {
   const { byKey, days, archiveSince } = energy
   const now = new Date(), todayMs = midnightOf(now).getTime(), todayKey = dayKeyOf(new Date(todayMs))
   const [offset, setOffset] = useState(0)                     // 0 = this month, -1 = last month...
@@ -1350,6 +1438,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                   { text: fmtYen(costEnd.total), bold: true, size: 'var(--fs-base)' },
                 ] }]} />
                 <PointLabel x={P.left} y={Y(costEnd.total)} W={CW} H={Hc} place="below-right" lines={[
+                  // v1.94.0: the portrait page keeps the first line, the detail is in the large view
                   // v1.72.0: the variable parts first (electricity, gas, phone), each with its change; last month's kWh → this one's
                   { parts: [{ text: `⚡${fmtYen(costEnd.elec)}`, ...big }, ...pctPart(dE, true), { text: isNum(gap) ? `  ${limit.toFixed(1)}kWh → ${monthTotal.toFixed(1)}kWh` : `  ${monthTotal.toFixed(1)}kWh`, ...grey }] },
                   ...(costEnd.gasOnly > 0 ? [{ parts: [{ text: `🔥${fmtYen(costEnd.gasOnly)}`, ...big }, ...pctPart(dG, true)] }] : []),
@@ -1358,7 +1447,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
                   ...(costEnd.internet > 0 ? [{ parts: [{ text: <><NetIcon />{fmtYen(costEnd.internet)}</>, ...big }] }] : []),
                   ...(costEnd.rent > 0 ? [{ parts: [{ text: <><HomeIcon />{fmtYen(costEnd.rent)}</>, ...big }] }] : []),
                   ...costEnd.subList.filter(x => x.amount > 0).map(x => ({ parts: [{ text: <><SubIcon />{fmtYen(x.amount)}</>, ...big }, { text: `  ${x.name || 'subscription'}`, ...grey }] })),
-                ]} />
+                ].slice(0, legend ? undefined : 1)} />
                 {isNum(salary) && <PointLabel x={P.left} y={Y(salary)} W={CW} H={Hc} place="above-right" lines={[{ parts: [
                   { text: `💴${fmtYen(salary)}`, bold: true, size: 'var(--fs-base)' }, { text: '  ', ...grey },
                   { text: fmtYen(left), bold: true, size: 'var(--fs-base)', fill: left >= 0 ? 'var(--ok)' : 'var(--danger)' }, ...pctPart(dL, false),
@@ -1377,6 +1466,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
           </div>
         )
       }} />
+      {legend && (
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
         <Legend items={[
           ...(yen ? [
@@ -1394,6 +1484,7 @@ function MonthChart({ energy, weather, routines, contract, income = null, minCov
           { label: tr('Partial day'), swatch: <span style={{ width: 10, height: 10, background: yen ? ELEC_C : 'var(--accent)', opacity: 0.4, display: 'inline-block', borderRadius: 2 }} /> },
         ]} />
       </div>
+      )}
     </div>
   )
 }
@@ -1417,6 +1508,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const [calendarSeen, setCalendarSeen] = useState(false)
   useEffect(() => { if (stacked || subTab === 'month' || subTab === 'year') setCalendarSeen(true) }, [subTab, stacked])
   const [showCtGuide, setShowCtGuide] = useState(false)
+  // v1.94.0: the chart opened large from the portrait page ('day', 'month', 'year'), closed when the tab is left
+  const [zoom, setZoom] = useState(null)
+  useEffect(() => { if (!active) setZoom(null) }, [active])
   const [showCalib, setShowCalib] = useState(false)
   const [showDevices, setShowDevices] = useState(false)   // circuits, NILM calibration, CT orientation, data sources
   const { legs, calibration, setCalibration, error: calibError } = useNilmLegs()
@@ -1587,12 +1681,14 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   // ── The views, laid out as sub-tabs (landscape) or stacked (portrait)
   // the day chart takes the whole space it is given (FillChart): no scrolling in landscape, so a vertical
   // swipe changes tab at once
-  const dayView = (
+  // o (v1.94.0): title = the chart's name over it; legend = its legend under it (false on the portrait page)
+  const dayView = (o = {}) => (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
-          <Section fill last center title={stacked ? dayTitle : null}>
+          <Section fill last center title={o.title ? dayTitle : null}>
             <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract, todayMs)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract, monthStartNow)?.total} monthDays={monthDaysNow} coverage={todayCoverage} yenOf={yenOf}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
+            {o.legend !== false && (<>
             {/* legend under the chart, on the right (v1.15.0) */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-1)' }}>
               <Legend items={[
@@ -1610,23 +1706,24 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               { label: weather.error ? `⚠ weather: ${weather.error}` : '出典: 気象庁 (JMA)', swatch: <span /> },
             ]} />
             </div>
+            </>)}
           </Section>
 
         </div>
   )
-  const monthView = (
+  const monthView = (o = {}) => (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: 'var(--sp-3) var(--sp-4)' }}>
       {(daily.error || yearWeather.error) && (
         <div role="alert" style={{ marginBottom: 'var(--sp-1)', fontSize: 'var(--fs-xs)', color: 'var(--danger)', fontFamily: 'var(--mono)' }}>
           ⚠ {[daily.error && `energy: ${daily.error}`, yearWeather.error && `weather: ${yearWeather.error}`].filter(Boolean).join(' · ')}
         </div>
       )}
-      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} income={income} minCoverage={ENERGY.minCoverage} todayPred={pred?.total ?? null} />
+      <MonthChart energy={daily} weather={yearWeather} routines={routines} contract={activeContract} income={income} minCoverage={ENERGY.minCoverage} todayPred={pred?.total ?? null} legend={o.legend !== false} />
     </div>
   )
-  const yearView = (
-    <Section last fill={!stacked} title={stacked ? (income?.salary?.enabled ? tr('Year · daily savings') : activeContract?.utilities?.electricity?.enabled ? tr('Year · daily bill') : tr('Year · daily energy')) : null}>
-      <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} contract={activeContract} />
+  const yearView = (o = {}) => (
+    <Section last fill={o.fill} title={o.title ? (income?.salary?.enabled ? tr('Year · daily savings') : activeContract?.utilities?.electricity?.enabled ? tr('Year · daily bill') : tr('Year · daily energy')) : null}>
+      <EnergyCalendar energy={daily} weatherKinds={yearWeather.kinds} contract={activeContract} compact={!!o.compact} />
     </Section>
   )
   const devicesView = (<>
@@ -1739,12 +1836,15 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
       {stacked ? (
         // Portrait: the day, the month and the year one under the other, all on the screen (no scrolling: a
-        // swipe only ever changes tab)
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div style={{ flex: '5 1 0', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{dayView}</div>
-          <div style={{ flex: '4 1 0', minHeight: 0, display: 'flex', flexDirection: 'column', borderTop: '0.5px solid var(--border)' }}>{monthView}</div>
-          <div style={{ flex: '0 0 auto', borderTop: '0.5px solid var(--border)' }}>{yearView}</div>
-        </div>
+        // swipe only ever changes tab). v1.94.0: the same height each, without legends; a double tap on one
+        // opens it large (ChartZoom), so their cursors are off here
+        <ChartTapContext.Provider value="off">
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <ZoomPanel onOpen={() => setZoom('day')}>{dayView({ title: true, legend: false })}</ZoomPanel>
+            <ZoomPanel border onOpen={() => setZoom('month')}>{monthView({ legend: false })}</ZoomPanel>
+            <ZoomPanel border onOpen={() => setZoom('year')}>{yearView({ title: true, legend: false, fill: true, compact: true })}</ZoomPanel>
+          </div>
+        </ChartTapContext.Provider>
       ) : (<>
         {/* Landscape (v1.17.0): one page per chart, stacked: a vertical swipe moves between them (App.jsx), a
             horizontal one changes the main tab. Their dots stand in a column on the right, the current page named. */}
@@ -1753,14 +1853,14 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             <div data-subtrack style={{ display: 'flex', flexDirection: 'column', width: '100%', height: `${ENERGY_SUB_TABS.length * 100}%`,
               transform: `translateY(-${ENERGY_SUB_TABS.findIndex(t => t.key === subTab) * (100 / ENERGY_SUB_TABS.length)}%)`, transition: 'transform 0.28s var(--ease)' }}>
           <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'day'}>
-            {dayView}
+            {dayView()}
           </div>
           <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'month'}>
-            {monthView}
+            {monthView()}
           </div>
           <div style={{ width: '100%', height: `${100 / ENERGY_SUB_TABS.length}%`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }} aria-hidden={subTab !== 'year'}>
             {/* v1.73.0: the year view fills the page (its account on top, the calendar centred below it) */}
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{yearView}</div>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{yearView({ fill: true })}</div>
           </div>
             </div>
           </div>
@@ -1784,6 +1884,14 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           )}
         </div>
       </>)}
+
+      {zoom && (
+        <ChartZoom onClose={() => setZoom(null)} label={ENERGY_SUB_TABS.find(t => t.key === zoom)?.label}>
+          <ChartTapContext.Provider value="single">
+            {zoom === 'day' ? dayView({ title: true }) : zoom === 'month' ? monthView() : yearView({ title: true, fill: true })}
+          </ChartTapContext.Provider>
+        </ChartZoom>
+      )}
 
       {showDevices && (
         <Modal onClose={() => setShowDevices(false)}>

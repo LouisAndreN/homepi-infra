@@ -3,6 +3,7 @@ import { useMemo, useState, useEffect } from 'react'
 import { calendarGrid } from '../energy/calendar.js'
 import { iconOf, WEATHER_KINDS } from '../energy/weather.js'
 import { useStore } from '../store/index.jsx'
+import { useChartTextK } from '../hooks/usePhone.js'
 import { dailyCosts } from '../energy/tariff.js'
 import { salaryByMonth, savingsOverDays, yearForecast, avgElec, categoryDays, monthTotals } from '../energy/savings.js'
 import { MASK, moneyMasked } from '../money.js'
@@ -88,7 +89,9 @@ export function monthRanges(keys) {
   return out.join(', ')
 }
 
-export function EnergyCalendar({ energy, weatherKinds, contract }) {
+// compact (v1.94.0, the phone's portrait page): the account on one line and the calendar only; the scales and the
+// year's figures are in the large view (a double tap)
+export function EnergyCalendar({ energy, weatherKinds, contract, compact = false }) {
   const { days, byKey } = energy
   const { income } = useStore()
   const costs = useMemo(() => dailyCosts(days, contract), [days, contract])
@@ -161,7 +164,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
   const grid = grid0
   const [tip, setTip] = useState(null)
   // labels grow with the chart text size of Settings (v1.16.0)
-  const k = useStore().state.settings.chartText ?? 1.3, LEFT = Math.round(10 + 14 * k), TOP = Math.round(4 + 9 * k)
+  const k = useChartTextK(), LEFT = Math.round(10 + 14 * k), TOP = Math.round(4 + 9 * k)
   // v1.69.0: the margins, with a salary: weekday averages on the right, month bars under the grid
   const mg = series ? { months: monthTotals(series).map(m => ({ ...m, saved: m.v })) } : null, RIGHT = 0, BARS = mg ? Math.round(24 + 9 * k) : 0
   const GW = LEFT + grid.length * (CELL + GAP), GH = TOP + 7 * (CELL + GAP)
@@ -194,23 +197,23 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
           account gains a day, energy/savings.js: today's salary share less its spending), signed and coloured */}
       {acc?.balance != null && (() => { const td = sav?.days.get(todayKey)
         return (
-          <div style={{ textAlign: 'center', marginBottom: 'var(--sp-3)' }} title={acc.asOf ? tr('Balance as of {date}, entered in the contract', { date: acc.asOf }) : tr('Balance entered in the contract')}>
+          <div style={{ textAlign: 'center', marginBottom: compact ? 'var(--sp-1)' : 'var(--sp-3)' }} title={acc.asOf ? tr('Balance as of {date}, entered in the contract', { date: acc.asOf }) : tr('Balance entered in the contract')}>
             <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text3)' }}>{tr('Account')}{acc.asOf ? ` · ${new Date(acc.asOf + 'T00:00').toLocaleDateString(locale(), { month: 'short', day: 'numeric' })}` : ''}</div>
             <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 'var(--sp-3)' }}>
-              <span style={{ fontFamily: 'var(--mono)', fontSize: 'clamp(2rem, 5vw, 3.2rem)', fontWeight: 800, letterSpacing: '-0.02em' }}>{yen(acc.balance)}</span>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: compact ? 'var(--fs-xl)' : 'clamp(2rem, 5vw, 3.2rem)', fontWeight: 800, letterSpacing: '-0.02em' }}>{yen(acc.balance)}</span>
               {td?.saved != null && <span style={{ fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: deltaColor(td.saved, true) }}
                 title={tr('Today\'s saving: today\'s share of the salary less today\'s spending')}>{tr('{v}/day', { v: fmtDelta(td.saved) })}</span>}
             </div>
           </div>) })()}
       {/* the rest centred in the page below the account */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      {series && cats.length > 1 && <div role="tablist" aria-label={tr('Category')} style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      {!compact && series && cats.length > 1 && <div role="tablist" aria-label={tr('Category')} style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
         {cats.map(c => <button key={c.id} role="tab" aria-selected={c.id === cat.id} onClick={() => setCatId(c.id)} className="hp-focus-visible"
           style={{ padding: '3px 10px', borderRadius: 999, border: '0.5px solid var(--border)', fontSize: 'var(--fs-xs)', cursor: 'pointer',
             background: c.id === cat.id ? 'var(--bg3)' : 'transparent', color: c.id === cat.id ? 'var(--text)' : 'var(--text3)', fontWeight: c.id === cat.id ? 700 : 400 }}>{c.label}</button>)}
       </div>}
-      <div style={{ position: 'relative' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: '40vh' }} role="img"
+      <div style={{ position: 'relative', ...(compact ? { flex: 1, minHeight: 0 } : {}) }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={compact ? { display: 'block', height: '100%' } : { display: 'block', maxHeight: '40vh' }} role="img"
           aria-label={`Daily energy calendar, ${days.length} days with data`} onPointerLeave={() => setTip(null)}>
           {monthLabels.map(({ i, m }) => <text key={i} x={LEFT + i * (CELL + GAP)} y={TOP - 4} fontSize={7 * k} fill="var(--text3)">{MONTHS[m]}</text>)}
           {DAYS.map((d, r) => d && <text key={r} x={0} y={TOP + r * (CELL + GAP) + CELL - 2} fontSize={7 * k} fill="var(--text3)">{d}</text>)}
@@ -226,7 +229,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
               <rect key={c.key} x={LEFT + i * (CELL + GAP)} y={TOP + r * (CELL + GAP)} width={CELL} height={CELL} rx="2"
                 fill={empty ? 'var(--bg2)' : v == null ? 'var(--bg3)' : series ? colorOf(tS(v)) : seqColor(tOf(v))} stroke={partial ? 'var(--text2)' : 'var(--border)'} strokeWidth={partial ? 1 : 0.5}
                 strokeDasharray={partial ? '2 1.5' : 'none'}
-                onPointerEnter={() => setTip({ c, d, x: LEFT + i * (CELL + GAP), y: TOP + r * (CELL + GAP) })} />
+                onPointerEnter={() => !compact && setTip({ c, d, x: LEFT + i * (CELL + GAP), y: TOP + r * (CELL + GAP) })} />
             )
           }))}
           {/* v1.69.0: each month's savings, a bar spanning its weeks; dashed when the month is partial or not whole */}
@@ -266,7 +269,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
         )}
       </div>
       {/* v1.70.0: the month bars' blue scale with the lowest and the highest whole month; the partial outline */}
-      {series && bLo != null && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap', marginTop: 'var(--sp-3)',
+      {!compact && series && bLo != null && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap', marginTop: 'var(--sp-3)',
         fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text)' }}>
         <span title={tr('The lowest whole month')}>{yen(bLo)}</span>
         <span style={{ width: 160, height: 12, borderRadius: 3, border: '0.5px solid var(--border)', display: 'inline-block',
@@ -275,7 +278,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
       </div>}
       {/* the calendar year predicted (v1.67.0, energy/savings.js yearForecast): income, spending, savings, each named
           (the "salary − spending = savings" line of v1.66.0 was unclear) */}
-      {sav?.year && (() => { const f = sav.year, f0 = sav.yearBefore, partial = f.noSalary.length > 0 || f.noData > 0 || f.noGas?.length > 0
+      {!compact && sav?.year && (() => { const f = sav.year, f0 = sav.yearBefore, partial = f.noSalary.length > 0 || f.noData > 0 || f.noGas?.length > 0
         const stat = (label, v, color, v0, goodUp, title) => (
           <div style={{ textAlign: 'center', minWidth: 120 }} title={title}>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)' }}>{label}</div>
@@ -302,7 +305,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract }) {
       {/* the colour scale alone (v1.55.0), centred under the grid: the lowest and the highest day so far, large;
           their dates in the tooltip. v1.69.0, savings: no ¥ on the days (an allocation), "less / more saved", and
           the range of the whole months under it */}
-      {top && !series && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
+      {!compact && top && !series && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--sp-3)', marginTop: 'var(--sp-3)',
         fontFamily: 'var(--mono)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text)' }}>
         <span title={`Lowest complete day so far: ${low.key}`}>{fmtV(low.v)}</span>
         <span style={{ width: 160, height: 12, borderRadius: 3, border: '0.5px solid var(--border)', display: 'inline-block',

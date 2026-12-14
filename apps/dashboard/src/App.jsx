@@ -1,4 +1,5 @@
 import { tr } from './i18n/tr.js'   // v1.80.0: translated texts
+import { useChartTextK } from './hooks/usePhone.js'
 import { DemoBanner } from './components/DemoBanner.jsx'
 import { PresentationBanner } from './components/PresentationBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
@@ -379,6 +380,8 @@ function AppInner(){
   const editorMode=useEditorMode()
   // v1.92.0: a mouse or a trackpad: tabs named in a bar, wheel and drag move like a swipe, keys too
   const fine=useFinePointer()
+  // v1.94.0: the chart text of Settings, smaller on a phone (hooks/usePhone.js)
+  const chartK=useChartTextK()
 
   const theme=state.settings.theme==='auto'
     ?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')
@@ -588,7 +591,7 @@ function AppInner(){
     <>
       <style>{CSS}</style>
       {/* --chart-k: the chart text size chosen in Settings, for the HTML labels over the charts (v1.16.0) */}
-      <div data-theme={theme} data-nav={navMode} className="hp-shell" style={{ '--chart-k': state.settings.chartText ?? 1.3 }}>
+      <div data-theme={theme} data-nav={navMode} className="hp-shell" style={{ '--chart-k': chartK }}>
 
         <div style={{ flex:1, display:'flex', flexDirection:'column', minWidth:0, overflow:'hidden' }}>
           {/* v1.78.0: on every screen while the data are samples */}

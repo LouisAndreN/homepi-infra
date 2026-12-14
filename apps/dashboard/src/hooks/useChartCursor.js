@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { createContext, useContext, useRef, useState } from 'react'
 
 // Chart cursor, the same on every chart, phone, tablet or desktop, portrait or landscape (v1.10.0):
 //   - double tap (or double click) on the chart: puts the cursor there; again: removes it
@@ -11,12 +11,20 @@ import { useRef, useState } from 'react'
 // with its own conversion between the pointer and the value.
 export const HOLD_MS = 250, HOLD_PX = 40, TAP_MS = 300, DOUBLE_MS = 350, DOUBLE_PX = 30, MOVE_PX = 8
 
+// v1.94.0: how a tap works on the charts under it.
+//   'double' (default): a double tap places or removes the cursor, as above
+//   'single' (a chart opened large on a phone): one tap places or moves the cursor, outside the plot removes
+//            it; the double tap closes the large view
+//   'off'    (the small charts of a phone's portrait page): no cursor; the double tap opens the chart large
+export const ChartTapContext = createContext('double')
+
 export function useChartCursor(initial = null) {
   const [cursor, setCursor] = useState(initial)
   const [hover, setHover] = useState(null)
   const s = useRef({ lastTap: 0, lastX: 0, downX: 0, downY: 0, downT: 0, moved: false, timer: null, dragging: false, near: false, el: null, pid: null })
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
+  const mode = useContext(ChartTapContext)
 
   function startDrag(st) {
     if (st.dragging) return
@@ -61,6 +69,8 @@ export function useChartCursor(initial = null) {
         clear()
         if (st.dragging) { st.dragging = false; try { st.el.releasePointerCapture(st.pid) } catch { /* released */ } return }
         if (st.moved || Date.now() - st.downT > TAP_MS) return
+        if (mode === 'off') return
+        if (mode === 'single') { setCursor(toValue(e)); return }
         const now = Date.now()
         if (now - st.lastTap < DOUBLE_MS && Math.abs(e.clientX - st.lastX) < DOUBLE_PX) {
           st.lastTap = 0
