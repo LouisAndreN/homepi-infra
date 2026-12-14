@@ -385,7 +385,8 @@ function AppInner(){
     :state.settings.theme
 
   // landscape (v1.33.0): the floor plan holds Sensors on its right, so Sensors is not a tab of its own there
-  const TABS=TABS_META.filter(m=>!(landscape&&m.id==='sensors')).map(m=>({...m,label:t.tabs[m.id]}))
+  // The public demo has no LED strip, so its tab would only show an empty page (v1.93.7)
+  const TABS=TABS_META.filter(m=>!(landscape&&m.id==='sensors')&&!(DEMO_BUILD&&m.id==='led')).map(m=>({...m,label:t.tabs[m.id]}))
   const current=TABS[tab]||TABS[0]
   // the tab shown stays the same across a rotation (Sensors in portrait -> the floor plan in landscape)
   const lastId=useRef(TABS[tab]?.id)
