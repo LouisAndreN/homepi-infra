@@ -1,0 +1,169 @@
+#!/bin/bash
+# homepi-iot-watchdog: brings the IoT access point back when the devices stop sending telemetry while
+# the radio still looks up. Three outages had that shape (2026-12-06 and 12-10 on the Realtek USB key,
+# 12-14 on the built-in radio): hostapd active, stations listed, nothing in the kernel log, no data.
+# Each one lasted until a human noticed (eleven hours on 12-10, docs/incidents/).
+#
+# Every minute (homepi-iot-watchdog.timer):
+#   1. Power save off on iot0. brcmfmac turns it on when the interface comes up, in AP mode too; it is
+#      the main suspect of 2026-12-14 (docs/incidents/2026-12-14-iot-ap-silent.md).
+#   2. Count the devices silent for more than SILENT_AFTER seconds, from the device API
+#      (/metrics/homepi: the same last_seen as the DeviceSilent alert).
+#   3. MIN_SILENT or more devices silent together, mosquitto active, the Pi up for BOOT_GRACE:
+#        step 1: restart hostapd
+#        step 2, STEP_WAIT later and still silent: reload the radio's driver (in-tree only), then
+#                hostapd and mosquitto (its mTLS listener is bound to the access point address)
+#        step 3, STEP_WAIT later and still silent: give up, a human must look (IotWatchdogGaveUp)
+#      Fewer silent devices: back to idle. One action per run at most, and the count is read again
+#      just before acting (2026-12-10: a restart decided in advance threw out stations that had just
+#      come back).
+# One or two silent devices are a device problem (DeviceSilent), not an access point one: nothing is
+# done. No reboot is ever made from here (a reboot runs the boot chain: docs/runbooks/reboot.md).
+set -u
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+IFACE=iot0
+IOT_ADDRESS=192.168.200.1
+METRICS_URL=http://127.0.0.1:3001/metrics/homepi
+SILENT_AFTER=600
+MIN_SILENT=3
+BOOT_GRACE=900
+STEP_WAIT=600
+STATE=/var/lib/homepi/iot-watchdog.state
+OUT=/var/lib/node_exporter/textfile_collector/homepi_iot_watchdog.prom
+NOW=$(date +%s)
+
+log() { logger -t homepi-iot-watchdog -- "$*"; echo "$*"; }
+
+mkdir -p "${STATE%/*}"
+[ -f "$STATE" ] || : > "$STATE"
+get() { awk -v k="$1" '$1 == k { v = $2 } END { print (v == "") ? 0 : v }' "$STATE"; }
+step=$(get step); since=$(get since); last_action=$(get last_action)
+hostapd_restarts=$(get hostapd_restarts); driver_reloads=$(get driver_reloads)
+power_save_fixes=$(get power_save_fixes)
+
+# Devices tracked and silent, from the device API. Prints "tracked silent", or nothing if the API fails.
+count_silent() {
+  local body
+  body=$(curl -sf --max-time 5 "$METRICS_URL") || return 1
+  printf '%s\n' "$body" | awk -v now="$(date +%s)" -v after="$SILENT_AFTER" '
+    /^homepi_device_last_seen_timestamp_seconds\{/ && /status="(active|approved|pre_announced)"/ {
+      n++; if (now - $NF > after) s++ }
+    END { print n + 0, s + 0 }'
+}
+
+# 1. Power save. An interface without power save (an Ethernet access point) reports nothing here.
+power_save=-1
+ps=$(iw dev "$IFACE" get power_save 2>&1)
+case "$ps" in
+  *": on"*)
+    if iw dev "$IFACE" set power_save off; then
+      power_save_fixes=$((power_save_fixes + 1)); power_save=0
+      log "power save was on on $IFACE: turned off"
+    else
+      power_save=1; log "power save is on on $IFACE and could not be turned off"
+    fi ;;
+  *": off"*) power_save=0 ;;
+esac
+
+# 2. Silent devices
+api_ok=0; tracked=0; silent=0
+if res=$(count_silent); then api_ok=1; read -r tracked silent <<< "$res"; fi
+uptime_s=$(cut -d. -f1 /proc/uptime)
+
+act() {
+  local mod holders i
+  case "$1" in
+    1)
+      log "$silent of $tracked devices silent for more than ${SILENT_AFTER}s, mosquitto active: restarting hostapd (step 1)"
+      systemctl restart hostapd && hostapd_restarts=$((hostapd_restarts + 1)) ;;
+    2)
+      mod=$(basename "$(readlink -f "/sys/class/net/$IFACE/device/driver/module")")
+      if [ -z "$mod" ] || [ "$mod" = . ] || [ "$(modinfo -F intree "$mod" 2>&1)" != Y ]; then
+        # 2026-12-10: the out-of-tree 88x2bu never bound the key again after a reload
+        log "still silent after the hostapd restart; driver '${mod:-unknown}' is not in-tree: no reload (step 2)"
+      else
+        holders=$(ls "/sys/module/$mod/holders")
+        log "still silent after the hostapd restart: reloading $mod${holders:+ (with $holders)}, then hostapd and mosquitto (step 2)"
+        # shellcheck disable=SC2086 # holders is a list of module names
+        modprobe -r $holders "$mod" && modprobe "$mod"
+        # The interface comes back under its .link name; hostapd brings it up, then networkd adds the
+        # address, then mosquitto can bind its listener again
+        for i in $(seq 1 30); do [ -e "/sys/class/net/$IFACE" ] && break; sleep 1; done
+        systemctl restart hostapd
+        for i in $(seq 1 60); do
+          ip -4 -o addr show dev "$IFACE" 2>&1 | grep -q " inet $IOT_ADDRESS/" && break
+          sleep 1
+        done
+        systemctl restart mosquitto
+        driver_reloads=$((driver_reloads + 1))
+      fi ;;
+    3)
+      log "still silent after a hostapd restart and a driver reload: giving up, a human must look (docs/runbooks/wifi-driver.md)" ;;
+  esac
+  step=$1; since=$NOW; last_action=$NOW
+}
+
+# 3. Decision
+if [ "$api_ok" = 1 ] && [ "$silent" -lt "$MIN_SILENT" ]; then
+  if [ "$step" -gt 0 ]; then
+    log "recovered: $silent of $tracked devices silent (watchdog was at step $step)"
+    step=0; since=0
+  fi
+elif [ "$api_ok" = 1 ]; then
+  if [ "$uptime_s" -lt "$BOOT_GRACE" ]; then
+    :  # devices are still joining after a boot
+  elif ! systemctl is-active -q mosquitto; then
+    log "$silent of $tracked devices silent, but mosquitto is not active: not an access point problem, nothing done"
+  elif [ "$step" -ge 3 ]; then
+    :  # gave up: IotWatchdogGaveUp is firing
+  elif [ "$step" -gt 0 ] && [ $((NOW - since)) -lt "$STEP_WAIT" ]; then
+    :  # waiting for the effect of the last step
+  elif res=$(count_silent) && read -r tracked silent <<< "$res" && [ "$silent" -ge "$MIN_SILENT" ]; then
+    act $((step + 1))
+  fi
+fi
+
+TMP=$(mktemp "$STATE.XXXXXX")
+cat > "$TMP" << STATE
+step $step
+since $since
+last_action $last_action
+hostapd_restarts $hostapd_restarts
+driver_reloads $driver_reloads
+power_save_fixes $power_save_fixes
+STATE
+mv "$TMP" "$STATE"
+
+TMP=$(mktemp "$OUT.XXXXXX")
+cat > "$TMP" << PROM
+# HELP homepi_iot_watchdog_step 0 idle, 1 hostapd restarted, 2 driver reloaded, 3 gave up.
+# TYPE homepi_iot_watchdog_step gauge
+homepi_iot_watchdog_step $step
+# HELP homepi_iot_watchdog_silent_devices Devices silent for more than ${SILENT_AFTER} s, as the watchdog counts them.
+# TYPE homepi_iot_watchdog_silent_devices gauge
+homepi_iot_watchdog_silent_devices $silent
+# HELP homepi_iot_watchdog_tracked_devices Devices the watchdog counts (active, approved, pre-announced).
+# TYPE homepi_iot_watchdog_tracked_devices gauge
+homepi_iot_watchdog_tracked_devices $tracked
+# HELP homepi_iot_watchdog_api_ok 1 if the device API answered.
+# TYPE homepi_iot_watchdog_api_ok gauge
+homepi_iot_watchdog_api_ok $api_ok
+# HELP homepi_iot_watchdog_actions_total Recovery actions taken on the IoT access point.
+# TYPE homepi_iot_watchdog_actions_total counter
+homepi_iot_watchdog_actions_total{action="hostapd_restart"} $hostapd_restarts
+homepi_iot_watchdog_actions_total{action="driver_reload"} $driver_reloads
+# HELP homepi_iot_watchdog_last_action_timestamp_seconds Last recovery action.
+# TYPE homepi_iot_watchdog_last_action_timestamp_seconds gauge
+homepi_iot_watchdog_last_action_timestamp_seconds $last_action
+# HELP homepi_iot_power_save Power save on iot0 after this run: 1 on, 0 off, -1 not a Wi-Fi interface.
+# TYPE homepi_iot_power_save gauge
+homepi_iot_power_save $power_save
+# HELP homepi_iot_power_save_fixes_total Times power save was found on and turned off.
+# TYPE homepi_iot_power_save_fixes_total counter
+homepi_iot_power_save_fixes_total $power_save_fixes
+# HELP homepi_iot_watchdog_last_run_timestamp_seconds Last run of homepi-iot-watchdog.
+# TYPE homepi_iot_watchdog_last_run_timestamp_seconds gauge
+homepi_iot_watchdog_last_run_timestamp_seconds $NOW
+PROM
+chmod 0644 "$TMP"
+mv "$TMP" "$OUT"

@@ -1,0 +1,15 @@
+[Unit]
+Description=HomePi IoT access point watchdog: power save off, recovery when the devices go silent together
+Documentation=file:///usr/local/sbin/homepi-iot-watchdog
+After=homepi-api.socket mosquitto.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homepi-iot-watchdog
+# A driver reload waits up to 90 s for the interface and its address
+TimeoutStartSec=180
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter/textfile_collector /var/lib/homepi

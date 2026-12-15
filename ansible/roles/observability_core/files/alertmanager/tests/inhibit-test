@@ -75,6 +75,18 @@ SCENARIOS = [
      [("InfluxWritesStopped", "critical", {}), ("SloIngestBurnFast", "critical", {"slo": "ingest"}),
       ("SloApiBurnFast", "critical", {"slo": "api"})],
      {"SloIngestBurnFast"}),
+    ("2026-12-14 frozen access point: one alert for the access point, not one per device",
+     [("IotNoTelemetry", "critical", {}), ("DeviceSilent", "warning", {"device_id": "esp32-690be854"}),
+      ("DeviceSilent", "warning", {"device_id": "esp32-819ff7b8"}),
+      ("SloIngestBurnFast", "critical", {"slo": "ingest"}), ("IotWatchdogActed", "warning", {"action": "hostapd_restart"})],
+     {"DeviceSilent", "SloIngestBurnFast"}),
+    ("access point down: it names the cause, the telemetry alert is the same outage",
+     [("IotAccessPointDown", "critical", {}), ("IotNoTelemetry", "critical", {}),
+      ("DeviceSilent", "warning", {"device_id": "esp32-690be854"})],
+     {"IotNoTelemetry", "DeviceSilent"}),
+    ("one device silent alone still alerts",
+     [("DeviceSilent", "warning", {"device_id": "esp32-d45ca3e4"})],
+     set()),
 ]
 
 

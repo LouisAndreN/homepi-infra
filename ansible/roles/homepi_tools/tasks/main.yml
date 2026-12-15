@@ -19,6 +19,7 @@
     - homepi-cli-check
     - homepi-docker-check
     - homepi-exposure-check
+    - homepi-iot-watchdog
     - homepi-kernel-trial
     - homepi-key-check-record
     - homepi-restore-test

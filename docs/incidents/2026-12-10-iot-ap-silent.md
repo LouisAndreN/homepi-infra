@@ -73,5 +73,5 @@ close, more than the radio.
 | 5 | `#alerts-critical`: phone notifications for every message, sound on, outside do-not-disturb | operator |
 | 6 | A second path for critical alerts that rings a phone, independent of Slack | open |
 | 7 | Replace the radio: USB key with an in-tree MediaTek driver (MT7612U or MT7610U) and 技適 | open |
-| 8 | Watchdog: access point up with zero stations for 10 minutes resets the radio once and alerts | open |
+| 8 | Watchdog: access point up with zero stations for 10 minutes resets the radio once and alerts | v1.94.1, on the data instead of the stations: three devices silent together (docs/incidents/2026-12-14-iot-ap-silent.md) |
 | 9 | The permanent warnings (two exhausted SLO budgets, pending third-party upgrades): resolve or accept them in writing, so that the warning channel means something again | open |

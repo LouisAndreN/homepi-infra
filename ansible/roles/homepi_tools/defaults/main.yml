@@ -13,6 +13,8 @@ homepi_tools_units:
   - homepi-backup-influx-delta.timer
   - homepi-wifi-check.service
   - homepi-wifi-check.timer
+  - homepi-iot-watchdog.service
+  - homepi-iot-watchdog.timer
   - homepi-kernel-trial.service
   - homepi-restore-test.service
   - homepi-restore-test.timer
@@ -28,6 +30,7 @@ homepi_tools_timers:
   - homepi-backup-influx-native.timer
   - homepi-backup-influx-delta.timer
   - homepi-wifi-check.timer
+  - homepi-iot-watchdog.timer
   - homepi-restore-test.timer
   - homepi-exposure-check.timer
 

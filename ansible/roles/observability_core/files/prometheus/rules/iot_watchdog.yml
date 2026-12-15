@@ -1,0 +1,45 @@
+groups:
+  - name: iot_watchdog
+    rules:
+      # 2026-12-06, 12-10 and 12-14: the access point looked up (hostapd active, stations listed) while
+      # no device sent anything, and IotAccessPointDown, which counts stations, could not fire. This rule
+      # watches the data itself: three devices or more silent together is the access point, not a device.
+      - alert: IotNoTelemetry
+        expr: count((time() - homepi_device_last_seen_timestamp_seconds{status=~"active|approved|pre_announced"}) > 600) >= 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} devices have sent no telemetry for more than 10 minutes: the IoT access point is likely frozen"
+          description: "homepi-iot-watchdog restarts hostapd, then reloads the radio driver, and says so. Read: journalctl -t homepi-iot-watchdog -n 20; sudo hostapd_cli -i iot0 all_sta; docs/runbooks/wifi-driver.md (watchdog section)."
+      - alert: IotWatchdogActed
+        expr: increase(homepi_iot_watchdog_actions_total[30m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "homepi-iot-watchdog made a {{ $labels.action }} on the IoT access point"
+          description: "The devices went silent together and the watchdog acted. Check that they came back (homepi_iot_watchdog_silent_devices) and record the time in the incident log: each action is an access point outage."
+      - alert: IotWatchdogGaveUp
+        expr: homepi_iot_watchdog_step == 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "homepi-iot-watchdog gave up: the devices are still silent after a hostapd restart and a driver reload"
+          description: "A human must act now. Read: journalctl -t homepi-iot-watchdog -n 20; dmesg | grep -iE 'brcmf|usb|mmc'. Options: a controlled reboot (docs/runbooks/reboot.md), or the spare access point (docs/runbooks/wifi-driver.md)."
+      - alert: IotWatchdogStale
+        expr: absent(homepi_iot_watchdog_last_run_timestamp_seconds) or time() - homepi_iot_watchdog_last_run_timestamp_seconds > 300
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "homepi-iot-watchdog has not run for more than 5 minutes: a frozen access point would not be recovered"
+          description: "Read: systemctl status homepi-iot-watchdog.timer homepi-iot-watchdog.service"
+      - alert: IotPowerSaveOn
+        expr: homepi_iot_power_save == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Power save is on on iot0 and the watchdog cannot turn it off"
+          description: "Power save is the main suspect of the 2026-12-14 outage. Read: sudo iw dev iot0 get power_save; journalctl -t homepi-iot-watchdog -n 5"

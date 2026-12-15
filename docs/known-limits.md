@@ -26,6 +26,8 @@ Last updated: 2026-11-15 (fleet on firmware v2.4.0, revocation enforced).
 - **Timestamps.** Before commit 76a1469, `datetime('now','utc')` stored UTC minus 9 hours on a JST host. Existing rows are not migrated.
 - **Reproducible builds.** Since v2.4.0 every image is built by `tools/usb-flash.sh` from a signed tag in a clean worktree (the two `v2.3.2-dirty` devices are gone).
 
+- **IoT access point recovery (v1.94.1).** `homepi-iot-watchdog` sees a frozen access point only through the device API: if the API or nginx is down it does nothing (their own alerts fire). It needs three silent devices, so with fewer than three devices on the network it never acts. Power save stays on for up to two minutes after each boot. It restarts hostapd and reloads an in-tree driver, never reboots: a radio that needs a power cycle waits for a human (`IotWatchdogGaveUp`).
+
 ## Operations
 - **Firewall.** `nftables.conf` starts with `flush ruleset`; `netfilter-persistent` loads a separate iptables file holding the IoT NAT rule and the Docker chains; systemd does not order the two services (nftables started 10 s before netfilter-persistent on the last boot). Restarting nftables by hand removes the NAT table until netfilter-persistent reloads. Untested; to verify on the rebuild Pi.
 - **Journal retention.** The journal was volatile (no `/var/log/journal`): it held about 22 hours of logs and lost them all at each reboot. Fixed by the `common` role (persistent storage, 2 GB, one month); the real daily volume is still to be measured over several days.

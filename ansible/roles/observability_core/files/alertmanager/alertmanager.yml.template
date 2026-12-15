@@ -132,3 +132,14 @@ inhibit_rules:
       - alertname =~ "InfluxDBDown|InfluxWritesStopped"
     target_matchers:
       - alertname = SloIngestBurnFast
+  # A frozen IoT access point silences every device at once (2026-12-14): one alert for the access
+  # point, not one DeviceSilent per device plus the fast ingest burn. IotAccessPointDown names the
+  # cause more precisely than IotNoTelemetry when both fire (hostapd inactive or no station).
+  - source_matchers:
+      - alertname =~ "IotAccessPointDown|IotNoTelemetry"
+    target_matchers:
+      - alertname =~ "DeviceSilent|SloIngestBurnFast"
+  - source_matchers:
+      - alertname = IotAccessPointDown
+    target_matchers:
+      - alertname = IotNoTelemetry
