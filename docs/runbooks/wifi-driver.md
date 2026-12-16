@@ -71,6 +71,41 @@ out): in Advanced settings (LuCI), the web admin and SSH accept 192.168.200.1 on
 `Pi-IoT` cannot reach them. Test from the laptop on a LAN port of the Opal (a wired client of the same
 segment): the admin must not answer, and no device either.
 
+Prepared on 2026-12-16 (firmware 4.8.5, OpenWrt 18.06 base, kernel 4.14.90). What the preparation
+taught:
+- The GL.iNet Wi-Fi page did not save (SSID, channel, bandwidth and key stayed at the factory values
+  after Apply). Set the Wi-Fi over SSH instead, and check with `uci show wireless`:
+
+      uci set wireless.default_radio0.ssid='Pi-IoT'
+      uci set wireless.radio0.channel='6'
+      uci set wireless.radio0.htmode='HT20'
+      uci set wireless.default_radio0.isolate='1'
+      uci set wireless.radio1.disabled='1'        # 5 GHz radio off (the devices are 2.4 GHz only)
+      uci commit wireless && wifi reload
+      # the key, typed without echo and never in a command line (uci batch reads stdin)
+      stty -echo; printf 'Pi-IoT passphrase: '; read -r k; stty echo; echo
+      printf "set wireless.default_radio0.key='%s'\ncommit wireless\n" "$k" | uci batch; unset k
+
+- The key is checked against SOPS by its SHA-256, never displayed: on the Opal
+  `printf '%s' "$(uci -q get wireless.default_radio0.key)" | sha256sum`, on the laptop (after `agekey`)
+  `printf '%s' "$(sops -d --extract '["hostapd_wpa_passphrase"]' ansible/secrets/network.sops.yaml)" | sha256sum`.
+  The two must match. Do not keep or share the digest: it allows offline guessing.
+- Country JP was already set on both radios; guest networks were off by default.
+- Its SSH server (dropbear) offers only ssh-rsa: `ssh -o HostKeyAlgorithms=+ssh-rsa -o
+  PubkeyAcceptedAlgorithms=+ssh-rsa root@<address>`, for that connection only. SSH is turned off again
+  in SECURITY -> Management Control -> Local Access Control before storage.
+- The Opal had no Internet through the home router ("connected, but the Internet can't be accessed"):
+  not needed, the firmware was current. A firmware update is a local upgrade (SYSTEM -> Upgrade ->
+  Local Upgrade) from a file downloaded on the laptop and checked against its published SHA-256.
+- Addresses, from the labels (check them at the switch: `ethtool -P` for the adapter, the dnsmasq log for
+  the address the Opal asks a lease with): Opal 94:83:c4:9b:96:5d, Buffalo LUA4-U3-AGTE-BK
+  90:96:f3:49:5b:a8.
+- Upstream port: the GL.iNet documentation does not name it for Access Point mode. At the switch, cable
+  the Opal's WAN port to the adapter; if no DHCP request from the Opal shows in
+  `journalctl -u dnsmasq -f` within a minute, move the cable to a LAN port.
+- The base (OpenWrt 18.06, kernel 4.14, an end-of-life branch) is GL.iNet's alone for this chip: one
+  more reason to keep the Opal a spare, powered off, with no Internet access.
+
 Known limit: a device on `Pi-IoT` shares the Opal's segment, which the Pi does not filter; the LuCI rule and the
 firmware are what protect the Opal's management. GL.iNet alone maintains its firmware for this chip
 (Siflower): check its advisories every quarter, and plan a replacement when updates stop.
