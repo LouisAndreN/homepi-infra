@@ -522,4 +522,6 @@ export const FR = {
   "⚠ not checked: use \"Check accuracy\"": "⚠ non vérifiée : utiliser « Vérifier la précision »",
   "Accuracy check of the calibration in place (version {v}); nothing is recalibrated. For each CT: plug the kettle into an outlet on that leg, read the clamp meter (or the plug wattmeter) while it is on, and type it. The wizard compares the calibrated power written by the Pi with that reading.": "Vérification de la précision de la calibration en place (version {v}) ; rien n'est recalibré. Pour chaque CT : branche la bouilloire sur une prise de ce conducteur, lis la pince ampèremétrique (ou le wattmètre) pendant qu'elle chauffe, et saisis la valeur. L'assistant compare la puissance calibrée écrite par le Pi avec cette lecture.",
   "NILM accuracy check": "Vérification de la précision NILM",
+  "kettle on that leg only": "bouilloire sur ce conducteur seulement",
+  "this session, not stored on the Pi": "cette session, non enregistrée sur le Pi",
 }

@@ -23,7 +23,12 @@ the 28-day window around 2026-12-20 (docs/slo.md policy; this release touches no
   (crystal, tens of ppm): not a utility-grade figure.
 - Limits stated on screen: one check point (resistive kettle, PF 1), reference meter accuracy not included.
 
-- `v1.97.0` 2026-12-16: NILM measurement error (dashboard), accuracy check, mains frequency
+v1.97.1 (2026-12-16): "Check accuracy" takes one reference per CT, inside each CT's card (the kettle is on
+one leg at a time). A check shows at once on its circuit's card, with the error in W at the current load;
+while the API part is pending it is marked "this session, not stored on the Pi" and lasts until reload.
+
+- `v1.97.1` 2026-12-16: per-CT reference in the accuracy check, result shown at once
+- `v1.97.0` 2026-12-16: NILM accuracy shown and checkable (API part waits for the error budget); mains frequency
 
 ## 1.96
 

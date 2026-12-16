@@ -129,6 +129,9 @@ export function NilmCalibrationWizard({ current, onClose, onSaved, onVerified, c
   const [voltRef, setVoltRef] = useState({ method: 'multimeter', value: '' })
   const [voltage, setVoltage] = useState(null)          // result of computeVoltage, or null = keep current
   const [ref, setRef] = useState({ method: 'clamp_meter', value: '' })
+  // v1.97.1: "Check accuracy" takes one reference per CT (the kettle is on one leg at a time)
+  const [refs, setRefs] = useState({})
+  const refOf = k => refs[k] || { method: 'clamp_meter', value: '' }
   const [ctResults, setCtResults] = useState([])        // accepted computeCt results
   const [pending, setPending] = useState(null)          // last computeCt result, not yet accepted
   const [note, setNote] = useState('')
@@ -202,14 +205,15 @@ from(bucket: "${ENERGY.bucket}")
   async function runVerify(ctKey, P_ref_W) {
     setErr(null)
     try {
-      if (checkOnly && !(parseFloat(ref.value) > 0)) throw new Error('enter the reference read now first (clamp meter or plug wattmeter during the ON phase)')
+      const cref = refOf(ctKey)
+      if (checkOnly && !(parseFloat(cref.value) > 0)) throw new Error('enter the reference read now first (clamp meter or plug wattmeter during the ON phase)')
       const m = await seq.run()
       const field = `P_L${ctKey}`
       const rows = await queryWindow(m.b0, m.a1, [field, 'V_rms', 'calib_version'])
       const pts = pivotRaw(rows, [field, 'V_rms', 'calib_version']).filter(p => p.calib_version === saved.version)
       const on = slice(pts, m.o0, m.o1)
       // check alone: the reference read now, at the voltage measured now
-      const reference = checkOnly ? referencePower({ method: ref.method, value: parseFloat(ref.value) }, mean(on.map(p => p.V_rms))) : null
+      const reference = checkOnly ? referencePower({ method: cref.method, value: parseFloat(cref.value) }, mean(on.map(p => p.V_rms))) : null
       if (reference && !Number.isFinite(reference.P_ref_W)) throw new Error('no calibrated voltage reading while the kettle was on: retry')
       const v = verifyStep({ before: slice(pts, m.b0, m.b1), on, after: slice(pts, m.a0, m.a1) }, field, reference ? reference.P_ref_W : P_ref_W)
       v.ref_W = reference ? reference.P_ref_W : P_ref_W
@@ -218,10 +222,14 @@ from(bucket: "${ENERGY.bucket}")
       try {
         const r = await fetch(`${API_BASE}/api/admin/nilm/calibration/verification`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ct: String(ctKey), version: saved.version, dP_W: v.dP, ...(reference ? { reference } : {}) }) })
+        if (r.status === 404 || r.status === 405) throw new Error('this Pi does not store checks yet (API part pending): shown for this session only')
         if (!r.ok) throw new Error(`API ${r.status}: ${(await r.text()).slice(0, 200)}`)
-        v.stored = true; onVerified?.()
+        v.stored = true
       } catch (e) { v.storeError = e.message }
       setVerify(x => ({ ...x, [ctKey]: v }))
+      // v1.97.1: the Energy tab shows the result at once, stored on the Pi or (API not there yet) for this session
+      onVerified?.(String(ctKey), { dP_W: v.dP, ref_W: v.ref_W, error_pct: v.errorPct, version: saved.version,
+        reference_method: reference ? reference.method : saved.cts?.[ctKey]?.reference?.method, verified_at: new Date().toISOString(), stored: !!v.stored })
     } catch (e) { if (e.message !== 'cancelled') setVerify(x => ({ ...x, [ctKey]: { error: e.message } })) }
   }
 
@@ -329,12 +337,12 @@ from(bucket: "${ENERGY.bucket}")
         {checkOnly
           ? <P>{tr('Accuracy check of the calibration in place (version {v}); nothing is recalibrated. For each CT: plug the kettle into an outlet on that leg, read the clamp meter (or the plug wattmeter) while it is on, and type it. The wizard compares the calibrated power written by the Pi with that reading.', { v: saved.version })}</P>
           : <P>Saved as version {saved.version}. Last step: check it end to end. Switch the kettle on and off once more on each calibrated CT; the wizard reads the <b>{tr('calibrated')}</b> {tr('power written by the Pi and compares it with your reference.')}</P>}
-        {checkOnly && <ReferenceInput value={ref} onChange={setRef} />}
         {(checkOnly ? Object.entries(saved.cts || {}).map(([ctKey, cal]) => ({ ctKey, cal })) : ctResults).map(c => {
           const v = verify[c.ctKey]
           return (
             <div key={c.ctKey} className="hp-card" style={{ padding: 'var(--sp-3)', marginBottom: 'var(--sp-2)' }}>
-              <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>CT {c.ctKey}: kettle on that leg</div>
+              <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700 }}>CT {c.ctKey} ({ENERGY.legs.find(l => l.field === `P_L${c.ctKey}`)?.label}): {tr('kettle on that leg only')}</div>
+              {checkOnly && <ReferenceInput value={refOf(c.ctKey)} onChange={r => setRefs(x => ({ ...x, [c.ctKey]: r }))} />}
               <SequencePanel seq={seq} onStart={() => runVerify(c.ctKey, c.cal.reference.P_ref_W)} disabled={running} />
               {v?.error && <Err msg={v.error} />}
               {v && !v.error && (

@@ -1519,7 +1519,14 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   useEffect(() => { if (!active) setZoom(null) }, [active])
   const [showCalib, setShowCalib] = useState(false)
   const [showDevices, setShowDevices] = useState(false)   // circuits, NILM calibration, CT orientation, data sources
-  const { legs, calibration, setCalibration, error: calibError, reload: reloadCalib } = useNilmLegs()
+  const { legs: legsPi, calibration, setCalibration, error: calibError, reload: reloadCalib } = useNilmLegs()
+  // v1.97.1: a check measured in this session shows at once; it stands in until the Pi has one stored for the
+  // same calibration version (the API part that stores it ships later)
+  const [localVerify, setLocalVerify] = useState({})
+  const legs = useMemo(() => legsPi.map(l => {
+    const lv = localVerify[ctKeyOf(l.field)]
+    return l.verification || !l.calibrated || !lv || lv.version !== calibration?.version ? l : { ...l, verification: lv }
+  }), [legsPi, localVerify, calibration?.version])
   const [routines, setRoutines] = useRoutines()
   const daily = useDailyEnergy(legs, calendarSeen)
   // the month compares days on rain, sunshine and temperature: every weather field, a year back (archives)
@@ -1762,7 +1769,9 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>today {fmtKwh(todayDay?.legKwh?.[l.field])}</div>
             {/* v1.97.0: the CT's error, from the wizard's end-to-end check against the reference load */}
             <div style={{ fontSize: 'var(--fs-xs)', marginTop: 2, color: !l.calibrated ? 'var(--text3)' : !l.verification ? 'var(--warn)' : Math.abs(l.verification.error_pct) <= 3 ? 'var(--ok)' : 'var(--danger)' }}>
-              {!l.calibrated ? '' : l.verification ? `${tr('Error')} ${errTxt(l.verification.error_pct)} · ${tr('checked')} ${l.verification.verified_at.slice(0, 10)}` : tr('⚠ error not checked')}
+              {!l.calibrated ? '' : l.verification
+                ? `${tr('Error')} ${errTxt(l.verification.error_pct)}${isNum(liveLegs[l.field]) ? ` (≈ ${(w => w < 10 ? `${w.toFixed(1)} W` : fmtW(w))(Math.abs(liveLegs[l.field] * l.verification.error_pct / 100))} ${tr('now')})` : ''} · ${l.verification.stored === false ? tr('this session, not stored on the Pi') : `${tr('checked')} ${l.verification.verified_at.slice(0, 10)}`}`
+                : tr('⚠ error not checked')}
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-1)', color: polarity[l.field]?.state === 'reversed' ? 'var(--danger)' : 'var(--text3)' }}>
               Polarity: {{ ok: '✓ OK', reversed: '⚠ reversed', unknown: tr('— load too low to tell') }[polarity[l.field]?.state || 'unknown']}
@@ -1790,7 +1799,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
               : 'not calibrated'}
               {/* v1.97.0: the end-to-end check, as the wizard measured it */}
               {l.calibrated && <div style={{ paddingLeft: 'var(--sp-3)', color: l.verification ? 'var(--text3)' : 'var(--warn)' }}>{l.verification
-                ? `${tr('error')} ${errTxt(l.verification.error_pct)} · ${l.verification.dP_W.toFixed(0)} W vs ${l.verification.ref_W.toFixed(0)} W (${l.verification.reference_method}) · ${l.verification.verified_at.slice(0, 10)}`
+                ? `${tr('error')} ${errTxt(l.verification.error_pct)} · ${l.verification.dP_W.toFixed(0)} W vs ${l.verification.ref_W.toFixed(0)} W (${l.verification.reference_method}) · ${l.verification.verified_at.slice(0, 10)}${l.verification.stored === false ? ` · ${tr('this session, not stored on the Pi')}` : ''}`
                 : tr('⚠ not checked: use "Check accuracy"')}</div>}
             </div>
           ))}
@@ -1957,7 +1966,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
       {showCalib && (
         <Modal onClose={() => {}}>
-          <NilmCalibrationWizard current={calibration} checkOnly={showCalib === 'check'} onClose={() => setShowCalib(false)} onSaved={s => setCalibration(s)} onVerified={reloadCalib} />
+          <NilmCalibrationWizard current={calibration} checkOnly={showCalib === 'check'} onClose={() => setShowCalib(false)} onSaved={s => setCalibration(s)} onVerified={(k, e) => { setLocalVerify(x => ({ ...x, [k]: e })); if (e.stored) reloadCalib() }} />
         </Modal>
       )}
 

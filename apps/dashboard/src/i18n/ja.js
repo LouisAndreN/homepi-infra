@@ -522,4 +522,6 @@ export const JA = {
   "⚠ not checked: use \"Check accuracy\"": "⚠ 未検証：「精度を確認」を使用",
   "Accuracy check of the calibration in place (version {v}); nothing is recalibrated. For each CT: plug the kettle into an outlet on that leg, read the clamp meter (or the plug wattmeter) while it is on, and type it. The wizard compares the calibrated power written by the Pi with that reading.": "現在の校正（バージョン{v}）の精度確認です。校正は変更しません。CTごとに、その相のコンセントに電気ケトルを接続し、加熱中にクランプメーター（またはワットメーター）の値を読んで入力してください。Piが書き込んだ校正済み電力とその値を比較します。",
   "NILM accuracy check": "NILM精度確認",
+  "kettle on that leg only": "この相だけに電気ケトル",
+  "this session, not stored on the Pi": "このセッションのみ、Piには未保存",
 }
