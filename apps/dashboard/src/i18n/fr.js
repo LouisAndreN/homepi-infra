@@ -524,4 +524,6 @@ export const FR = {
   "NILM accuracy check": "Vérification de la précision NILM",
   "kettle on that leg only": "bouilloire sur ce conducteur seulement",
   "this session, not stored on the Pi": "cette session, non enregistrée sur le Pi",
+  "Every CT in place was calibrated with a clamp meter: its reference was V × I with V read by the board, so the CT calibrations stay right with the new voltage, and every power follows it.": "Chaque CT en place a été calibrée avec une pince : sa référence était V × I, avec V lu par la carte. Les calibrations des CT restent donc justes avec la nouvelle tension, et toutes les puissances la suivent.",
+  "Keep the current CTs (save the voltage only)": "Garder les CT actuelles (enregistrer seulement la tension)",
 }

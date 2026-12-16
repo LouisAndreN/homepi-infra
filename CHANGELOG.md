@@ -27,7 +27,13 @@ v1.97.1 (2026-12-16): "Check accuracy" takes one reference per CT, inside each C
 one leg at a time). A check shows at once on its circuit's card, with the error in W at the current load;
 while the API part is pending it is marked "this session, not stored on the Pi" and lasts until reload.
 
-- `v1.97.1` 2026-12-16: per-CT reference in the accuracy check, result shown at once
+v1.97.2 (2026-12-16): the calibration wizard can save the voltage alone ("Keep the current CTs"), offered
+only when every CT in place was calibrated with a clamp meter: their reference was V x I with V read by the
+board, so I_scale does not depend on V_scale and every power follows the new voltage. A CT referenced in W
+(wattmeter, nameplate) would be scaled wrongly, so the shortcut is not offered then.
+
+- `v1.97.2` 2026-12-16: voltage-only calibration
+- `v1.97.1` 2026-12-16: per-CT reference, check shown at once (session until the API part ships)
 - `v1.97.0` 2026-12-16: NILM accuracy shown and checkable (API part waits for the error budget); mains frequency
 
 ## 1.96

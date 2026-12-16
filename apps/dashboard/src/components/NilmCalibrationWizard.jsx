@@ -321,6 +321,15 @@ from(bucket: "${ENERGY.bucket}")
           </div>
         )}
         {ctIndex === 1 && !running && <div style={{ marginTop: 'var(--sp-2)' }}><button style={btn(false)} onClick={() => { setPending(null); seq.reset(); setStep(4) }}>{tr('Skip: only one CT installed')}</button></div>}
+        {/* v1.97.2: the voltage alone. Right only for CTs whose reference was a clamp meter: their reference power
+            was V x I with V read by the board, so I_scale does not depend on V_scale and every power follows the
+            new V_scale. A CT referenced in W (wattmeter, nameplate) would be scaled wrongly: not offered then. */}
+        {ctIndex === 0 && !running && voltage && current?.cts && Object.keys(current.cts).length > 0
+          && Object.values(current.cts).every(c => c.reference?.method === 'clamp_meter') && (
+          <div style={{ marginTop: 'var(--sp-2)' }}>
+            <P muted>{tr('Every CT in place was calibrated with a clamp meter: its reference was V × I with V read by the board, so the CT calibrations stay right with the new voltage, and every power follows it.')}</P>
+            <button style={btn(false)} onClick={() => { setPending(null); seq.reset(); setStep(4) }}>{tr('Keep the current CTs (save the voltage only)')}</button>
+          </div>)}
       </>)}
 
       {step === 4 && (<>

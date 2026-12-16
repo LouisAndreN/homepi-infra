@@ -524,4 +524,6 @@ export const JA = {
   "NILM accuracy check": "NILM精度確認",
   "kettle on that leg only": "この相だけに電気ケトル",
   "this session, not stored on the Pi": "このセッションのみ、Piには未保存",
+  "Every CT in place was calibrated with a clamp meter: its reference was V × I with V read by the board, so the CT calibrations stay right with the new voltage, and every power follows it.": "現在のCTはすべてクランプメーターで校正されています。基準はボードが読んだVとのV × Iなので、新しい電圧でもCTの校正はそのまま有効で、すべての電力が新しい電圧に追従します。",
+  "Keep the current CTs (save the voltage only)": "現在のCTを維持（電圧のみ保存）",
 }
