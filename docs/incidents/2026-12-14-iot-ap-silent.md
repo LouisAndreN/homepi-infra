@@ -46,6 +46,6 @@ data it carries.
 | 2 | `homepi-iot-watchdog`, every minute: power save off; three devices or more silent for 10 minutes, mosquitto active: restart hostapd, then reload the in-tree driver, then give up and alert | v1.94.1 |
 | 3 | `IotNoTelemetry` (critical): three devices or more silent together for 5 minutes, whatever the radio says; inhibits the per-device `DeviceSilent` and the fast ingest burn | v1.94.1 |
 | 4 | `IotWatchdogActed`, `IotWatchdogGaveUp` (critical), `IotWatchdogStale`, `IotPowerSaveOn` | v1.94.1 |
-| 5 | Two weeks on the built-in radio with power save off, then decide: stay, or switch to the spare access point (GL.iNet Opal, configured and stored, docs/runbooks/wifi-driver.md) | until 2026-12-29 |
+| 5 | Two weeks on the built-in radio with power save off, then decide: stay, or switch to the spare access point (GL.iNet Opal, prepared 2026-12-16; the Pi supports it since v1.95.0, ADR 0008) | until 2026-12-29 |
 | 6 | Read the outage start time from the broker log and Prometheus, and add it here | open |
 | 7 | A critical alert that rings a phone (action 6 of 2026-12-10) | open |

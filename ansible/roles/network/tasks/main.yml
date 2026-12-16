@@ -28,11 +28,18 @@
   no_log: true
   register: network_hostapd_state
 
+# hostapd runs only when iot0 is a Wi-Fi radio (condition in its drop-in, v1.95.0): with the spare wired
+# access point it stays enabled but inactive, and that is not drift
+- name: Is the IoT access point a Wi-Fi radio? (read-only)
+  ansible.builtin.stat:
+    path: /sys/class/net/iot0/phy80211
+  register: network_iot_wireless
+
 - name: Network services enabled and running (check mode only)
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
-    state: started
+    state: "{{ 'started' if (item != 'hostapd' or network_iot_wireless.stat.exists) else omit }}"
   loop: "{{ network_services }}"
   check_mode: true
   register: network_services_state

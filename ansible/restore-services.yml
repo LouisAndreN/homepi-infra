@@ -115,7 +115,13 @@
       ansible.builtin.shell: iptables -t nat -S POSTROUTING | grep -c -- '-o eth0 -j MASQUERADE'
       changed_when: false
 
+    # hostapd runs only when iot0 is a Wi-Fi radio (v1.95.0): not expected with the spare wired access point
+    - name: Is the IoT access point a Wi-Fi radio? (read-only)
+      ansible.builtin.stat:
+        path: "/sys/class/net/{{ restore_iot_interface }}/phy80211"
+      register: restore_iot_wireless
+
     - name: Every service of this phase is active
       ansible.builtin.command:
-        argv: [systemctl, is-active, nftables, hostapd, dnsmasq, netbird, step-ca, systemd-networkd]
+        argv: "{{ ['systemctl', 'is-active', 'nftables'] + (['hostapd'] if restore_iot_wireless.stat.exists else []) + ['dnsmasq', 'netbird', 'step-ca', 'systemd-networkd'] }}"
       changed_when: false

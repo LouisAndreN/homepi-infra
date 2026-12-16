@@ -1,0 +1,15 @@
+# The IoT access point as Ethernet: the spare GL.iNet Opal in Access Point mode, on the Buffalo
+# LUA4-U3-AGTE-BK adapter (docs/runbooks/wifi-driver.md). The address is set even without a cable or
+# with the Opal off, and kept when the link drops: dnsmasq and mosquitto bind 192.168.200.1 and must not
+# fail at boot because the Opal is slower to start than the Pi.
+[Match]
+Name=iot0
+Type=ether
+
+[Network]
+Address=192.168.200.1/24
+IPForward=yes
+ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=yes
+LinkLocalAddressing=no
+IPv6AcceptRA=no

@@ -11,6 +11,7 @@ network_files:
   - {src: dnsmasq-homepi-local.conf, dest: /etc/dnsmasq.d/homepi-local.conf, mode: "0644"}
   - {src: 10-iot0.link, dest: /etc/systemd/network/10-iot0.link, mode: "0644"}
   - {src: 20-wlx.network, dest: /etc/systemd/network/20-wlx.network, mode: "0644"}
+  - {src: 20-iot0-wired.network, dest: /etc/systemd/network/20-iot0-wired.network, mode: "0644"}
   - {src: sysctl-99-ipforward.conf, dest: /etc/sysctl.d/99-ipforward.conf, mode: "0644"}
   - {src: sysctl-10-network-security.conf, dest: /etc/sysctl.d/10-network-security.conf, mode: "0644"}
   - {src: sysctl-99-netbird-localnet.conf, dest: /etc/sysctl.d/99-netbird-localnet.conf, mode: "0644"}

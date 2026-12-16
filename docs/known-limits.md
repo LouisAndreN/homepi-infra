@@ -28,6 +28,8 @@ Last updated: 2026-11-15 (fleet on firmware v2.4.0, revocation enforced).
 
 - **IoT access point recovery (v1.94.1).** `homepi-iot-watchdog` sees a frozen access point only through the device API: if the API or nginx is down it does nothing (their own alerts fire). It needs three silent devices, so with fewer than three devices on the network it never acts. Power save stays on for up to two minutes after each boot. It restarts hostapd and reloads an in-tree driver, never reboots: a radio that needs a power cycle waits for a human (`IotWatchdogGaveUp`).
 
+- **Spare wired access point (v1.95.0).** The Opal shares the devices' segment, which the Pi does not filter: a compromised device can reach the Opal's management, protected only by the Opal's own access rule and firmware. Its base is OpenWrt 18.06 with kernel 4.14 (end of life, maintained by GL.iNet alone for its chip): it is a spare, powered off, with no egress. On it the watchdog can restart nothing; the operator power-cycles it.
+
 ## Operations
 - **Firewall.** `nftables.conf` starts with `flush ruleset`; `netfilter-persistent` loads a separate iptables file holding the IoT NAT rule and the Docker chains; systemd does not order the two services (nftables started 10 s before netfilter-persistent on the last boot). Restarting nftables by hand removes the NAT table until netfilter-persistent reloads. Untested; to verify on the rebuild Pi.
 - **Journal retention.** The journal was volatile (no `/var/log/journal`): it held about 22 hours of logs and lost them all at each reboot. Fixed by the `common` role (persistent storage, 2 GB, one month); the real daily volume is still to be measured over several days.

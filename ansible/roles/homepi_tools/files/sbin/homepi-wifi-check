@@ -41,8 +41,22 @@ for k in $(dpkg-query -W -f '${Package} ${Status}\n' 'linux-image-[0-9]*' 2>/dev
   has_module "$k" || missing=$((missing + 1))
 done
 loaded=0; awk '{print $1}' /proc/modules | grep -qx "$MODULE" && loaded=1
-hostapd=0; systemctl is-active -q hostapd && hostapd=1
-stations=$(iw dev "$IFACE" station dump 2>/dev/null | grep -c '^Station')
+# The access point is a Wi-Fi radio run by hostapd, or the spare wired access point (a GL.iNet Opal in
+# Access Point mode on a USB Ethernet adapter, v1.95.0, docs/runbooks/wifi-driver.md): the kernel tells
+# them apart. A wired access point has no hostapd and no station list: its link and its answer are checked.
+WIRED_AP=192.168.200.2
+if [ -e "/sys/class/net/$IFACE/phy80211" ]; then ap_wired=0; else ap_wired=1; fi
+if [ "$ap_wired" = 0 ]; then
+  hostapd=0; systemctl is-active -q hostapd && hostapd=1
+  stations=$(iw dev "$IFACE" station dump 2>/dev/null | grep -c '^Station')
+else
+  link_up=0; [ "$(cat "/sys/class/net/$IFACE/carrier" 2>/dev/null)" = 1 ] && link_up=1
+  # Reachable if it answers the ping, or at least ARP (its firewall may drop ICMP): a dead Opal leaves
+  # the neighbour entry FAILED or INCOMPLETE, never REACHABLE
+  ap_reachable=0
+  { ping -c 1 -W 2 -I "$IFACE" "$WIRED_AP" > /dev/null 2>&1 || ip neigh show dev "$IFACE" "$WIRED_AP" | grep -q REACHABLE; } && ap_reachable=1
+  clients=$(ip neigh show dev "$IFACE" nud reachable nud stale nud delay nud probe 2>/dev/null | awk -v ap="$WIRED_AP" '$1 != ap' | grep -c .)
+fi
 audit=$(dpkg --audit 2>/dev/null | grep -cE '^ [a-z]')
 # The last unattended-upgrades run fails if any of its lines is an ERROR (its final line may still
 # read "No packages found" after a dpkg failure, as on 2026-11-10)
@@ -76,12 +90,33 @@ homepi_wifi_driver_kernels_missing $missing
 # HELP homepi_wifi_driver_loaded 1 if the $MODULE module is loaded.
 # TYPE homepi_wifi_driver_loaded gauge
 homepi_wifi_driver_loaded $loaded
+# HELP homepi_iot_ap_wired 1 if the IoT access point is the wired spare (iot0 is Ethernet), 0 if a Wi-Fi radio.
+# TYPE homepi_iot_ap_wired gauge
+homepi_iot_ap_wired $ap_wired
+PROM
+if [ "$ap_wired" = 0 ]; then
+cat << PROM
 # HELP homepi_wifi_hostapd_active 1 if hostapd is active.
 # TYPE homepi_wifi_hostapd_active gauge
 homepi_wifi_hostapd_active $hostapd
 # HELP homepi_wifi_ap_stations Stations associated with the IoT access point.
 # TYPE homepi_wifi_ap_stations gauge
 homepi_wifi_ap_stations $stations
+PROM
+else
+cat << PROM
+# HELP homepi_iot_link_up 1 if iot0 has a carrier (the cable to the wired access point).
+# TYPE homepi_iot_link_up gauge
+homepi_iot_link_up $link_up
+# HELP homepi_iot_ap_reachable 1 if the wired access point answers (ping or ARP) at $WIRED_AP.
+# TYPE homepi_iot_ap_reachable gauge
+homepi_iot_ap_reachable $ap_reachable
+# HELP homepi_iot_clients Neighbours seen on iot0 behind the wired access point (the devices).
+# TYPE homepi_iot_clients gauge
+homepi_iot_clients $clients
+PROM
+fi
+cat << PROM
 # HELP homepi_apt_dpkg_audit_packages Packages that dpkg --audit reports as broken or half-configured.
 # TYPE homepi_apt_dpkg_audit_packages gauge
 homepi_apt_dpkg_audit_packages $audit

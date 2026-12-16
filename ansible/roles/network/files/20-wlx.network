@@ -1,5 +1,8 @@
+# The IoT access point as a Wi-Fi radio: hostapd brings the link up, then the address is set.
+# The wired access point (spare) is configured by 20-iot0-wired.network.
 [Match]
 Name=iot0
+Type=wlan
 
 [Network]
 Address=192.168.200.1/24

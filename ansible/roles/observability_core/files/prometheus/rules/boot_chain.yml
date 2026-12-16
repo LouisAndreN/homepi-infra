@@ -37,14 +37,16 @@ groups:
         annotations:
           summary: "Kernel {{ $labels.kernel }} (next boot) lacks the IoT radio's driver module: the IoT access point would not come up after a reboot"
           description: "Do not reboot. Read docs/runbooks/wifi-driver.md (dkms status, make.log)."
+      # A Wi-Fi radio (hostapd, stations) or the spare wired access point (link, Opal answering,
+      # v1.95.0): homepi-wifi-check writes only the metrics of the kind in use
       - alert: IotAccessPointDown
-        expr: homepi_wifi_hostapd_active == 0 or homepi_wifi_ap_stations == 0
+        expr: homepi_wifi_hostapd_active == 0 or homepi_wifi_ap_stations == 0 or homepi_iot_link_up == 0 or homepi_iot_ap_reachable == 0
         for: 15m
         labels:
           severity: critical
         annotations:
-          summary: "IoT access point down: hostapd inactive or no station associated"
-          description: "Hostapd can look active on a frozen radio (2026-12-10): read sudo hostapd_cli -i iot0 status; iw dev iot0 station dump; dmesg | grep -iE 'usb|brcmf|mt76'. Runbook: docs/runbooks/wifi-driver.md"
+          summary: "IoT access point down: hostapd inactive or no station (Wi-Fi), or no link or no answer from the Opal (wired)"
+          description: "Wi-Fi: hostapd can look active on a frozen radio (2026-12-10): read sudo hostapd_cli -i iot0 status; iw dev iot0 station dump; dmesg | grep -iE 'usb|brcmf|mt76'. Wired: cat /sys/class/net/iot0/carrier; ping -c 3 192.168.200.2; the Opal's power and cable. Runbook: docs/runbooks/wifi-driver.md"
       - alert: WifiDriverMissingForInstalledKernel
         expr: homepi_wifi_driver_kernels_missing > 0
         for: 2h

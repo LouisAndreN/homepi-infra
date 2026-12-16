@@ -14,6 +14,8 @@
 #        step 2, STEP_WAIT later and still silent: reload the radio's driver (in-tree only), then
 #                hostapd and mosquitto (its mTLS listener is bound to the access point address)
 #        step 3, STEP_WAIT later and still silent: give up, a human must look (IotWatchdogGaveUp)
+#      With the spare wired access point (iot0 is Ethernet, v1.95.0) there is nothing to restart: it gives
+#      up at once and says to power-cycle the Opal.
 #      Fewer silent devices: back to idle. One action per run at most, and the count is read again
 #      just before acting (2026-12-10: a restart decided in advance threw out stations that had just
 #      come back).
@@ -72,6 +74,13 @@ uptime_s=$(cut -d. -f1 /proc/uptime)
 
 act() {
   local mod holders i
+  # The spare wired access point (v1.95.0) has no hostapd and no driver of its own on the Pi: nothing
+  # here can restart it, so the watchdog goes straight to the human (IotWatchdogGaveUp)
+  if [ ! -e "/sys/class/net/$IFACE/phy80211" ]; then
+    log "$silent of $tracked devices silent, wired access point: the Pi cannot restart it; power-cycle the Opal (docs/runbooks/wifi-driver.md)"
+    step=3; since=$NOW; last_action=$NOW
+    return
+  fi
   case "$1" in
     1)
       log "$silent of $tracked devices silent for more than ${SILENT_AFTER}s, mosquitto active: restarting hostapd (step 1)"

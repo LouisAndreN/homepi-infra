@@ -38,7 +38,20 @@ has_module() {
   [ -n "$f" ] && [ "$(modinfo -F vermagic "$f" 2>/dev/null | cut -d' ' -f1)" = "$1" ]
 }
 finish() { mv "$STATE" "$STATE.done"; systemctl disable "$UNIT" > /dev/null 2>&1; }
-stations() { iw dev "$IFACE" station dump 2>/dev/null | grep -c '^Station'; }
+# The access point is up, and how many devices are behind it. A Wi-Fi radio: hostapd and its stations.
+# The spare wired access point (v1.95.0): the link, and the devices connected to the broker over it.
+ap_wired() { [ ! -e "/sys/class/net/$IFACE/phy80211" ]; }
+ap_up() {
+  if ap_wired; then [ "$(cat "/sys/class/net/$IFACE/carrier" 2>/dev/null)" = 1 ]; else systemctl is-active -q hostapd; fi
+}
+ap_state() { if ap_wired; then echo "wired link carrier $(cat "/sys/class/net/$IFACE/carrier" 2>/dev/null || echo none)"; else echo "hostapd $(systemctl is-active hostapd)"; fi; }
+stations() {
+  if ap_wired; then
+    ss -tnH state established '( sport = :8883 )' 2>/dev/null | awk '$4 ~ /^192\.168\.200\./' | wc -l
+  else
+    iw dev "$IFACE" station dump 2>/dev/null | grep -c '^Station'
+  fi
+}
 
 case "${1:-}" in
   stage)
@@ -95,17 +108,17 @@ case "${1:-}" in
       log "boot on $(uname -r) (tryboot flag ${TB:-absent}): $TRIAL is not running, trial over, files kept for review"
       finish; exit 0
     fi
-    log "running $TRIAL (tryboot flag ${TB:-absent}): waiting for hostapd and at least $MIN stations"
+    log "running $TRIAL (tryboot flag ${TB:-absent}): waiting for the access point and at least $MIN devices"
     ok=0; n=0
     for i in $(seq 1 60); do
-      if systemctl is-active -q hostapd; then
+      if ap_up; then
         n=$(stations)
         [ "$n" -ge "$MIN" ] && { ok=1; break; }
       fi
       sleep 10
     done
     if [ "$ok" = 1 ]; then
-      log "PASS: hostapd active, $n stations after $((i * 10)) s; making $TRIAL the default"
+      log "PASS: $(ap_state), $n devices after $((i * 10)) s; making $TRIAL the default"
       if flash-kernel "$TRIAL" >> "$LOG" 2>&1 && [ "$(default_kernel)" = "$TRIAL" ]; then
         rm -f "$FW/tryboot.txt"; rm -rf "$T"
         finish; log "DONE: default boot is now $TRIAL"
@@ -113,7 +126,7 @@ case "${1:-}" in
         finish; log "ERROR: flash-kernel $TRIAL did not take; the next normal boot is still $FALLBACK"
       fi
     else
-      log "FAIL: hostapd $(systemctl is-active hostapd), $n stations after 10 minutes; rebooting into $FALLBACK"
+      log "FAIL: $(ap_state), $n devices after 10 minutes; rebooting into $FALLBACK"
       finish; systemctl reboot
     fi
     ;;

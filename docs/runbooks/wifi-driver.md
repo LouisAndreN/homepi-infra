@@ -49,8 +49,11 @@ Each watchdog action is an outage: record it in docs/incidents/.
 Bought on 2026-12-10, kept configured and powered off. It is used if the built-in radio fails again with
 power save off (decision on 2026-12-29), or if range or the number of clients requires it. The switch
 replaces hostapd by a wired access point: the Opal bridges `Pi-IoT` onto a USB Ethernet adapter (Buffalo
-LUA4-U3-AGTE-BK) that becomes `iot0`; the Pi stays router, firewall and DHCP server. The switch release
-is prepared separately (hostapd, its checks and the passphrase file leave the Pi).
+LUA4-U3-AGTE-BK) that becomes `iot0`; the Pi stays router, firewall and DHCP server. Since v1.95.0
+the Pi runs either kind of access point without a release: hostapd starts only on a Wi-Fi `iot0`,
+`20-iot0-wired.network` configures an Ethernet `iot0`, the checks and alerts follow the kind in use, and
+the Opal has a reserved address (192.168.200.2) with no Internet and nothing but DHCP, DNS and NTP on
+the Pi (nftables). The switch is the MAC in `10-iot0.link` and a reboot (below).
 
 Preparation, from the laptop on a LAN port of the Opal (192.168.8.1), never on the IoT network:
 
@@ -59,17 +62,42 @@ Preparation, from the laptop on a LAN port of the Opal (192.168.8.1), never on t
    execution flaws), and the newest one on the official download page. Note the version here.
 3. Off: GoodCloud, remote access, DDNS, AdGuard, VPN, guest Wi-Fi, 5 GHz Wi-Fi.
 4. 2.4 GHz: SSID `Pi-IoT`, WPA2-PSK (AES), the current passphrase typed by hand, channel 6, 20 MHz,
-   country JP, AP isolation on. Wi-Fi left **off**: two `Pi-IoT` access points at once would let the
-   devices join an Opal that is not connected to the Pi.
+   country JP, AP isolation on. Wi-Fi left on, the Opal stored **powered off**: two `Pi-IoT` access
+   points at once would let the devices join an Opal that is not connected to the Pi.
 5. SSH off if it is not used.
 6. Network mode: Access Point, last. Its address then comes from the Pi's DHCP (reserved:
    192.168.200.2); admin through `ssh -L 8443:192.168.200.2:443 homepi`. A 4-second press on reset
    returns it to router mode.
 
-At the switch, once the Opal is reached through that tunnel (not before: the laptop would be locked
-out): in Advanced settings (LuCI), the web admin and SSH accept 192.168.200.1 only, so that a device on
-`Pi-IoT` cannot reach them. Test from the laptop on a LAN port of the Opal (a wired client of the same
-segment): the admin must not answer, and no device either.
+### Switching to the spare (about 30 minutes, physical access)
+
+1. Buffalo adapter in a USB 3 port of the Pi. Its name and MAC (expected 90:96:f3:49:5b:a8):
+   `for d in /sys/class/net/*; do echo "${d##*/} $(ethtool -P "${d##*/}" 2>&1)"; done`
+2. Keep a copy, then point `iot0` at the adapter:
+
+       sudo cp /etc/systemd/network/10-iot0.link /root/10-iot0.link.wifi
+       sudo sed -i 's/^PermanentMACAddress=.*/PermanentMACAddress=90:96:f3:49:5b:a8/' /etc/systemd/network/10-iot0.link
+       grep PermanentMACAddress /etc/systemd/network/10-iot0.link
+
+3. Opal: WAN port to the adapter, powered on.
+4. Controlled reboot from the laptop: `scripts/homepi-controlled-reboot` (its checks expect no hostapd
+   when `iot0` is wired). The built-in radio comes back as `wlan0`, unconfigured.
+5. Checks on the Pi: `networkctl status iot0` names `20-iot0-wired.network` and 192.168.200.1;
+   `journalctl -u dnsmasq -b | grep -i dhcp` shows the Opal's request (no request within a minute: move
+   the cable to a LAN port of the Opal) and then the devices'; if the Opal asks with another MAC than its
+   label, change `dhcp-host` in `dnsmasq.conf` (by hand, then in the release of step 8); `ping -c 3
+   192.168.200.2`; `ss -tnH state established '( sport = :8883 )' | wc -l` back to the device count.
+6. The Opal's admin, through the Pi only: `ssh -L 8443:192.168.200.2:443 homepi`, then
+   https://127.0.0.1:8443 on the laptop. In Advanced settings (LuCI), the web admin and SSH accept
+   192.168.200.1 only, so that a device on `Pi-IoT` cannot reach them. Test from the laptop on a LAN port
+   of the Opal (a wired client of the same segment): the admin must not answer, and no device either.
+7. The watchdog cannot restart a wired access point: it gives up at once (`IotWatchdogGaveUp`) and the
+   fix is to power-cycle the Opal. `IotAccessPointDown` now watches the link and the Opal's answer.
+8. Release the new `10-iot0.link` (MAC and the comment listing the radios) the same day: until then the
+   network role reports drift and the precheck refuses every tag.
+
+Back to the built-in radio: `sudo cp /root/10-iot0.link.wifi /etc/systemd/network/10-iot0.link`, the
+Opal powered off, a controlled reboot, then the release of the file.
 
 Prepared on 2026-12-16 (firmware 4.8.5, OpenWrt 18.06 base, kernel 4.14.90). What the preparation
 taught:
