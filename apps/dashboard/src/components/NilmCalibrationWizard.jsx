@@ -2,7 +2,8 @@ import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useRef, useEffect } from 'react'
 import { fluxQuery } from '../hooks/useInflux.js'
 import { API_BASE, ENERGY } from '../config.js'
-import { pivotRaw, slice, computeVoltage, computeCt, verifyStep, NOMINAL_MAINS_V } from '../energy/calibrationMath.js'
+import { pivotRaw, slice, computeVoltage, computeCt, verifyStep, referencePower, NOMINAL_MAINS_V } from '../energy/calibrationMath.js'
+const mean = a => a.reduce((s, x) => s + x, 0) / a.length
 
 // NILM calibration wizard. Order: prerequisites -> voltage -> CT on one leg -> CT on the other leg
 // -> review and save -> end-to-end verification on the calibrated values written by the Pi.
@@ -116,8 +117,12 @@ function ReferenceInput({ value, onChange }) {
 }
 
 // ── Wizard ────────────────────────────────────────────────────────────────────
-export function NilmCalibrationWizard({ current, onClose, onSaved }) {
-  const [step, setStep] = useState(0)
+// onVerified (v1.97.0): a CT's end-to-end check was stored on the Pi (the Energy tab shows it)
+// checkOnly (v1.97.0): "Check accuracy": the last step alone, on the calibration in place, nothing recalibrated.
+// The reference is read again now: the kettle draws ~V^2, so the calibration day's figure would be off by
+// twice the voltage change since.
+export function NilmCalibrationWizard({ current, onClose, onSaved, onVerified, checkOnly = false }) {
+  const [step, setStep] = useState(checkOnly ? 5 : 0)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState(null)
@@ -127,7 +132,7 @@ export function NilmCalibrationWizard({ current, onClose, onSaved }) {
   const [ctResults, setCtResults] = useState([])        // accepted computeCt results
   const [pending, setPending] = useState(null)          // last computeCt result, not yet accepted
   const [note, setNote] = useState('')
-  const [saved, setSaved] = useState(null)
+  const [saved, setSaved] = useState(checkOnly ? current : null)
   const [verify, setVerify] = useState({})              // ctKey -> {errorPct} | {error}
   const seq = useKettleSequence()
 
@@ -151,7 +156,7 @@ from(bucket: "${ENERGY.bucket}")
       setCheck({ fw, ageS, cycles: get('cycles') ? +get('cycles')._value : null, legacy: !!get('V_rms') && !get('V_n') })
     } catch (e) { fail(e) } finally { setBusy(false) }
   }
-  useEffect(() => { runCheck() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!checkOnly) runCheck() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const checkOk = check && check.fw >= 300 && check.ageS != null && check.ageS < 30
 
   async function measureVoltage() {
@@ -197,11 +202,25 @@ from(bucket: "${ENERGY.bucket}")
   async function runVerify(ctKey, P_ref_W) {
     setErr(null)
     try {
+      if (checkOnly && !(parseFloat(ref.value) > 0)) throw new Error('enter the reference read now first (clamp meter or plug wattmeter during the ON phase)')
       const m = await seq.run()
       const field = `P_L${ctKey}`
-      const rows = await queryWindow(m.b0, m.a1, [field, 'calib_version'])
-      const pts = pivotRaw(rows, [field, 'calib_version']).filter(p => p.calib_version === saved.version)
-      const v = verifyStep({ before: slice(pts, m.b0, m.b1), on: slice(pts, m.o0, m.o1), after: slice(pts, m.a0, m.a1) }, field, P_ref_W)
+      const rows = await queryWindow(m.b0, m.a1, [field, 'V_rms', 'calib_version'])
+      const pts = pivotRaw(rows, [field, 'V_rms', 'calib_version']).filter(p => p.calib_version === saved.version)
+      const on = slice(pts, m.o0, m.o1)
+      // check alone: the reference read now, at the voltage measured now
+      const reference = checkOnly ? referencePower({ method: ref.method, value: parseFloat(ref.value) }, mean(on.map(p => p.V_rms))) : null
+      if (reference && !Number.isFinite(reference.P_ref_W)) throw new Error('no calibrated voltage reading while the kettle was on: retry')
+      const v = verifyStep({ before: slice(pts, m.b0, m.b1), on, after: slice(pts, m.a0, m.a1) }, field, reference ? reference.P_ref_W : P_ref_W)
+      v.ref_W = reference ? reference.P_ref_W : P_ref_W
+      // v1.97.0: kept on the Pi, so the Energy tab shows each CT's error and the whole-home error. The Pi
+      // recomputes the error from its own reference; it refuses readings of an older calibration version.
+      try {
+        const r = await fetch(`${API_BASE}/api/admin/nilm/calibration/verification`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ct: String(ctKey), version: saved.version, dP_W: v.dP, ...(reference ? { reference } : {}) }) })
+        if (!r.ok) throw new Error(`API ${r.status}: ${(await r.text()).slice(0, 200)}`)
+        v.stored = true; onVerified?.()
+      } catch (e) { v.storeError = e.message }
       setVerify(x => ({ ...x, [ctKey]: v }))
     } catch (e) { if (e.message !== 'cancelled') setVerify(x => ({ ...x, [ctKey]: { error: e.message } })) }
   }
@@ -213,13 +232,13 @@ from(bucket: "${ENERGY.bucket}")
   return (
     <div className="hp-card hp-card--elevated" style={{ boxShadow: 'var(--shadow-3)', padding: 'var(--sp-5)', width: 'min(600px,100%)', maxHeight: '90vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-3)' }}>
-        <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{tr('NILM calibration')}</div>
+        <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{checkOnly ? tr('NILM accuracy check') : tr('NILM calibration')}</div>
         <button onClick={onClose} className="hp-focus-visible" aria-label={tr('Close')} disabled={busy || running}
           style={{ background: 'none', border: 'none', color: 'var(--text3)', cursor: 'pointer', fontSize: 'var(--fs-md)' }}>✕</button>
       </div>
 
       {/* Stepper */}
-      <ol style={{ display: 'flex', gap: 4, listStyle: 'none', padding: 0, margin: '0 0 var(--sp-4)' }}>
+      {!checkOnly && <ol style={{ display: 'flex', gap: 4, listStyle: 'none', padding: 0, margin: '0 0 var(--sp-4)' }}>
         {STEPS.map((s, i) => (
           <li key={s} style={{ flex: 1, textAlign: 'center', fontSize: 'var(--fs-2xs)', fontWeight: i === step ? 700 : 400,
             color: i === step ? 'var(--text)' : i < step ? 'var(--text2)' : 'var(--text3)',
@@ -227,7 +246,7 @@ from(bucket: "${ENERGY.bucket}")
             {i < step ? '✓ ' : ''}{s}
           </li>
         ))}
-      </ol>
+      </ol>}
 
       {step === 0 && (<>
         <P>{tr('You need: a kettle (resistive, about 1–1.4 kW), and ideally a multimeter and a clamp meter. The rest of the house can keep running; avoid starting big appliances during each 1-minute measurement.')}</P>
@@ -307,8 +326,11 @@ from(bucket: "${ENERGY.bucket}")
       </>)}
 
       {step === 5 && saved && (<>
-        <P>Saved as version {saved.version}. Last step: check it end to end. Switch the kettle on and off once more on each calibrated CT; the wizard reads the <b>{tr('calibrated')}</b> {tr('power written by the Pi and compares it with your reference.')}</P>
-        {ctResults.map(c => {
+        {checkOnly
+          ? <P>{tr('Accuracy check of the calibration in place (version {v}); nothing is recalibrated. For each CT: plug the kettle into an outlet on that leg, read the clamp meter (or the plug wattmeter) while it is on, and type it. The wizard compares the calibrated power written by the Pi with that reading.', { v: saved.version })}</P>
+          : <P>Saved as version {saved.version}. Last step: check it end to end. Switch the kettle on and off once more on each calibrated CT; the wizard reads the <b>{tr('calibrated')}</b> {tr('power written by the Pi and compares it with your reference.')}</P>}
+        {checkOnly && <ReferenceInput value={ref} onChange={setRef} />}
+        {(checkOnly ? Object.entries(saved.cts || {}).map(([ctKey, cal]) => ({ ctKey, cal })) : ctResults).map(c => {
           const v = verify[c.ctKey]
           return (
             <div key={c.ctKey} className="hp-card" style={{ padding: 'var(--sp-3)', marginBottom: 'var(--sp-2)' }}>
@@ -316,8 +338,9 @@ from(bucket: "${ENERGY.bucket}")
               <SequencePanel seq={seq} onStart={() => runVerify(c.ctKey, c.cal.reference.P_ref_W)} disabled={running} />
               {v?.error && <Err msg={v.error} />}
               {v && !v.error && (
-                <Checks checks={[{ ok: Math.abs(v.errorPct) <= 3, label: `Measured step ${v.dP.toFixed(0)} W vs reference ${c.cal.reference.P_ref_W.toFixed(0)} W`, value: `${v.errorPct >= 0 ? '+' : ''}${v.errorPct.toFixed(1)}%` }]} />
+                <Checks checks={[{ ok: Math.abs(v.errorPct) <= 3, label: `Measured step ${v.dP.toFixed(0)} W vs reference ${v.ref_W.toFixed(0)} W`, value: `${v.errorPct >= 0 ? '+' : ''}${v.errorPct.toFixed(1)}%` }]} />
               )}
+              {v?.storeError && <Err msg={`${tr('Not stored on the Pi')}: ${v.storeError}`} />}
             </div>
           )
         })}

@@ -13,7 +13,9 @@ export function resolveLegs(calibration) {
     if (!c) return { ...l, calibrated: false, since: null }
     return { ...l, calibrated: true, validated: true, inTotal: true,
       since: l.trustUncalibratedHistory ? null : Date.parse(c.calibrated_at),
-      I_scale: c.I_scale, phi_deg: c.phi_deg, calibrated_at: c.calibrated_at, reference: c.reference }
+      I_scale: c.I_scale, phi_deg: c.phi_deg, calibrated_at: c.calibrated_at, reference: c.reference,
+      // v1.97.0: its end-to-end check, still valid for this calibration (admin API), or null
+      verification: calibration?.verification?.[ctKeyOf(l.field)] || null }
   })
 }
 

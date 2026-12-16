@@ -118,6 +118,11 @@ export function influx(flux, now = Date.now()) {
     return csv('_time,_value', rows)
   }
   if (flux.includes('device_status')) return csv('_time,_value,_field,device_id', DEVICES.map(d => `${iso(now - 2e4)},-58,rssi,${d.id}`))
+  if (flux.includes('r._field == "f_hz"')) {               // v1.97.0: mains, 1.5 s windows over 5 min (invented)
+    const rows = []
+    for (let t = now - 300000; t <= now; t += 1500) rows.push(`${iso(t)},f_hz,${(60 + 0.02 * Math.sin(t / 47000) + 0.004 * noise(t / 1500)).toFixed(3)}`, `${iso(t)},V_rms,${(101.2 + 0.4 * Math.sin(t / 90000)).toFixed(2)}`)
+    return csv('_time,_field,_value', rows)
+  }
   if (flux.includes('fw_teensy')) { const t = iso(now - 2000); return csv('_time,_field,_value', [`${t},fw_teensy,300`, `${t},V_n,0.5098`, `${t},cycles,90`]) }
   const fields = fieldsOf(flux)
   if (fields.some(f => f === 'P_L1' || f === 'P_L2')) {     // NILM power, raw (~1 Hz) or by window
@@ -226,7 +231,11 @@ export const ROUTINES = { routines: [
 export const CALIBRATION = { schema: 1, version: 3, updated_at: '2026-11-28T10:12:00Z', V_scale: 198.69,
   voltage: { method: 'multimeter', reference_V: 101.3, V_n: 0.5098, calibrated_at: '2026-11-28T10:05:00Z' },
   cts: { '1': { I_scale: 59.22, phi_deg: -1.47, calibrated_at: '2026-11-28T10:08:00Z', reference: { method: 'clamp_meter' } },
-         '2': { I_scale: 58.1, phi_deg: 178.2, calibrated_at: '2026-11-28T10:11:00Z', reference: { method: 'clamp_meter' } } } }
+         '2': { I_scale: 58.1, phi_deg: 178.2, calibrated_at: '2026-11-28T10:11:00Z', reference: { method: 'clamp_meter' } } },
+  // sample end-to-end checks (v1.97.0), invented for the demo
+  verification: {
+    '1': { dP_W: 1214, ref_W: 1201, error_pct: 1.08, reference_method: 'clamp_meter', verified_at: '2026-11-28T10:20:00Z', version: 3 },
+    '2': { dP_W: 1193, ref_W: 1201, error_pct: -0.67, reference_method: 'clamp_meter', verified_at: '2026-11-28T10:24:00Z', version: 3 } } }
 export const LOCATION = { home: { label: 'Tokyo (demo)', level: 'city', lat: 35.68, lon: 139.76, city_code: '13101', set_at: '2026-01-01T00:00:00+00:00' }, index_installed: true,
   stations: [{ id: '44132', name: '東京', name_en: 'Tokyo', km: 1.6 }], forecast_areas: [{ code: '130010', name: '東京地方', name_en: 'Tokyo Region' }], forecast_area: { code: '130010', name: '東京地方', name_en: 'Tokyo Region' } }
 export const FIRMWARE = { firmware: [{ version: '2.4.0', target: 'esp32s3', sha256: 'demo', signed: 1, uploaded_at: '2026-11-10T09:00:00Z', notes: 'Sample firmware entry' }] }

@@ -107,5 +107,23 @@ export function verifyStep({ before, on, after }, field, P_ref_W) {
   const base = [...before, ...after].map(p => p[field]), onv = on.map(p => p[field])
   if (base.length < LIMITS.minPoints || onv.length < LIMITS.minPoints) throw new Error('not enough calibrated readings yet: retry')
   const dP = mean(onv) - mean(base)
+  // v1.97.0: no clear step = the kettle is on the other leg (an error of -100 % would be a wrong reading, not an error)
+  if (dP < 0.3 * P_ref_W) throw new Error(`no clear step on ${field} (${dP.toFixed(0)} W): is the kettle on that leg?`)
   return { dP, errorPct: 100 * (dP - P_ref_W) / P_ref_W }
+}
+
+// ─── Error of the measurement (v1.97.0) ──────────────────────────────────────────────────────────────────────
+// Each CT's error is its end-to-end check (wizard, last step): the calibrated step the Pi wrote for the kettle
+// against the reference. The whole-home power is the sum of the legs, so its error is the legs' errors weighted
+// by what each leg carries now: bias = sum(P_i e_i) / sum(P_i); with no load, the plain mean. bound = the
+// largest |e_i| (the total can never be off by more). null when a leg in the total was never checked: an
+// unknown error is not shown as a small one.
+// legs: [{ field, inTotal, verification: { error_pct } | null }], liveW: { [field]: W }
+export function totalPowerError(legs, liveW = {}) {
+  const used = legs.filter(l => l.inTotal)
+  if (!used.length || used.some(l => !Number.isFinite(l.verification?.error_pct))) return null
+  const e = used.map(l => l.verification.error_pct), w = used.map(l => Math.abs(liveW[l.field] ?? 0))
+  const sw = w.reduce((a, b) => a + b, 0)
+  const bias = sw > 0 ? e.reduce((a, x, i) => a + x * w[i], 0) / sw : e.reduce((a, b) => a + b, 0) / e.length
+  return { bias, bound: Math.max(...e.map(Math.abs)), weighted: sw > 0 }
 }

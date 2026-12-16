@@ -1,4 +1,4 @@
-import { pivotRaw, computeVoltage, computeCt, referencePower, verifyStep } from '../src/energy/calibrationMath.js'
+import { pivotRaw, computeVoltage, computeCt, referencePower, verifyStep, totalPowerError } from '../src/energy/calibrationMath.js'
 let fails = 0
 const ok = (c, m) => { if (!c) fails++; console.log(`${c ? 'ok ' : 'BAD'} ${m}`) }
 const rad = d => d * Math.PI / 180
@@ -53,4 +53,20 @@ ok(pivotRaw(rows).length === 0 && pivotRaw(rows, ['V_n', 'I1_n']).length === 1, 
 // verify
 const vr = verifyStep({ before: [{ P_L2: 100 }, { P_L2: 101 }, { P_L2: 99 }, { P_L2: 100 }, { P_L2: 100 }], on: Array(5).fill({ P_L2: 1346 }), after: Array(5).fill({ P_L2: 100 }) }, 'P_L2', 1246)
 ok(Math.abs(vr.errorPct) < 0.1, `verification error ${vr.errorPct.toFixed(2)}%`)
+
+// total power error (v1.97.0)
+{
+  const L = (f, e, inTotal = true) => ({ field: f, inTotal, verification: e == null ? null : { error_pct: e } })
+  const near = (a, b) => Math.abs(a - b) < 1e-9
+  const t = totalPowerError([L('P_L1', 2), L('P_L2', -1)], { P_L1: 300, P_L2: 100 })
+  ok(near(t.bias, (2 * 300 - 1 * 100) / 400) && t.bound === 2 && t.weighted, 'total error: legs weighted by their power')
+  ok(near(totalPowerError([L('P_L1', 2), L('P_L2', -1)], {}).bias, 0.5), 'total error: no load, plain mean')
+  ok(totalPowerError([L('P_L1', 2), L('P_L2', null)], { P_L1: 300 }) === null, 'total error: an unchecked leg in the total = unknown, not small')
+  ok(totalPowerError([L('P_L1', 2), L('P_L2', null, false)], { P_L1: 300 }).bias === 2, 'total error: a leg outside the total does not count')
+}
+{
+  let msg = ''
+  try { verifyStep({ before: Array(5).fill({ P_L1: 100 }), on: Array(5).fill({ P_L1: 110 }), after: Array(5).fill({ P_L1: 100 }) }, 'P_L1', 1200) } catch (e) { msg = e.message }
+  ok(/no clear step/.test(msg), 'verify: kettle on the other leg is refused, not reported as -99 %')
+}
 console.log('FAILS:', fails); process.exit(fails ? 1 : 0)

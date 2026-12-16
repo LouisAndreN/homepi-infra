@@ -178,6 +178,16 @@ from(bucket: "${bucket}")
   |> aggregateWindow(every: ${every}, fn: mean, createEmpty: false, timeSrc: "_start")` : ''}
   |> keep(columns: ["_time", "_field", "_value"])`,
 
+  // v1.97.0: the mains as the NILM board reads it: frequency (bridge, from the Teensy's samples per cycle) and
+  // calibrated voltage, raw 1.5 s windows
+  nilmMains: (start, bucket = ENERGY.bucket) => `
+from(bucket: "${bucket}")
+  |> range(start: ${start})
+  |> filter(fn: (r) => r._measurement == "${ENERGY.measurement}")
+  |> filter(fn: (r) => r._field == "f_hz" or r._field == "V_rms")
+  |> group(columns: ["_field"])
+  |> keep(columns: ["_time", "_field", "_value"])`,
+
   lastByDevice: (field, bucket = 'iot-hot') => `
 from(bucket: "${bucket}")
   |> range(start: -10m)

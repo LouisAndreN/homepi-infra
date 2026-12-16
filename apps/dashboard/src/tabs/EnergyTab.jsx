@@ -15,6 +15,8 @@ import { useWeather, useForecast } from '../hooks/useWeather.js'
 import { useDailyEnergy } from '../hooks/useDailyEnergy.js'
 import { ENERGY } from '../config.js'
 import { LEG_FIELDS, ctKeyOf, sumLegs } from '../energy/legs.js'
+import { totalPowerError } from '../energy/calibrationMath.js'
+import { mainsSummary } from '../energy/mains.js'
 import { dayCost, monthCost, monthExtras, waterOfDay, waterPeriodOf, cumulativeYen } from '../energy/tariff.js'
 import { payments, withAmount } from '../energy/income.js'
 import { billRows } from '../energy/bills.js'
@@ -61,6 +63,8 @@ const fmtW = v => !isNum(v) ? '—' : Math.abs(v) >= 1000 ? `${(v / 1000).toFixe
 const fmtYen = v => isNum(v) ? (moneyMasked() ? MASK : `¥${Math.round(v).toLocaleString()}`) : '—'   // v1.84.0: ¥•••• in presentation
 const fmtHM = m => `${pad2(Math.floor(m / 60) % 24)}:${pad2(Math.floor(m % 60))}`
 const fmtPct = v => isNum(v) ? `${Math.round(v * 100)}%` : '—'
+// a measurement error in percent, signed (v1.97.0)
+const errTxt = v => isNum(v) ? `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} %` : '—'
 
 function median(a) {
   if (!a.length) return null
@@ -288,7 +292,7 @@ const fmtClock = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:$
 // yenOf(m, kwh) -> { elec, water, total } (v1.54.0): with a priced contract the chart is in yen, the bill so far,
 // water (spread evenly over the day) and electricity stacked as two areas under today's line and the prediction;
 // every curve is priced at today's tier, as the figures were. Without it (null) the chart stays in kWh.
-function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, costToday, costPred, costBest, dayCostOf, monthCostOf, monthDays, coverage, lastDayKwh, prevHi, yenOf = null, H = 236, px = 1 }) {
+function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun, routines, badges, liveW, totalErr = null, costToday, costPred, costBest, dayCostOf, monthCostOf, monthDays, coverage, lastDayKwh, prevHi, yenOf = null, H = 236, px = 1 }) {
   // paddings that hold text grow with its size: the weather strip (one line: the weather icon, then smaller,
   // beside it, the period's notable icons and values), the y labels, the time labels and the routine lane
   const k = useChartK()
@@ -551,6 +555,8 @@ function CumulativeChart({ todayDay, nowMin, pred, dayMs, weather, forecast, sun
           // in the cursor's tooltip and in the prediction's figure)
           ...(nearEnd ? [{ text: fmtHM(nowMin), bold: true }] : []),
           { text: isNum(liveW) ? `⚡ ${fmtW(liveW)}` : tr('⚡ no live sample'), bold: true, size: 'var(--fs-sm)' },
+          // v1.97.0: the measurement's error, from the CTs' end-to-end checks (unknown when a CT was never checked)
+          ...(isNum(liveW) && totalErr ? [{ text: `± ${totalErr.bound.toFixed(1)} %`, fill: 'var(--text3)' }] : []),
           ...(isNum(coverage) && coverage < 0.95 ? [{ text: `coverage ${fmtPct(coverage)}`, fill: 'var(--warn)' }] : []),
         ]} />}
         {/* the day's prediction (v1.19.0): "3.46kWh ・ ¥153" / "vs best 3.0kWh (+14%)", the gap coloured by gapColor */}
@@ -1513,7 +1519,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   useEffect(() => { if (!active) setZoom(null) }, [active])
   const [showCalib, setShowCalib] = useState(false)
   const [showDevices, setShowDevices] = useState(false)   // circuits, NILM calibration, CT orientation, data sources
-  const { legs, calibration, setCalibration, error: calibError } = useNilmLegs()
+  const { legs, calibration, setCalibration, error: calibError, reload: reloadCalib } = useNilmLegs()
   const [routines, setRoutines] = useRoutines()
   const daily = useDailyEnergy(legs, calendarSeen)
   // the month compares days on rain, sunshine and temperature: every weather field, a year back (archives)
@@ -1535,6 +1541,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const qToday = useMemo(() => FLUX.nilmPower(fluxTime(todayMs), 'now()', '1m'), [todayMs])
   const qHist = useMemo(() => FLUX.nilmPower(fluxTime(histStartMs), fluxTime(todayMs), '5m'), [histStartMs, todayMs])
   const live = useFlux(qLive, 5000)
+  // v1.97.0: mains frequency and voltage, last 5 minutes (live figure = last 30 s, range = the 5 minutes)
+  const qMains = useMemo(() => FLUX.nilmMains('-5m'), [])
+  const mainsQ = useFlux(qMains, 5000)
+  const mains = useMemo(() => mainsSummary(mainsQ.data), [mainsQ.data])
   const tday = useFlux(qToday, 60000)
   const hist = useFlux(qHist, 15 * 60000)
   const errors = [live.error && `live: ${live.error}`, tday.error && `today: ${tday.error}`, hist.error && `history: ${hist.error}`].filter(Boolean)
@@ -1549,6 +1559,8 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const mean = (arr, f) => arr.length ? arr.reduce((s, p) => s + f(p), 0) / arr.length : null
   const liveW = stale ? null : mean(recent, p => p.w)
   const liveLegs = Object.fromEntries(LEG_FIELDS.map(f => { const r = recent.filter(p => p.legs[f] != null); return [f, stale || !r.length ? null : mean(r, p => p.legs[f])] }))
+  // v1.97.0: the error of the whole-home power, from each CT's end-to-end check, weighted by the legs' load now
+  const totalErr = useMemo(() => totalPowerError(legs, liveLegs), [legs, liveLegs.P_L1, liveLegs.P_L2]) // eslint-disable-line react-hooks/exhaustive-deps
   const rateHz = livePts.length > 1 ? (livePts.length - 1) / ((livePts.at(-1).t - livePts[0].t) / 1000) : null
 
   // ── Today (1 min windows)
@@ -1686,7 +1698,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
           <Section fill last center title={o.title ? dayTitle : null}>
-            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract, todayMs)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract, monthStartNow)?.total} monthDays={monthDaysNow} coverage={todayCoverage} yenOf={yenOf}
+            <FillChart min={100} render={(H, px) => <CumulativeChart H={H} px={px} badges={badges} lastDayKwh={yesterday?.total} prevHi={prevHi} todayDay={todayDay} nowMin={nowMin} pred={pred} liveW={liveW} totalErr={totalErr} costToday={costToday} costPred={costPred} costBest={costBest} dayCostOf={kwh => dayCost(kwh, mtdToday.kwh, activeContract, todayMs)} monthCostOf={kwh => monthCost(kwh, monthDaysNow, activeContract, monthStartNow)?.total} monthDays={monthDaysNow} coverage={todayCoverage} yenOf={yenOf}
               dayMs={todayMs} weather={weather.hours} forecast={forecast.slots} sun={weather.sun.get(todayKey)} routines={routinesToday} />} />
             {o.legend !== false && (<>
             {/* legend under the chart, on the right (v1.15.0) */}
@@ -1729,6 +1741,17 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
   const devicesView = (<>
           <Section title={tr('Per circuit (measured)')}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'var(--sp-2)' }}>
+        {/* v1.97.0: the mains as the board reads it. Frequency: the Teensy counts the samples of each cycle
+            (f = 44 100 / n), the bridge averages the ~90 cycles of each 1.5 s window. */}
+        <div className="hp-card" style={{ padding: 'var(--sp-3)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>
+            <span>{tr('Mains')}</span>
+            <span>{mains.nominal ? tr('{n} Hz grid', { n: mains.nominal }) : ''}</span>
+          </div>
+          <div style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{isNum(mains.f) ? `${mains.f.toFixed(2)} Hz` : '—'}</div>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>{isNum(mains.fMin) ? `5 min: ${mains.fMin.toFixed(2)} – ${mains.fMax.toFixed(2)} Hz` : tr('no frequency in the NILM data')}</div>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>{isNum(mains.v) ? `${mains.v.toFixed(1)} V (L–N)` : ''}</div>
+        </div>
         {legs.map(l => (
           <div key={l.field} className="hp-card" style={{ padding: 'var(--sp-3)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginBottom: 'var(--sp-1)' }}>
@@ -1737,6 +1760,10 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
             </div>
             <div style={{ fontSize: 'var(--fs-md)', fontFamily: 'var(--mono)', fontWeight: 700 }}>{fmtW(liveLegs[l.field])}</div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', marginTop: 2 }}>today {fmtKwh(todayDay?.legKwh?.[l.field])}</div>
+            {/* v1.97.0: the CT's error, from the wizard's end-to-end check against the reference load */}
+            <div style={{ fontSize: 'var(--fs-xs)', marginTop: 2, color: !l.calibrated ? 'var(--text3)' : !l.verification ? 'var(--warn)' : Math.abs(l.verification.error_pct) <= 3 ? 'var(--ok)' : 'var(--danger)' }}>
+              {!l.calibrated ? '' : l.verification ? `${tr('Error')} ${errTxt(l.verification.error_pct)} · ${tr('checked')} ${l.verification.verified_at.slice(0, 10)}` : tr('⚠ error not checked')}
+            </div>
             <div style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--sp-1)', color: polarity[l.field]?.state === 'reversed' ? 'var(--danger)' : 'var(--text3)' }}>
               Polarity: {{ ok: '✓ OK', reversed: '⚠ reversed', unknown: tr('— load too low to tell') }[polarity[l.field]?.state || 'unknown']}
             </div>
@@ -1747,6 +1774,11 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
     <Section title={tr('Calibration (on the Pi)')} right={
       <button onClick={() => setShowCalib(true)} className="hp-focus-visible"
         style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 700, border: 'none', background: 'var(--accent-vivid)', color: '#fff', cursor: 'pointer' }}>{tr('Calibrate NILM')}</button>}>
+      {/* v1.97.0: the wizard's last step alone, on the calibration in place */}
+      {legs.some(l => l.calibrated) && (
+        <button onClick={() => setShowCalib('check')} className="hp-focus-visible"
+          style={{ marginBottom: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>{tr('Check accuracy (kettle, 2 min per CT)')}</button>
+      )}
       {calibError && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>⚠ Calibration state unavailable ({calibError}): config.js defaults in use.</div>}
       {calibration && (
         <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text3)', fontFamily: 'var(--mono)', lineHeight: 1.8 }}>
@@ -1755,8 +1787,18 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
           {legs.map(l => (
             <div key={l.field}>CT {ctKeyOf(l.field)} ({l.label}): {l.calibrated
               ? `I_scale ${l.I_scale.toFixed(3)} · φ ${l.phi_deg.toFixed(2)}°${Math.abs(l.phi_deg) > 90 ? ' (mounted reversed, corrected in software)' : ''} · ${l.reference?.method || ''}`
-              : 'not calibrated'}</div>
+              : 'not calibrated'}
+              {/* v1.97.0: the end-to-end check, as the wizard measured it */}
+              {l.calibrated && <div style={{ paddingLeft: 'var(--sp-3)', color: l.verification ? 'var(--text3)' : 'var(--warn)' }}>{l.verification
+                ? `${tr('error')} ${errTxt(l.verification.error_pct)} · ${l.verification.dP_W.toFixed(0)} W vs ${l.verification.ref_W.toFixed(0)} W (${l.verification.reference_method}) · ${l.verification.verified_at.slice(0, 10)}`
+                : tr('⚠ not checked: use "Check accuracy"')}</div>}
+            </div>
           ))}
+          {/* v1.97.0: the whole-home power is the sum of the legs, so its error comes from theirs */}
+          <div style={{ marginTop: 'var(--sp-1)', color: totalErr ? 'var(--text2)' : 'var(--warn)' }}>{totalErr
+            ? `${tr('Whole-home power')}: ${tr('at most')} ± ${totalErr.bound.toFixed(1)} % · ${tr('now')} ${errTxt(totalErr.bias)}${totalErr.weighted ? ` (${tr('weighted by each circuit\'s load')})` : ''}`
+            : `${tr('Whole-home power')}: ${tr('error unknown until every circuit in the total is checked')}`}</div>
+          <div style={{ color: 'var(--text3)' }}>{tr('Checked at one point: a resistive load (kettle, power factor 1), against the reference meter, whose own accuracy is not included.')}</div>
         </div>
       )}
     </Section>
@@ -1915,7 +1957,7 @@ export function EnergyTab({ sub = 0, onSub = () => {}, layout = 'tabs', active =
 
       {showCalib && (
         <Modal onClose={() => {}}>
-          <NilmCalibrationWizard current={calibration} onClose={() => setShowCalib(false)} onSaved={s => setCalibration(s)} />
+          <NilmCalibrationWizard current={calibration} checkOnly={showCalib === 'check'} onClose={() => setShowCalib(false)} onSaved={s => setCalibration(s)} onVerified={reloadCalib} />
         </Modal>
       )}
 

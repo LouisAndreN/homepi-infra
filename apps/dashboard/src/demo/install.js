@@ -28,6 +28,8 @@ export function installDemo() {
     if (p.startsWith('/api/admin/devices/')) return json({ ok: true })
     if (p === '/api/admin/routines') return json(method === 'PUT' ? JSON.parse(body || '{}') : D.ROUTINES)
     if (p === '/api/admin/nilm/calibration') return json(D.CALIBRATION)
+    // v1.97.0: the wizard's end-to-end check; the demo does not keep it
+    if (p === '/api/admin/nilm/calibration/verification') return json({ ok: true })
     if (p === '/api/admin/floorplans') return json(D.FLOORPLAN)
     if (p.startsWith('/api/admin/location')) return json(D.LOCATION)
     if (p === '/api/admin/firmware') return json(D.FIRMWARE)
