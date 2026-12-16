@@ -12,6 +12,9 @@ ok(eq(swipeIntent({ dx: 5, dy: 150 }), { axis: 'y', dir: -1 }), 'finger down = p
 ok(swipeIntent({ dx: 5, dy: -150, atBottom: false }) === null, 'finger up mid-page scrolls')
 ok(swipeIntent({ dx: 5, dy: 150, atTop: false }) === null, 'finger down mid-page scrolls')
 ok(swipeIntent({ dx: 80, dy: 150 }) === null, 'vertical needs |dy| > 2|dx|')
+ok(swipeIntent({ dx: -100, dy: 5, atRight: false }) === null, 'left swipe in a row that can still scroll right scrolls it')
+ok(eq(swipeIntent({ dx: 100, dy: 5, atRight: false }), { axis: 'x', dir: -1 }), 'right swipe at the start of such a row = previous tab')
+ok(swipeIntent({ dx: 100, dy: 5, atLeft: false }) === null, 'right swipe in a row scrolled sideways scrolls it back')
 
 // landscape: x = main tab, y = pages of the tab
 const L = o => ({ tab: 1, sub: 0, nTabs: 7, nSubs: 3, mainAxis: mainAxisOf(true), ...o })
@@ -23,12 +26,13 @@ ok(eq(applySwipe(Y(1), L({ sub: 2 })), { tab: 1, sub: 2 }), 'landscape: last pag
 ok(eq(applySwipe(Y(1), L({ tab: 3, nSubs: 1 })), { tab: 3, sub: 0 }), 'landscape: vertical on a tab without pages does nothing')
 ok(eq(applySwipe(X(-1), L({ tab: 0 })), { tab: 0, sub: 0 }), 'first tab stays')
 
-// portrait: y = main tab, x = pages of the tab
-const P = o => ({ tab: 1, sub: 0, nTabs: 7, nSubs: 3, mainAxis: mainAxisOf(false), ...o })
-ok(eq(applySwipe(Y(1), P()), { tab: 2, sub: null }), 'portrait: vertical = next main tab')
-ok(eq(applySwipe(Y(-1), P({ tab: 6 })), { tab: 5, sub: null }), 'portrait: vertical = previous main tab')
-ok(eq(applySwipe(X(1), P()), { tab: 1, sub: 1 }), 'portrait: horizontal = next page of the tab')
-ok(eq(applySwipe(X(1), P({ nSubs: 1 })), { tab: 1, sub: 0 }), 'portrait: horizontal on a tab without pages does nothing')
+// portrait (v1.96.0): x = main tab, as in landscape; the tab has no pages of its own there (nSubs 1)
+const P = o => ({ tab: 1, sub: 0, nTabs: 7, nSubs: 1, mainAxis: mainAxisOf(false), ...o })
+ok(mainAxisOf(false) === 'x' && mainAxisOf(true) === 'x', 'both orientations: horizontal changes the main tab')
+ok(eq(applySwipe(X(1), P()), { tab: 2, sub: null }), 'portrait: left swipe = next main tab')
+ok(eq(applySwipe(X(-1), P({ tab: 6 })), { tab: 5, sub: null }), 'portrait: right swipe = previous main tab')
+ok(eq(applySwipe(Y(1), P()), { tab: 1, sub: 0 }), 'portrait: vertical never changes the tab (it scrolls the page)')
+ok(eq(applySwipe(X(1), P({ tab: 6 })), { tab: 6, sub: 0 }), 'portrait: last tab stays')
 ok(eq(applySwipe(null, P()), { tab: 1, sub: 0 }), 'no intent, no change')
 
 // wheel (v1.92.0)

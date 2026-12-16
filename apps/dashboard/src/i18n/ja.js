@@ -108,6 +108,8 @@ export const JA = {
   "no data in this range": "この期間のデータはありません",
   "Event timeline": "イベントのタイムライン",
   "Esc": "Esc",
+  "Show every room": "すべての部屋を表示",
+  "Room": "部屋",
   "no data": "データなし",
   "Teensy update": "Teensyの更新",
   "routine": "生活パターン",

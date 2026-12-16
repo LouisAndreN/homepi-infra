@@ -16,6 +16,7 @@ import { SettingsTab }  from './tabs/SettingsTab.jsx'
 import { currentEditorMode, useEditorMode } from './editorMode.js'
 import { swipeIntent, applySwipe, mainAxisOf, wheelStep, keyIntent } from './swipe.js'
 import { useFinePointer } from './hooks/useFinePointer.js'
+import { useRoomFocus, setRoomFocus, onOpenSensors } from './roomFocus.js'
 import { useRoutines } from './hooks/useRoutines.js'
 import { RoutinesEditor } from './components/RoutinesEditor.jsx'
 import { Modal } from './components/Modal.jsx'
@@ -374,8 +375,9 @@ function AppInner(){
     window.addEventListener('resize',on); screen.orientation?.addEventListener?.('change',on)
     return()=>{ window.removeEventListener('resize',on); screen.orientation?.removeEventListener?.('change',on) }
   },[])
-  // v1.17.0: in landscape a horizontal swipe changes the main tab and a vertical one the tab's own pages;
-  // in portrait the other way round (swipe.js). The main tabs slide, and their pager sits, along mainAxis.
+  // v1.17.0: a horizontal swipe changes the main tab; in landscape a vertical one the tab's own pages
+  // (swipe.js). v1.96.0: portrait too swipes the tabs horizontally, and its pages scroll freely.
+  // The main tabs slide, and their pager sits, along mainAxis (mainY stays for a vertical axis, unused now).
   const landscape=navMode!=='bottom', mainAxis=mainAxisOf(landscape), mainY=mainAxis==='y'
   const editorMode=useEditorMode()
   // v1.92.0: a mouse or a trackpad: tabs named in a bar, wheel and drag move like a swipe, keys too
@@ -390,6 +392,11 @@ function AppInner(){
   // landscape (v1.33.0): the floor plan holds Sensors on its right, so Sensors is not a tab of its own there
   // The public demo has no LED strip, so its tab would only show an empty page (v1.93.7)
   const TABS=TABS_META.filter(m=>!(landscape&&m.id==='sensors')&&!(DEMO_BUILD&&m.id==='led')).map(m=>({...m,label:t.tabs[m.id]}))
+  // v1.96.0: a room tapped on the plan in portrait opens Sensors on that room (roomFocus.js); in landscape
+  // Sensors already sits beside the plan, and Sensors is not a tab there
+  const roomFocus=useRoomFocus()
+  const tabsRef=useRef(TABS); tabsRef.current=TABS
+  useEffect(()=>onOpenSensors(()=>{ const i=tabsRef.current.findIndex(m=>m.id==='sensors'); if(i>=0)setTab(i) }),[])
   const current=TABS[tab]||TABS[0]
   // the tab shown stays the same across a rotation (Sensors in portrait -> the floor plan in landscape)
   const lastId=useRef(TABS[tab]?.id)
@@ -413,7 +420,8 @@ function AppInner(){
   // Energy pages along theirs, to show that they can be swiped (remembered per orientation on this device;
   // a new key in v1.17.0, the axes changed)
   useEffect(()=>{
-    const key='homepi_swipe_hint2', want=landscape?'l':'p'
+    // homepi_swipe_hint3 (v1.96.0): the portrait axis changed, so the nudge shows once again
+    const key='homepi_swipe_hint3', want=landscape?'l':'p'
     let seenHint=''; try{ seenHint=localStorage.getItem(key)||'' }catch{}
     if(seenHint.includes(want))return
     const id=setTimeout(()=>{
@@ -427,13 +435,13 @@ function AppInner(){
 
   useEffect(()=>{
     if(TABS[tab]?.id!=='energy')return
-    let h=''; try{ h=localStorage.getItem('homepi_swipe_hint2')||'' }catch{}
+    let h=''; try{ h=localStorage.getItem('homepi_swipe_hint3')||'' }catch{}
     if(h.includes('s'))return
     const id=setTimeout(()=>{
       const el=mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'); if(!el?.animate)return
       const b=el.style.transform
       el.animate([{transform:b},{transform:`${b} translateY(-40px)`},{transform:b}],{duration:900,easing:'ease-in-out'})
-      try{ localStorage.setItem('homepi_swipe_hint2', h+'s') }catch{}
+      try{ localStorage.setItem('homepi_swipe_hint3', h+'s') }catch{}
     },700)
     return()=>clearTimeout(id)
   },[tab]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -454,13 +462,18 @@ function AppInner(){
     // Floor plan in edit mode: dragging on the plan moves items; a swipe elsewhere on the tab (toolbar, panels) still navigates
     if(TABS[tab].id==='floorPlan'&&currentEditorMode==='edit'&&target.closest?.('canvas, svg'))return null
     const box=scrollBoxOf(target)
-    return { x, y, atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1, drag:null, locked:false }
+    // v1.96.0: a row that scrolls sideways (a table, a chip list) keeps the horizontal swipe until its end,
+    // as a long page keeps the vertical one
+    const xb=scrollBoxXOf(target)
+    return { x, y, atTop:!box||box.scrollTop<=0, atBottom:!box||box.scrollTop+box.clientHeight>=box.scrollHeight-1,
+      atLeft:!xb||xb.scrollLeft<=0, atRight:!xb||xb.scrollLeft+xb.clientWidth>=xb.scrollWidth-1, drag:null, locked:false }
   }
   // The page follows the finger while it moves (v1.11.0): that is what tells a swipe is possible. Past the
   // first or last page it resists (rubber band). The transform is set on the element directly, then put back.
   function dragTarget(t0, axis, dir){
     // a vertical move counts only from the top or bottom of a page that scrolls (as swipeIntent)
     if(axis==='y'&&!(dir>0?t0.atBottom:t0.atTop))return null
+    if(axis==='x'&&!(dir>0?t0.atRight:t0.atLeft))return null
     if(axis===mainAxis)return { el:mainTrack.current, axis, free:tab+dir>=0&&tab+dir<TABS.length }
     // the other axis: the tab's own pages (Energy in landscape), resisting past the first or last
     const sub=TABS[tab].id==='energy'?mainTrack.current?.children[tab]?.querySelector('[data-subtrack]'):null
@@ -498,7 +511,7 @@ function AppInner(){
   function endGesture(t0, x, y){
     if(!t0)return
     endDrag(t0)
-    applyIntent(swipeIntent({ dx:x-t0.x, dy:y-t0.y, atTop:t0.atTop, atBottom:t0.atBottom }))
+    applyIntent(swipeIntent({ dx:x-t0.x, dy:y-t0.y, atTop:t0.atTop, atBottom:t0.atBottom, atLeft:t0.atLeft, atRight:t0.atRight }))
   }
 
   function onTouchStart(e){
@@ -603,14 +616,14 @@ function AppInner(){
           {!presenting && <PayPrompt/>}
           <OfflineGate/>
 
-          {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom in
-              landscape (horizontal swipe), a column on the right in portrait (vertical swipe) */}
+          {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom
+              (horizontal swipe, both orientations since v1.96.0) */}
           <div className="hp-main" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={()=>{ endDrag(touch.current); touch.current=null }}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
             onClickCapture={onClickCapture} onWheel={onWheel}
             style={{flex:1,overflow:'hidden',display:'flex',flexDirection:mainY?'row':'column',minHeight:0}}>
             <div style={{flex:1,overflow:'hidden',position:'relative',minWidth:0,minHeight:0}}>
-              {/* the tabs slide along the same axis: left/right in landscape, up/down in portrait */}
+              {/* the tabs slide along the same axis: left/right */}
               <div ref={mainTrack} style={mainY
                 ?{display:'flex',flexDirection:'column',width:'100%',height:`${TABS.length*100}%`,transform:`translateY(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}
                 :{display:'flex',width:`${TABS.length*100}%`,height:'100%',transform:`translateX(-${tab*(100/TABS.length)}%)`,transition:'transform 0.28s var(--ease)'}}>
@@ -622,7 +635,7 @@ function AppInner(){
                     {/* {t2.id==='system'    &&<SystemTab/>} */}
                     {t2.id==='security'  &&<SecurityTab/>}
                     {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={landscape?'tabs':'stack'} active={i===tab} pointer={fine?'fine':'touch'}/>}
-                    {t2.id==='sensors'   &&<SensorsTab/>}
+                    {t2.id==='sensors'   &&<SensorsTab selKey={roomFocus} onClearSel={()=>setRoomFocus(null)}/>}
                     {t2.id==='floorPlan' &&<FloorPlanTab split={landscape}/>}
                     {t2.id==='led'       &&<LedTab/>}
                     {t2.id==='devices'   &&<FleetTab/>}

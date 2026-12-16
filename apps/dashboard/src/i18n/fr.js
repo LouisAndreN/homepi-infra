@@ -108,6 +108,8 @@ export const FR = {
   "no data in this range": "pas de données sur cette période",
   "Event timeline": "Chronologie des événements",
   "Esc": "Échap",
+  "Show every room": "Afficher toutes les pièces",
+  "Room": "Pièce",
   "no data": "pas de données",
   "Teensy update": "Mise à jour Teensy",
   "routine": "routine",

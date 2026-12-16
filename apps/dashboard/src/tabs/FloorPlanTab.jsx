@@ -4,6 +4,7 @@ import { FloorPlanEditor } from '../editor/FloorPlanEditor.jsx'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useT } from '../store/index.jsx'
 import { SensorsTab } from './SensorsTab.jsx'
+import { useRoomFocus, setRoomFocus } from '../roomFocus.js'
 
 // Mirrors TIMELINE_RANGES of FloorPlanEditor.jsx; duplicated here because this file cannot
 // import an internal, non-exported const of the editor. If you change the ranges
@@ -18,9 +19,12 @@ const RANGE_QUERY = {
 export function FloorPlanTab({ split = false }) {
   const t = useT()
   const [rangeKey, setRangeKey] = useState('h24')
-  // shared with Sensors beside the plan (v1.34.0): the plan (zone colours edited show at once) and the zone picked
+  // shared with Sensors beside the plan (v1.34.0): the plan (zone colours edited show at once) and the zone picked.
+  // v1.96.0: the zone picked is shared app-wide (roomFocus.js); in portrait, where Sensors is its own tab, a tap
+  // on a room opens Sensors on that room
   const [plan, setPlan] = useState(null)
-  const [zoneSel, setZoneSel] = useState(null)
+  const zoneSel = useRoomFocus()
+  const pickZone = key => setRoomFocus(key, { open: !split })
   const mode = useEditorMode()
   const showSensors = split && mode !== 'edit'   // editing: the plan takes the whole screen
   // the limit between the plan and Sensors (v1.56.0): the middle, always; Sensors always shows its charts
@@ -46,11 +50,11 @@ export function FloorPlanTab({ split = false }) {
   return (
     <div style={{ display:'flex', flexDirection: split ? 'row' : 'column', height:'100%', overflow:'hidden' }}>
       <div style={{ flex: showSensors ? `0 0 ${ratio * 100}%` : 1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
-        <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey} onDb={setPlan} zoneSel={zoneSel} onZoneSel={setZoneSel}/>
+        <FloorPlanEditor deviceReadings={byDevice} onRangeChange={setRangeKey} onDb={setPlan} zoneSel={zoneSel} onZoneSel={pickZone}/>
       </div>
       {showSensors && <div aria-hidden="true" style={{ flex:'0 0 1px', background:'var(--border-strong)' }} />}
       {showSensors && <div style={{ flex:1, minWidth:0, minHeight:0, display:'flex', flexDirection:'column', overflow:'hidden' }}>
-        <SensorsTab plan={plan} selKey={zoneSel}/>
+        <SensorsTab plan={plan} selKey={zoneSel} onClearSel={() => setRoomFocus(null)}/>
       </div>}
     </div>
   )

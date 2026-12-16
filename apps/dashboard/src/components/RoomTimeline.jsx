@@ -252,7 +252,8 @@ function EventStrip({ lanes, from, to, cursor, gestures, long, marks = [] }) {
 
 // plan: the floor plan when the caller has it (the floor plan tab, v1.34.0: zone colours edited there show at
 // once); otherwise read from the Pi, again every minute. selKey: the zone picked on the plan (zoneKey), or null.
-export function RoomTimeline({ plan: planProp = null, selKey = null }) {
+// onClearSel (v1.96.0): a chip names the room picked; tapping it shows every room again
+export function RoomTimeline({ plan: planProp = null, selKey = null, onClearSel = null }) {
   const [rangeKey, setRangeKey] = useState('h24')
   // v1.56.0: always the charts and the event strip (the switch from the top bar is gone)
   const history = true
@@ -351,6 +352,12 @@ export function RoomTimeline({ plan: planProp = null, selKey = null }) {
             style={{ padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, cursor: 'pointer',
               border: '0.5px solid var(--border)', background: r.key === rangeKey ? 'var(--bg3)' : 'var(--bg2)', color: r.key === rangeKey ? 'var(--text)' : 'var(--text3)' }}>{r.label}</button>
         ))}
+        {selKey != null && onClearSel && (
+          <button onClick={onClearSel} className="hp-focus-visible" title={tr('Show every room')}
+            style={{ marginLeft: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', fontWeight: 600, border: '0.5px solid var(--border-strong)', background: 'var(--bg3)', color: 'var(--text)', cursor: 'pointer' }}>
+            ▦ {envPanels.flatMap(p => p.series).find(s => s.key === selKey)?.label || rooms.find(r => r.key === selKey)?.label || tr('Room')} ✕
+          </button>
+        )}
         {pinT != null && (
           <button onClick={() => setPinT(null)} className="hp-focus-visible" title={tr('Esc')}
             style={{ marginLeft: 'var(--sp-2)', padding: 'var(--sp-1) var(--sp-3)', borderRadius: 'var(--r-sm)', fontSize: 'var(--fs-xs)', border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', cursor: 'pointer' }}>

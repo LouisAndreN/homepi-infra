@@ -1,15 +1,21 @@
 // Swipe decision, pure so it can be tested without a browser. App.jsx applies the result.
-// v1.17.0: each axis has one job, and it depends on the orientation of the screen:
-//   landscape: horizontal swipe = main tab (Energy, Sensors...), vertical swipe = the tab's own pages (Day, Month, Year)
-//   portrait:  vertical swipe = main tab, horizontal swipe = the tab's own pages, when it has some
+// v1.17.0: each axis has one job:
+//   horizontal swipe = main tab (Energy, Sensors...), in every orientation (v1.96.0; until then portrait used
+//     the vertical swipe, which fought with scrolling the long pages of a phone)
+//   vertical swipe = the tab's own pages (Day, Month, Year) in landscape; in portrait it only scrolls
 // A swipe never goes from the last page of a tab to the next tab: the two axes stay separate.
 // A vertical swipe counts only from the top (finger down -> previous) or bottom (finger up -> next) of a page
 // that scrolls, so scrolling never jumps to another page.
 export const SWIPE_X = 65, SWIPE_Y = 90
 
 // -> { axis: 'x' | 'y', dir } | null ; dir +1 = next, -1 = previous
-export function swipeIntent({ dx, dy, atTop = true, atBottom = true }) {
-  if (Math.abs(dx) > SWIPE_X && Math.abs(dx) > 1.5 * Math.abs(dy)) return { axis: 'x', dir: dx < 0 ? 1 : -1 }
+// atLeft/atRight (v1.96.0): a row that scrolls sideways under the finger keeps the swipe until its end
+export function swipeIntent({ dx, dy, atTop = true, atBottom = true, atLeft = true, atRight = true }) {
+  if (Math.abs(dx) > SWIPE_X && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+    if (dx < 0 && atRight) return { axis: 'x', dir: 1 }
+    if (dx > 0 && atLeft) return { axis: 'x', dir: -1 }
+    return null
+  }
   if (Math.abs(dy) > SWIPE_Y && Math.abs(dy) > 2 * Math.abs(dx)) {
     if (dy < 0 && atBottom) return { axis: 'y', dir: 1 }
     if (dy > 0 && atTop) return { axis: 'y', dir: -1 }
@@ -17,7 +23,7 @@ export function swipeIntent({ dx, dy, atTop = true, atBottom = true }) {
   return null
 }
 
-// mainAxis: the axis that changes the main tab ('x' in landscape, 'y' in portrait)
+// mainAxis: the axis that changes the main tab ('x', see mainAxisOf)
 // -> { tab, sub } after the swipe; sub null when the tab changed (the new tab keeps its own page)
 export function applySwipe(intent, { tab, sub, nTabs, nSubs, mainAxis }) {
   if (!intent) return { tab, sub }
@@ -30,7 +36,8 @@ export function applySwipe(intent, { tab, sub, nTabs, nSubs, mainAxis }) {
   return { tab, sub }
 }
 
-export const mainAxisOf = landscape => landscape ? 'x' : 'y'
+// v1.96.0: 'x' in both orientations. Kept as a function so the axis stays one decision in one place.
+export const mainAxisOf = () => 'x'
 
 // ─── Mouse wheel and trackpad (v1.92.0): the same intents as a swipe, from a wheel gesture ────────────────
 // A gesture is a run of wheel events less than WHEEL_GAP ms apart (a trackpad's inertia included). It moves one
