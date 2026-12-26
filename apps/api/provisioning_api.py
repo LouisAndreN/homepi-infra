@@ -832,7 +832,9 @@ async def save_floorplans(request: Request):
 
 @app.get("/api/admin/nilm/calibration")
 async def get_nilm_calibration():
-    return nilm_calibration.load()
+    # v1.97.0: with the end-to-end check of each CT still valid for this calibration
+    cal = nilm_calibration.load()
+    return {**cal, "verification": nilm_calibration.verifications(cal)}
 
 
 @app.put("/api/admin/nilm/calibration")
@@ -846,6 +848,19 @@ async def put_nilm_calibration(update: nilm_calibration.CalibrationUpdate):
     audit("nilm", "nilm_calibration_saved",
           f"version={new['version']} parts={','.join(parts)} note={update.note[:80]}", "operator")
     return new
+
+
+@app.put("/api/admin/nilm/calibration/verification")
+async def put_nilm_verification(res: nilm_calibration.VerificationResult):
+    try:
+        entry = nilm_calibration.record_verification(nilm_calibration.load(), res)
+    except LookupError as e:
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    audit("nilm", "nilm_calibration_verified",
+          f"ct={res.ct} version={res.version} error_pct={entry['error_pct']}", "operator")
+    return entry
 
 
 @app.get("/api/admin/nilm/calibration/history")

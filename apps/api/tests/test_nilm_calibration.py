@@ -90,3 +90,52 @@ def test_device_surface_refuses_calibration(monkeypatch):
     importlib.reload(provisioning_api)
     c = TestClient(provisioning_api.app)
     assert c.put("/api/admin/nilm/calibration", json={}).status_code == 404
+
+
+def test_verification_uses_the_stored_reference_and_goes_stale(tmp_path, monkeypatch):
+    times = iter(["2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z", "2026-12-16T10:06:00Z", "2026-12-16T10:10:00Z", "2026-12-16T10:11:00Z"])
+    monkeypatch.setattr(nc, "_now", lambda: next(times))
+    s1 = nc.merge(nc.load(tmp_path), nc.CalibrationUpdate(voltage=V, cts={"1": ct(), "2": ct(58.1, 178.2)}))
+    nc.save(s1, tmp_path)
+    e = nc.record_verification(s1, nc.VerificationResult(ct="1", version=1, dP_W=1220.0), tmp_path)
+    assert e["ref_W"] == 1205.5 and e["error_pct"] == round(100 * (1220.0 - 1205.5) / 1205.5, 2)
+    assert e["reference_method"] == "clamp_meter"
+    assert set(nc.verifications(s1, tmp_path)) == {"1"}
+    # readings computed with an older calibration are refused
+    with pytest.raises(LookupError):
+        nc.record_verification(s1, nc.VerificationResult(ct="2", version=0 + 2, dP_W=1200.0), tmp_path)
+    # calibrating CT 2 again keeps CT 1's check; calibrating the voltage again makes it stale
+    s2 = nc.merge(s1, nc.CalibrationUpdate(cts={"2": ct(58.0, 178.0)}))
+    assert set(nc.verifications(s2, tmp_path)) == {"1"}
+    s3 = nc.merge(s2, nc.CalibrationUpdate(voltage=V | {"V_scale": 199.0}))
+    assert nc.verifications(s3, tmp_path) == {}
+    # the processor's file is not touched by a verification
+    assert "verification" not in json.loads((tmp_path / nc.CAL_FILE).read_text())
+
+
+def test_verification_route(monkeypatch, tmp_path):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("HOMEPI_API_SURFACE", "admin")
+    monkeypatch.setattr(nc, "STATE_DIR", tmp_path)
+    import provisioning_api
+    importlib.reload(provisioning_api)
+    monkeypatch.setattr(provisioning_api.nilm_calibration, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(provisioning_api, "audit", lambda *a, **k: None)
+    c = TestClient(provisioning_api.app)
+    c.put("/api/admin/nilm/calibration", json={"voltage": V, "cts": {"1": ct()}})
+    assert c.put("/api/admin/nilm/calibration/verification", json={"ct": "1", "version": 9, "dP_W": 1200}).status_code == 409
+    assert c.put("/api/admin/nilm/calibration/verification", json={"ct": "2", "version": 1, "dP_W": 1200}).status_code == 422
+    r = c.put("/api/admin/nilm/calibration/verification", json={"ct": "1", "version": 1, "dP_W": 1190})
+    assert r.status_code == 200
+    assert c.get("/api/admin/nilm/calibration").json()["verification"]["1"]["error_pct"] == r.json()["error_pct"]
+
+
+def test_verification_with_a_reference_read_now(tmp_path):
+    s1 = nc.merge(nc.load(tmp_path), nc.CalibrationUpdate(voltage=V, cts={"1": ct()}))
+    nc.save(s1, tmp_path)
+    fresh = {"method": "plug_wattmeter", "value": 1180.0, "unit": "W", "P_ref_W": 1180.0}
+    e = nc.record_verification(s1, nc.VerificationResult(ct="1", version=1, dP_W=1190.0, reference=fresh), tmp_path)
+    assert e["ref_W"] == 1180.0 and e["reference_method"] == "plug_wattmeter" and e["reference_source"] == "check"
+    e2 = nc.record_verification(s1, nc.VerificationResult(ct="1", version=1, dP_W=1190.0), tmp_path)
+    assert e2["ref_W"] == 1205.5 and e2["reference_source"] == "calibration"

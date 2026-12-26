@@ -31,6 +31,8 @@ from pydantic import BaseModel, Field, field_validator
 STATE_DIR = Path(os.environ.get("HOMEPI_NILM_STATE_DIR", "/var/lib/homepi/nilm"))
 CAL_FILE = "calibration.json"
 HISTORY_FILE = "calibration-history.jsonl"
+# v1.97.0: the end-to-end check of each CT (wizard, last step), kept apart so the processor's file is untouched
+VERIFY_FILE = "verification.json"
 HISTORY_KEEP = 200
 
 # Wide sanity bounds around the analogue front end (nominal ~198.6 V and ~59.2 A per full-scale
@@ -94,6 +96,17 @@ class CalibrationUpdate(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class VerificationResult(BaseModel):
+    """The wizard's last step: the calibrated power written by the Pi for the reference load (kettle)."""
+    ct: Literal["1", "2"]
+    version: int = Field(ge=1)                  # the calibration version the readings were computed with
+    dP_W: float = Field(gt=0, lt=5000)          # measured step, calibrated power
+    # A check run later on its own ("Check accuracy") brings a reference read NOW: the kettle draws ~V^2, so
+    # the one from the calibration day is off by twice the voltage change. Without it, the stored one is used
+    # (the check right after calibrating, same session).
+    reference: Optional[CtReference] = None
+
+
 def _paths(state_dir: Path = None):
     d = state_dir or STATE_DIR
     return d, d / CAL_FILE, d / HISTORY_FILE
@@ -138,6 +151,49 @@ def save(new: dict, state_dir: Path = None) -> None:
     tmp.write_text(json.dumps(new, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     os.chmod(tmp, 0o640)        # group telegraf comes from the setgid directory
     os.replace(tmp, cal)
+
+
+def _load_verify(state_dir: Path = None) -> dict:
+    d = state_dir or STATE_DIR
+    f = d / VERIFY_FILE
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+
+def record_verification(current: dict, res: VerificationResult, state_dir: Path = None) -> dict:
+    """Store a CT's end-to-end error. The reference comes from the stored calibration, not from the client,
+    and the entry names the calibrations it checked: a later CT or voltage calibration makes it stale."""
+    if res.version != int(current.get("version") or 0):
+        raise LookupError(f"readings of calibration v{res.version}, current is v{current.get('version')}")
+    ct = (current.get("cts") or {}).get(res.ct)
+    if not ct:
+        raise ValueError(f"CT {res.ct} is not calibrated")
+    reference = res.reference.model_dump() if res.reference else ct["reference"]
+    ref = float(reference["P_ref_W"])
+    entry = {"dP_W": round(res.dP_W, 1), "ref_W": round(ref, 1), "error_pct": round(100 * (res.dP_W - ref) / ref, 2),
+             "reference_method": reference.get("method"),
+             "reference_source": "check" if res.reference else "calibration",
+             "verified_at": _now(), "version": res.version,
+             "ct_calibrated_at": ct.get("calibrated_at"),
+             "voltage_calibrated_at": (current.get("voltage") or {}).get("calibrated_at")}
+    d = state_dir or STATE_DIR
+    data = _load_verify(d)
+    data[res.ct] = entry
+    tmp = d / f".{VERIFY_FILE}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o640)
+    os.replace(tmp, d / VERIFY_FILE)
+    return entry
+
+
+def verifications(current: dict, state_dir: Path = None) -> dict:
+    """The checks still valid: the CT and the voltage were not calibrated again since."""
+    out = {}
+    for k, v in _load_verify(state_dir).items():
+        ct = (current.get("cts") or {}).get(k)
+        if ct and v.get("ct_calibrated_at") == ct.get("calibrated_at") \
+                and v.get("voltage_calibrated_at") == (current.get("voltage") or {}).get("calibrated_at"):
+            out[k] = v
+    return out
 
 
 def history(state_dir: Path = None, limit: int = 50) -> list:
