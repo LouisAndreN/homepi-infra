@@ -73,7 +73,6 @@ packages_present:
   - step-cli
   - telegraf
   - unbound
-  - watchdog
   # Docker (kept installed, disabled: packages_disabled_services)
   - containerd.io
   - docker-ce
@@ -116,3 +115,4 @@ packages_absent:
   - snapd
   - squashfs-tools
   - stress
+  - watchdog  # v1.97.3: systemd feeds /dev/watchdog0 (role power_metrics); the daemon got EBUSY

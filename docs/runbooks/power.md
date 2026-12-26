@@ -29,6 +29,10 @@ asked for 15 s and the device kept 10); a hung system resets after 10 s. Until v
 nothing for a power cut. Check: `systemctl show -p RuntimeWatchdogUSec` (10s) and
 `cat /sys/class/watchdog/watchdog0/state` (active). Applied by `systemctl daemon-reexec`, no reboot.
 
+systemd is the only owner of the device, which accepts one process at a time. The Ubuntu package
+`watchdog` is purged (v1.97.3): its daemon could not open the device (EBUSY), and each restart by an
+unattended upgrade left `wd_keepalive.service` failed (2026-12-25).
+
 ## Incident 2026-11-15: reset when the supply cable was touched
 
 The supply cable was touched at 15:15 JST and the Pi reset without a clean shutdown: no

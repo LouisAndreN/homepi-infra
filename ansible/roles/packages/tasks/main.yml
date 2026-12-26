@@ -107,3 +107,12 @@
     name: "{{ packages_absent }}"
     state: absent
     purge: true
+
+# A purge leaves the failed state in systemd's memory: SystemdUnitFailed would fire until the next reboot
+- name: Failed state left by the purged watchdog package is cleared
+  ansible.builtin.shell:
+    cmd: if systemctl is-failed -q "{{ item }}"; then systemctl reset-failed "{{ item }}" && echo cleared; fi
+    executable: /bin/bash
+  loop: [watchdog.service, wd_keepalive.service]
+  register: packages_watchdog_reset
+  changed_when: "'cleared' in packages_watchdog_reset.stdout"

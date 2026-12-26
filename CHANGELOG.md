@@ -32,6 +32,11 @@ only when every CT in place was calibrated with a clamp meter: their reference w
 board, so I_scale does not depend on V_scale and every power follows the new voltage. A CT referenced in W
 (wattmeter, nameplate) would be scaled wrongly, so the shortcut is not offered then.
 
+v1.97.3: the `watchdog` package is purged. systemd has fed the hardware watchdog since v0.1.122, so the
+package's daemon never got the device (EBUSY). Its restart by the unattended upgrade of 2026-12-25 left
+`wd_keepalive.service` failed. The daemon's own load check (reboot above 24/18/12) goes with it.
+
+- `v1.97.3` 2026-12-26: purge the watchdog package, systemd alone feeds the hardware watchdog
 - `v1.97.2` 2026-12-16: voltage-only calibration
 - `v1.97.1` 2026-12-16: per-CT reference, check shown at once (session until the API part ships)
 - `v1.97.0` 2026-12-16: NILM accuracy shown and checkable (API part waits for the error budget); mains frequency
