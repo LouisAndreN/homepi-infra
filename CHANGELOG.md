@@ -18,7 +18,11 @@ once those minutes left the 28-day window (budget 95.3 % on 2026-12-26), with no
 - The dashboard (v1.97.x) shows the stored result with its date instead of "this session, not stored on
   the Pi".
 
-- `v1.98.0` 2026-12-26: NILM accuracy checks stored on the Pi
+v1.98.1: ADR 0001 sets a limit for warnings: fixed, silenced with a reason and an end date, or the rule
+changed, within 24 hours. `SystemdUnitFailed` had fired for more than a day on 2026-12-25 without action.
+
+- `v1.98.1` 2026-12-27: warnings are closed within 24 hours (ADR 0001)
+- `v1.98.0` 2026-12-26: NILM accuracy checks stored on the Pi (held back until the API error budget recovered, no exception)
 
 ## 1.97
 

@@ -27,6 +27,18 @@ on-call I do not want, and it would still leave the retry loop in place.
    - `HomepiApiDown` and the other critical rules say what broke, so the morning starts with a
      diagnosis, not a search.
 
+3. A warning is closed within 24 hours of its first notification (added 2026-12-27), in one of three ways:
+   - **fixed**: the cause is removed and the alert resolves;
+   - **silenced**: in Alertmanager, with the reason as comment and an end date, 14 days at most;
+   - **removed or changed**: the rule asks for no action, so the rule is wrong.
+   Reading it is not closing it. A critical alert is handled first, the same morning.
+   Rules labelled `notify: once` are exempt: they describe a state that lasts days (a spent error
+   budget, an upgrade waiting) and are looked at within 24 hours, not closed.
+
+   Why: `wd_keepalive.service` stayed failed for more than 29 hours (2026-12-25 to 26) while
+   `SystemdUnitFailed` was firing. It was harmless, but nobody had checked: a failed backup unit
+   would have raised the same warning.
+
 ## Consequences
 
 - A bad release costs at most two attempts (about 20 minutes of disruption), then production stays
