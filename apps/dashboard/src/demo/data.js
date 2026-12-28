@@ -171,6 +171,7 @@ export function prometheus(path, params, now = Date.now()) {
     return { status: 'success', data: { resultType: 'matrix', result: [{ metric: { instance: 'homepi-demo' }, values }] } }
   }
   const v = t => [now / 1000, String(promValue(expr, t))]
+  if (expr.startsWith('ALERTS')) return { status: 'success', data: { resultType: 'vector', result: [] } }   // no alert in the demo
   if (expr.includes('node_systemd_unit_state')) return { status: 'success', data: { resultType: 'vector', result:
     ['crowdsec.service', 'auditd.service', 'netbird.service', 'crowdsec-firewall-bouncer.service'].map(name => ({ metric: { name, state: 'active' }, value: [now / 1000, '1'] })) } }
   if (expr === 'up') return { status: 'success', data: { resultType: 'vector', result:

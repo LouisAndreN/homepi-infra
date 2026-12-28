@@ -6,7 +6,7 @@ import { OfflineGate } from './components/OfflineGate.jsx'
 import { useState, useRef, useEffect, useId } from 'react'
 import { StoreProvider, useStore, useT, useTr } from './store/index.jsx'
 // import { SystemTab }    from './tabs/SystemTab.jsx'
-import { SecurityTab }  from './tabs/SecurityTab.jsx'
+import { SecurityShield } from './components/SecurityShield.jsx'
 import { SensorsTab }   from './tabs/SensorsTab.jsx'
 import { EnergyTab, ENERGY_SUB_TABS } from './tabs/EnergyTab.jsx'
 import { FloorPlanTab } from './tabs/FloorPlanTab.jsx'
@@ -59,6 +59,8 @@ const CSS = `
   /* top-bar actions are icons only (v1.53.0): the name is in their tooltip and aria-label */
   .hp-act-label{ display:none; }
   @media (max-width: 640px){ .hp-topbar-brand, .hp-topbar-version{ display:none; } }
+  /* v1.99.0: with the shield, six buttons share the bar of a phone */
+  @media (max-width: 640px){ .hp-topbar{ gap:6px !important; padding:0 8px !important; } .hp-topbar button, .hp-topbar a{ padding-left:7px !important; padding-right:7px !important; } }
   @media (max-width: 480px){ .hp-status-text{ display:none; } }
   .hp-mainpager{ display:flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; }
   .hp-mainpager.v{ flex-direction:column; width:44px; }
@@ -100,7 +102,7 @@ function navModeNow(){
 }
 
 // Order (v1.20.0): Energy first (the app opens on it), the floor plan, Sensors (the timeline), LED, devices;
-// Security near the end, then Settings
+// then Settings. v1.99.0: Security is a shield in the top bar (components/SecurityShield.jsx), no longer a tab
 const TABS_META=[
   // {id:'system',   icon:'▣',color:'#378ADD'},
   {id:'energy',   icon:'◎',color:'#BA7517'},
@@ -109,7 +111,6 @@ const TABS_META=[
   {id:'sensors',  icon:'◈',color:'#1D9E75'},
   {id:'led',      icon:'☀',color:'#F5A623'},
   {id:'devices',  icon:'◉',color:'#5BA8F5'},
-  {id:'security', icon:'⬡',color:'#D85A30'},
   {id:'settings', icon:'⚙',color:'#8b90a8'},
 ]
 
@@ -326,6 +327,7 @@ function Topbar({ current, also }){
       {/* the page's title (v1.31.0), in the middle of the screen; on a narrow screen between the status and the actions */}
       <div id="hp-topbar-title" className="hp-topbar-title"/>
       <div id="hp-topbar-actions" style={{ marginLeft:'auto', display:'flex', alignItems:'center', flexShrink:0 }}/>
+      <SecurityShield/>
       <RoutinesButton/>
       <span className="hp-topbar-version" style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', fontFamily:'var(--mono)', whiteSpace:'nowrap' }} title={`Dashboard release · loaded bundle ${versionLabel()}`}>{APP_VERSION}</span>
       <RefreshButton/>
@@ -633,7 +635,6 @@ function AppInner(){
                     :{width:`${100/TABS.length}%`,height:'100%',overflow:'hidden',flexShrink:0}}>
                     {seen.has(t2.id)&&<>
                     {/* {t2.id==='system'    &&<SystemTab/>} */}
-                    {t2.id==='security'  &&<SecurityTab/>}
                     {t2.id==='energy'    &&<EnergyTab sub={energySub} onSub={setEnergySub} layout={landscape?'tabs':'stack'} active={i===tab} pointer={fine?'fine':'touch'}/>}
                     {t2.id==='sensors'   &&<SensorsTab selKey={roomFocus} onClearSel={()=>setRoomFocus(null)}/>}
                     {t2.id==='floorPlan' &&<FloorPlanTab split={landscape}/>}

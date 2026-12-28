@@ -19,6 +19,7 @@ import { totalPowerError } from '../energy/calibrationMath.js'
 import { mainsSummary } from '../energy/mains.js'
 import { dayCost, monthCost, monthExtras, waterOfDay, waterPeriodOf, cumulativeYen } from '../energy/tariff.js'
 import { payments, withAmount } from '../energy/income.js'
+import { ymdOf } from '../energy/account.js'
 import { billRows } from '../energy/bills.js'
 import { isOffDay } from '../energy/jpHolidays.js'
 import { expandRoutines } from '../energy/routines.js'
@@ -702,7 +703,7 @@ function IncomeEditor({ inc, setInc, S, lab }) {
   const salPays = pays.filter(p => p.kind === 'salary' && !p.fixed), bonPays = pays.filter(p => p.kind === 'bonus')
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
   const num = v => { const x = parseFloat(String(v).replace(/[,¥\s]/g, '')); return Number.isFinite(x) ? x : null }
-  const today = new Date().toISOString().slice(0, 10)
+  const today = ymdOf(Date.now())   // v1.99.0: the local day (UTC gave the day before until 9:00 in Japan)
   const ruleMissing = sal.enabled && sal.payDay?.mode === 'day' && !sal.payDay?.day
   const setCount = n => {
     const items = Array.from({ length:n }, (_, i) => bon.items[i] || { id:`b${i + 1}`, label:'', month:i ? 12 : 6, day:null })
@@ -776,6 +777,7 @@ function IncomeEditor({ inc, setInc, S, lab }) {
           onChange={e => setAcc({ balance:num(e.target.value), asOf:today })}/></div>
         <div>{lab(tr('As of'))}<input type="date" style={S} value={acc.asOf || ''} onChange={e => setAcc({ asOf:e.target.value })}/></div>
       </div>
+      <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:'var(--sp-1)' }}>{tr('A starting point: every salary and bonus paid after this date is added, the spending of the contract is taken off day by day.')}</div>
       <div style={{ fontSize:'var(--fs-2xs)', color:'var(--text3)', marginTop:'var(--sp-1)' }}>{tr('A pay day on a weekend or a national holiday moves to the business day before. Kept on the Pi only.')}</div>
     </div>
   )
