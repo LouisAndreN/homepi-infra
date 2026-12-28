@@ -31,6 +31,15 @@ of hostile input.
   purchases is there (`energy/spending.js`).
 - **The account** starts again from the bank's own balance when it is as recent as the one typed.
 
+## Addition 2026-12-28: a watched folder (v1.104.0)
+
+The dashboard, open in a tab on a computer, looks into a chosen folder every ten seconds, imports what is new and
+deletes the file (`energy/watchFolder.js`). The card's file holds a name and part of a card number: leaving it around
+is the larger risk, and the providers let it be downloaded again. A file is deleted only when it is a PayPay or SMBC file, every line was
+understood, the Pi, asked again, has every item, and the file did not change meanwhile. Never in the public demo.
+Rejected: a script or service on the computer (one more thing to install and keep running with access to the API) and
+sending the raw files to the Pi (the name and card number would leave the computer).
+
 ## Consequences
 
 - The figures are as old as the last import.

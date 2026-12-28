@@ -1,5 +1,6 @@
 import { tr } from './i18n/tr.js'   // v1.80.0: translated texts
 import { useChartTextK } from './hooks/usePhone.js'
+import { startWatching, stopWatching } from './hooks/expenseFolder.js'
 import { DemoBanner } from './components/DemoBanner.jsx'
 import { PresentationBanner } from './components/PresentationBanner.jsx'
 import { OfflineGate } from './components/OfflineGate.jsx'
@@ -354,6 +355,7 @@ function useAppHeight(){
 }
 
 // v1.80.0: the app remounted when the language changes, so every tr() text is read again
+function ExpenseWatcher(){ useEffect(()=>{ startWatching(); return stopWatching },[]); return null }
 function AppByLanguage(){ const { state } = useStore(); return <AppInner key={state.settings.language || 'en'}/> }
 
 function AppInner(){
@@ -616,6 +618,8 @@ function AppInner(){
           <Topbar current={current} also={current.id==='floorPlan'&&landscape&&editorMode!=='edit'?{...TABS_META.find(m=>m.id==='sensors'),label:t.tabs.sensors}:null}/>
           {/* v1.77.0: no salary or bill prompts in presentation mode */}
           {!presenting && <PayPrompt/>}
+          {/* v1.104.0: the expenses folder, watched on every page (hooks/expenseFolder.js) */}
+          {!presenting && <ExpenseWatcher/>}
           <OfflineGate/>
 
           {/* the page and, along the axis that changes the main tab, its pager: a row at the bottom

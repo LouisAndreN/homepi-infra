@@ -1,6 +1,7 @@
 // The floor plan on a phone (v1.101.0): to consult, not to edit. The walls, and in each room its values with where
 // they are going: ↑ rising, ↓ falling, ~ steady over the last half hour (energy/trend.js). No editor, no mode, no
-// view, no furniture, no colour per room: a value is coloured only when it is out of its range (hooks/thresholds.js).
+// view, no furniture. v1.104.0: the rooms in their colours and the walls in white, as in the zone view of the editor.
+// A value is white, and coloured only when it is out of its range (hooks/thresholds.js).
 // Fitted to the screen, turned a quarter when that makes it larger. A tap on a room opens Sensors on it.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
@@ -8,7 +9,7 @@ import { useFloorPlan } from '../hooks/useFloorPlan.js'
 import { statusColorForValue } from '../hooks/thresholds.js'
 import { detectZones, assignSensorsToZones } from '../editor/zoneDetection.js'
 import { raySegIntersect } from '../editor/FloorPlanEditor.jsx'
-import { zoneKey } from '../energy/zoneColors.js'
+import { zoneKey, zoneColor } from '../energy/zoneColors.js'
 import { roomsToday } from '../energy/dayStats.js'
 import { trendOf, TREND_STEP } from '../energy/trend.js'
 import { bestBox } from '../energy/roomLabels.js'
@@ -49,7 +50,8 @@ export function PhonePlan({ onPlan, sel = null, onPick = () => {} }) {
   const zones = useMemo(() => {
     if (!floor) return []
     const zs = detectZones(floor, raySegIntersect, dist), of = assignSensorsToZones((floor.sensors || []).filter(s => s.deviceId), zs)
-    return zs.map((z, i) => ({ key: zoneKey(floor, i), cells: z.cells, devices: new Set(Object.keys(of).filter(id => of[id] === z.id)) }))
+    const measured = new Set(Object.values(of))
+    return zs.map((z, i) => ({ key: zoneKey(floor, i), color: zoneColor(floor, i, measured.has(z.id)), cells: z.cells, devices: new Set(Object.keys(of).filter(id => of[id] === z.id)) }))
   }, [floor])
 
   // walls and rooms in the view: the orientation that draws the plan larger
@@ -102,19 +104,19 @@ export function PhonePlan({ onPlan, sel = null, onPick = () => {} }) {
         {floors.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
       <div ref={box} style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {size && view && <svg viewBox={`0 0 ${size.w} ${size.h}`} width={size.w} height={size.h} style={{ position: 'absolute', inset: 0, display: 'block' }} role="group" aria-label={tr('Floor plan')}>
-          {/* the touch area of each room; the one picked is lighter */}
+          {/* each room in its colour, which is also its touch area; the one picked stands out, the others fade */}
           {view.zones.map(z => <path key={z.key} d={z.cells.map(c => `M${c.x - z.step / 2} ${c.y - z.step / 2}h${z.step}v${z.step}h${-z.step}z`).join('')}
-            fill={z.key === sel ? 'var(--bg3)' : 'transparent'} style={{ cursor: z.devices.size ? 'pointer' : 'default' }} onClick={() => z.devices.size && onPick(z.key === sel ? null : z.key)} />)}
-          {view.walls.map((w, i) => <line key={w.id || i} x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="var(--text3)" strokeWidth={w.thickness} strokeLinecap="square" pointerEvents="none" />)}
+            fill={z.color} fillOpacity={sel ? (z.key === sel ? 0.42 : 0.06) : 0.22} style={{ cursor: z.devices.size ? 'pointer' : 'default' }} onClick={() => z.devices.size && onPick(z.key === sel ? null : z.key)} />)}
+          {view.walls.map((w, i) => <line key={w.id || i} x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="var(--text)" strokeWidth={w.thickness} strokeLinecap="square" pointerEvents="none" />)}
           {view.openings.map(o => <g key={o.id} pointerEvents="none">
             <line x1={o.a[0]} y1={o.a[1]} x2={o.b[0]} y2={o.b[1]} stroke="var(--bg)" strokeWidth={o.t + 1} />
-            {o.window && <line x1={o.a[0]} y1={o.a[1]} x2={o.b[0]} y2={o.b[1]} stroke="var(--text2)" strokeWidth="1.5" />}</g>)}
+            {o.window && <line x1={o.a[0]} y1={o.a[1]} x2={o.b[0]} y2={o.b[1]} stroke="#87CEEB" strokeWidth="2.5" />}</g>)}
           {labels.map(l => (
             <g key={l.key} pointerEvents="none" role="img" aria-label={l.lines.length ? l.lines.map(say).join('; ') : tr('no reading')}>
               {l.lines.map((x, i) => { const y = l.y + (i - (l.lines.length - 1) / 2) * l.fs * LINE
                 return <text key={x.m.field} x={l.x} y={y} dominantBaseline="central" textAnchor="middle" fontSize={l.fs} fontFamily="var(--mono)" fontWeight="700"
                   fill={!x.live ? 'var(--text3)' : x.color === 'var(--ok)' ? 'var(--text)' : x.color}>
-                  {x.live ? x.text : `(${x.text})`}{x.trend && <tspan dx={l.fs * 0.3} fill={x.trend === 'flat' ? 'var(--text3)' : undefined}>{ARROW[x.trend]}</tspan>}</text> })}
+                  {x.live ? x.text : `(${x.text})`}{x.trend && <tspan dx={l.fs * 0.3} fill={x.trend === 'flat' ? 'var(--text2)' : undefined}>{ARROW[x.trend]}</tspan>}</text> })}
               {!l.lines.length && <text x={l.x} y={l.y} dominantBaseline="central" textAnchor="middle" fontSize={Math.min(12, l.fs)} fill="var(--text3)">{tr('no reading')}</text>}
             </g>))}
         </svg>}

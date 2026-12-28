@@ -10,6 +10,7 @@ import { accountNow } from '../energy/account.js'
 import { withBankBalance, byMonth } from '../energy/spending.js'
 import { useExpenses } from '../hooks/useExpenses.js'
 import { Expenses } from './Expenses.jsx'
+import { useExpenseFolder } from '../hooks/expenseFolder.js'
 import { MASK, moneyMasked } from '../money.js'
 
 // GitHub-style calendar of the daily bill over a year: one cell per day, columns are weeks (Monday first).
@@ -102,6 +103,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract, compact = false
   // v1.103.0: the expenses imported from files; the account starts again from the bank's own balance
   const { income: typedIncome, presenting } = useStore(), expenses = useExpenses(!presenting), [showExpenses, setShowExpenses] = useState(false)
   const income = useMemo(() => withBankBalance(typedIncome, expenses.balance), [typedIncome, expenses.balance])
+  const watch = useExpenseFolder(), folderAsks = !!watch.name && (watch.access !== 'granted' || !!watch.error || !!watch.last?.lines.some(l => l.error || l.unread || l.kept))
   const spentMonth = useMemo(() => byMonth(expenses.items)[0] || null, [expenses.items])
   const costs = useMemo(() => dailyCosts(days, contract), [days, contract])
   // the savings of every day of the grid (v1.66.0), when a salary is known
@@ -222,7 +224,7 @@ export function EnergyCalendar({ energy, weatherKinds, contract, compact = false
           </div>) })()}
       {!presenting && <div style={{ textAlign: 'center', marginBottom: compact ? 'var(--sp-1)' : 'var(--sp-3)' }}>
         <button onClick={() => setShowExpenses(true)} className="hp-focus-visible" style={{ padding: '6px 14px', borderRadius: 999, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text)', fontSize: 'var(--fs-xs)', cursor: 'pointer' }}>
-          {spentMonth ? <>{tr('Spent in {month}', { month: monthYear(new Date(+spentMonth.month.slice(0, 4), +spentMonth.month.slice(5) - 1, 1)) })} <b style={{ fontFamily: 'var(--mono)' }}>{yen(spentMonth.total)}</b> ›</> : `📁 ${tr('Import expenses')}`}</button>
+          {spentMonth ? <>{tr('Spent in {month}', { month: monthYear(new Date(+spentMonth.month.slice(0, 4), +spentMonth.month.slice(5) - 1, 1)) })} <b style={{ fontFamily: 'var(--mono)' }}>{yen(spentMonth.total)}</b> ›</> : `📁 ${tr('Import expenses')}`}{folderAsks && <span style={{ color: 'var(--warn)' }}> · ⚠ {tr('folder')}</span>}</button>
       </div>}
       {showExpenses && <Expenses data={expenses} onClose={() => setShowExpenses(false)} />}
       {/* the rest centred in the page below the account */}
