@@ -31,6 +31,7 @@ import rollout
 import nilm_calibration
 import routines
 import contracts
+import expenses
 import geo
 from urllib.parse import unquote
 from cryptography import x509
@@ -892,6 +893,30 @@ async def put_contracts(data: contracts.ContractList):
     out = contracts.save(data)
     audit("system", "contracts_saved", f"count={len(data.contracts)} active={data.activeId}", "operator")
     return out
+
+
+# --- Expenses imported from PayPay and SMBC files (v1.103.0, expenses.py) ---------------
+# The audit log says how many, never what or how much.
+@app.get("/api/admin/expenses")
+async def get_expenses():
+    return expenses.load()
+
+
+@app.post("/api/admin/expenses")
+async def import_expenses(data: expenses.Import):
+    try:
+        out = expenses.merge(data)
+    except ValueError as e:
+        raise HTTPException(413, str(e))
+    audit("system", "expenses_imported", f"received={out['received']} added={out['added']}", "operator")
+    return out
+
+
+@app.delete("/api/admin/expenses")
+async def delete_expenses():
+    expenses.clear()
+    audit("system", "expenses_deleted", "all", "operator")
+    return {"ok": True}
 
 
 # --- Home location (weather), resolved on the Pi (geo.py, docs/runbooks/weather.md) -----------

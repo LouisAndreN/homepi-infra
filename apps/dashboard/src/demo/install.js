@@ -12,7 +12,7 @@ export function installDemo() {
   if (typeof window === 'undefined' || !isDemo() || window.__homepiDemo) return
   window.__homepiDemo = true
   const orig = window.fetch.bind(window)
-  let contracts = D.demoContracts(), presets = []
+  let contracts = D.demoContracts(), presets = [], expenses = D.demoExpenses()
   window.fetch = async (input, init = {}) => {
     const req = input instanceof Request ? input : null
     const u = new URL(req ? req.url : String(input), location.href), method = (init.method || req?.method || 'GET').toUpperCase(), p = u.pathname
@@ -24,6 +24,13 @@ export function installDemo() {
     if (!p.startsWith('/api/')) return orig(input, init)
     // the admin API
     if (p === '/api/admin/contracts') { if (method === 'PUT') { try { contracts = { ...contracts, ...JSON.parse(body) } } catch {} } return json(contracts) }
+    // v1.103.0: imported files stay in this page's memory, like every other write of the demo
+    if (p === '/api/admin/expenses') {
+      if (method === 'DELETE') { expenses = { items: [], balance: null }; return json({ ok: true }) }
+      if (method === 'POST') { const b = JSON.parse(body || '{}'), known = new Set(expenses.items.map(x => x.id)), fresh = (b.items || []).filter(x => !known.has(x.id))
+        expenses = { items: [...expenses.items, ...fresh], balance: b.balance || expenses.balance }; return json({ added: fresh.length, received: (b.items || []).length, total: expenses.items.length }) }
+      return json(expenses)
+    }
     if (p === '/api/admin/devices') return json(D.devicesList())
     if (p.startsWith('/api/admin/devices/')) return json({ ok: true })
     if (p === '/api/admin/routines') return json(method === 'PUT' ? JSON.parse(body || '{}') : D.ROUTINES)

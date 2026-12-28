@@ -7,6 +7,9 @@ import { useChartTextK } from '../hooks/usePhone.js'
 import { dailyCosts } from '../energy/tariff.js'
 import { salaryByMonth, savingsOverDays, yearForecast, avgElec, categoryDays, monthTotals } from '../energy/savings.js'
 import { accountNow } from '../energy/account.js'
+import { withBankBalance, byMonth } from '../energy/spending.js'
+import { useExpenses } from '../hooks/useExpenses.js'
+import { Expenses } from './Expenses.jsx'
 import { MASK, moneyMasked } from '../money.js'
 
 // GitHub-style calendar of the daily bill over a year: one cell per day, columns are weeks (Monday first).
@@ -96,7 +99,10 @@ export function monthRanges(keys) {
 // year's figures are in the large view (a double tap)
 export function EnergyCalendar({ energy, weatherKinds, contract, compact = false }) {
   const { days, byKey } = energy
-  const { income } = useStore()
+  // v1.103.0: the expenses imported from files; the account starts again from the bank's own balance
+  const { income: typedIncome, presenting } = useStore(), expenses = useExpenses(!presenting), [showExpenses, setShowExpenses] = useState(false)
+  const income = useMemo(() => withBankBalance(typedIncome, expenses.balance), [typedIncome, expenses.balance])
+  const spentMonth = useMemo(() => byMonth(expenses.items)[0] || null, [expenses.items])
   const costs = useMemo(() => dailyCosts(days, contract), [days, contract])
   // the savings of every day of the grid (v1.66.0), when a salary is known
   const grid0 = useMemo(() => calendarGrid(Date.now()), [days.length]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -214,6 +220,11 @@ export function EnergyCalendar({ energy, weatherKinds, contract, compact = false
               {tr('{v} on {date}', { v: yen(acc.start), date: dayMonth(acc.asOf) })} · {tr('+{v} received', { v: yen(acc.received) })} · {tr('−{v} spent', { v: yen(acc.spent) })}</div>}
             {acc.missing.length > 0 && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--warn)' }}>⚠ {tr('Amount to enter: {what}', { what: acc.missing.map(p => p.label).join(', ') })}</div>}
           </div>) })()}
+      {!presenting && <div style={{ textAlign: 'center', marginBottom: compact ? 'var(--sp-1)' : 'var(--sp-3)' }}>
+        <button onClick={() => setShowExpenses(true)} className="hp-focus-visible" style={{ padding: '6px 14px', borderRadius: 999, border: '0.5px solid var(--border)', background: 'var(--bg2)', color: 'var(--text)', fontSize: 'var(--fs-xs)', cursor: 'pointer' }}>
+          {spentMonth ? <>{tr('Spent in {month}', { month: monthYear(new Date(+spentMonth.month.slice(0, 4), +spentMonth.month.slice(5) - 1, 1)) })} <b style={{ fontFamily: 'var(--mono)' }}>{yen(spentMonth.total)}</b> ›</> : `📁 ${tr('Import expenses')}`}</button>
+      </div>}
+      {showExpenses && <Expenses data={expenses} onClose={() => setShowExpenses(false)} />}
       {/* the rest centred in the page below the account */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
       {!compact && series && cats.length > 1 && <div role="tablist" aria-label={tr('Category')} style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>

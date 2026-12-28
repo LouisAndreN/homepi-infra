@@ -210,6 +210,12 @@ export function demoContracts(now = Date.now()) {
     account: { balance: 1250000, asOf: ymd(now - 3 * DAY) },
   } }
 }
+// v1.103.0: fictional shops, three months
+export function demoExpenses(now = Date.now()) {
+  const shops = [['Demo Supermarket', 2480, 'paypay'], ['Corner Store', 640, 'paypay'], ['Station Cafe', 520, 'paypay'], ['Book Shop', 1980, 'smbc_card'], ['Train Pass', 9800, 'smbc_card'], ['Ramen House', 980, 'paypay'], ['Drugstore', 1340, 'smbc_card']]
+  return { balance: null, items: Array.from({ length: 60 }, (_, i) => { const [shop, base, source] = shops[(i * 3) % 7], date = ymd(now - i * 1.5 * DAY)
+    return { id: `${source}-demo${i}`, source, kind: 'purchase', date, shop, amount: base + (i * 37) % 400, pending: false } }) }
+}
 const W = (x1, y1, x2, y2) => ({ id: `w${x1}${y1}${x2}${y2}`, x1, y1, x2, y2, thickness: 10 })
 export const FLOORPLAN = { buildings: [{ id: 'b0', name: 'Demo home', apartments: [{ id: 'a0', name: 'Apartment', floors: [{ id: 'f0', name: 'Floor', level: 0,
   walls: [W(0, 0, 640, 0), W(640, 0, 640, 420), W(640, 420, 0, 420), W(0, 420, 0, 0), W(320, 0, 320, 420), W(320, 230, 640, 230)],
