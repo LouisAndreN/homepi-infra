@@ -5,6 +5,8 @@ import { useFlux, FLUX } from '../hooks/useInflux.js'
 import { useT } from '../store/index.jsx'
 import { SensorsTab } from './SensorsTab.jsx'
 import { useRoomFocus, setRoomFocus } from '../roomFocus.js'
+import { usePhone } from '../hooks/usePhone.js'
+import { PhonePlan } from '../components/PhonePlan.jsx'
 
 // Mirrors TIMELINE_RANGES of FloorPlanEditor.jsx; duplicated here because this file cannot
 // import an internal, non-exported const of the editor. If you change the ranges
@@ -15,8 +17,26 @@ const RANGE_QUERY = {
   d30: { start: '-30d', every: '6h' },
 }
 
-// split (landscape, v1.33.0): the plan on the left, Sensors (the timeline) on the right
+// v1.101.0: a phone consults the plan (PhonePlan: values and trends in each room), it never edits it
 export function FloorPlanTab({ split = false }) {
+  return usePhone() ? <PhoneFloorPlan split={split} /> : <EditableFloorPlan split={split} />
+}
+
+function PhoneFloorPlan({ split }) {
+  const [plan, setPlan] = useState(null), sel = useRoomFocus()
+  useEffect(() => { document.documentElement.style.setProperty('--fp-split', '50%') }, [])
+  return (
+    <div style={{ display:'flex', height:'100%', overflow:'hidden' }}>
+      <div style={{ flex:1, minWidth:0 }}><PhonePlan onPlan={setPlan} sel={sel} onPick={key => setRoomFocus(key, { open: !split })}/></div>
+      {split && <div style={{ flex:1, minWidth:0, minHeight:0, borderLeft:'1px solid var(--border-strong)', display:'flex', flexDirection:'column', overflow:'hidden' }}>
+        <SensorsTab plan={plan} selKey={sel} onClearSel={() => setRoomFocus(null)}/>
+      </div>}
+    </div>
+  )
+}
+
+// split (landscape, v1.33.0): the plan on the left, Sensors (the timeline) on the right
+function EditableFloorPlan({ split = false }) {
   const t = useT()
   const [rangeKey, setRangeKey] = useState('h24')
   // shared with Sensors beside the plan (v1.34.0): the plan (zone colours edited show at once) and the zone picked.

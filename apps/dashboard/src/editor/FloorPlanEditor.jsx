@@ -1921,7 +1921,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
       const p=heatCursorPending.current
       if(!p)return
       const{x,y}=getWorld(p.cx,p.cy,false)
-      setHoverDetail(hitTestElement(floor,x,y))
+      setHoverDetail(hitTestElement(mode==='edit'?floor:{...floor,furniture:[]},x,y))
       if(showIAQ&&sampleAt){
         const s=sampleAt(x,y)
         setHeatCursor(s?{x,y,screenX:p.cx,screenY:p.cy,value:s.value}:null)
@@ -2280,7 +2280,8 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
               </>}
               {showIAQ&&showRel&&confUrl&&<image href={confUrl} x={hmX0} y={hmY0} width={hmW} height={hmH} style={{pointerEvents:'none'}}/>}
 
-              {showFurn&&(floor.furniture||[]).map(f=><FurnitureEl key={f.id} f={f} isSelected={selectedIds.has(f.id)} tool={tool} onSelect={selectEl} onStartDrag={startDrag} onErase={eraseEl}/>)}
+              {/* v1.101.0: the furniture is for editing only (appliances: editing and the cursor view, where a tap shows them) */}
+              {mode==='edit'&&showFurn&&(floor.furniture||[]).map(f=><FurnitureEl key={f.id} f={f} isSelected={selectedIds.has(f.id)} tool={tool} onSelect={selectEl} onStartDrag={startDrag} onErase={eraseEl}/>)}
 
               <WallLayer walls={floor.walls||[]} openings={floor.openings||[]} selectedIds={selectedIds} tool={tool}
                 onWallClick={(w,e)=>{if(tool==='erase')eraseEl(w.id);else selectEl(w,e)}}
@@ -2295,7 +2296,7 @@ export function FloorPlanEditor({deviceReadings={},onRangeChange,onModeChange,on
               {placingPreview}
 
               {(floor.stairs||[]).map(s=><StairsEl key={s.id} s={s} isSelected={selectedIds.has(s.id)} tool={tool} onSelect={selectEl} onErase={eraseEl}/>)}
-              {showAppl&&(floor.appliances||[]).map(a=><ApplianceEl key={a.id} a={a} isSelected={selectedIds.has(a.id)} tool={tool} onSelect={selectEl} onStartDrag={startDrag} onErase={eraseEl}/>)}
+              {(mode==='edit'||view==='cursor')&&showAppl&&(floor.appliances||[]).map(a=><ApplianceEl key={a.id} a={a} isSelected={selectedIds.has(a.id)} tool={tool} onSelect={selectEl} onStartDrag={startDrag} onErase={eraseEl}/>)}
               {showSens&&(floor.sensors||[]).map(s=><SensorEl key={s.id} s={s} isSelected={selectedIds.has(s.id)} walls={floor.walls||[]} tool={tool} onSelect={selectEl} onStartDrag={startDrag} onErase={eraseEl}/>)}
 
               {drawing&&<>

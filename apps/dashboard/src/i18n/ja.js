@@ -547,4 +547,12 @@ export const JA = {
   "Security: {what}": "セキュリティ：{what}",
   "Security: state unknown": "セキュリティ：状態不明",
   "A starting point: every salary and bonus paid after this date is added, the spending of the contract is taken off day by day.": "起点の残高です。この日より後の給与と賞与を加え、契約の支出を日割りで差し引きます。",
+  // v1.101.0
+  "Floor plan": "間取り",
+  "rising": "上昇中",
+  "falling": "低下中",
+  "steady": "安定",
+  "no reading": "測定値なし",
+  "No plan yet: draw it on a tablet or a computer.": "間取りがまだありません。タブレットかパソコンで作成してください。",
+  "↑ rising · ↓ falling · ~ steady, over 30 min": "↑ 上昇・↓ 低下・~ 安定（過去30分）",
 }

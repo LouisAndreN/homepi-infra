@@ -547,4 +547,12 @@ export const FR = {
   "Security: {what}": "Sécurité : {what}",
   "Security: state unknown": "Sécurité : état inconnu",
   "A starting point: every salary and bonus paid after this date is added, the spending of the contract is taken off day by day.": "Point de départ : chaque salaire et bonus versé après cette date s'ajoute, les dépenses du contrat sont déduites jour par jour.",
+  // v1.101.0
+  "Floor plan": "Plan",
+  "rising": "en hausse",
+  "falling": "en baisse",
+  "steady": "stable",
+  "no reading": "aucune mesure",
+  "No plan yet: draw it on a tablet or a computer.": "Pas encore de plan : dessine-le sur une tablette ou un ordinateur.",
+  "↑ rising · ↓ falling · ~ steady, over 30 min": "↑ hausse · ↓ baisse · ~ stable, sur 30 min",
 }

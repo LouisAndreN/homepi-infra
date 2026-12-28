@@ -1,8 +1,9 @@
 // Sensors on a phone (v1.99.0): no history there. By metric, one row per room: the latest value, the day's mean and
 // its range (energy/dayStats.js). The track runs from the day's lowest to its highest value over all the rooms: the
-// bar is the room's range, the line its mean, the dot now. Tablets and computers keep the timeline.
+// bar is the room's range, the line its mean, the dot now. v1.101.0: no colour per room on a phone. Tablets and computers keep the timeline.
 import { useEffect, useMemo, useState } from 'react'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
+import { useFloorPlan } from '../hooks/useFloorPlan.js'
 import { roomsFromPlan } from '../energy/rooms.js'
 import { roomsToday, dayScale } from '../energy/dayStats.js'
 import { statusColorForValue } from '../hooks/thresholds.js'
@@ -20,16 +21,10 @@ export function RoomsToday({ plan: planProp = null, selKey = null, onClearSel = 
   const tr = useTr()
   const [day, setDay] = useState(midnight)
   useEffect(() => { const t = setInterval(() => setDay(midnight()), 60000); return () => clearInterval(t) }, [])
-  const [fetched, setFetched] = useState(null)
-  useEffect(() => {
-    if (planProp) return
-    const get = () => fetch('/api/admin/floorplans').then(r => r.ok ? r.json() : null).then(p => p && setFetched(p)).catch(() => {})
-    get(); const t = setInterval(get, 60000); return () => clearInterval(t)
-  }, [!!planProp]) // eslint-disable-line react-hooks/exhaustive-deps
-  const plan = planProp || fetched
+  const plan = useFloorPlan(planProp)
   const roomOf = useMemo(() => {
-    const m = new Map(roomsFromPlan(plan).flatMap(r => r.deviceIds.map(id => [id, { key: r.key, label: r.label, color: r.color }])))
-    return id => m.get(id) || { key: `dev:${id}`, label: `${tr('Unplaced')} · ${id.slice(-8)}`, color: 'var(--text3)' }
+    const m = new Map(roomsFromPlan(plan).flatMap(r => r.deviceIds.map(id => [id, { key: r.key, label: r.label }])))
+    return id => m.get(id) || { key: `dev:${id}`, label: `${tr('Unplaced')} · ${id.slice(-8)}` }
   }, [plan, tr])
   const hist = useFlux(FLUX.allMetricsHistory(`time(v: "${new Date(day).toISOString()}")`, '5m'), 60000), last = useFlux(FLUX.allLast(), 15000)
   const panels = useMemo(() => METRICS.map(m => ({ m, rooms: roomsToday(hist.data, last.data, m.field, roomOf) })).filter(p => p.rooms.length), [hist.data, last.data, roomOf])
@@ -55,14 +50,13 @@ export function RoomsToday({ plan: planProp = null, selKey = null, onClearSel = 
                 padding: '8px 0', borderTop: '0.5px solid var(--border)', opacity: picked && r.key !== selKey ? 0.35 : 1 }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-sm)', fontWeight: 600 }}>
-                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: r.color, flexShrink: 0 }} />
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
                     {!r.live && <span style={{ color: 'var(--warn)', fontSize: 'var(--fs-xs)', fontWeight: 400, whiteSpace: 'nowrap' }}>⚠ {tr('last at {t}', { t: hm(r.at) })}</span>}
                   </div>
                   <div aria-hidden="true" style={{ position: 'relative', height: 8, margin: '7px 4px 5px', borderRadius: 4, background: 'var(--bg3)' }}>
-                    <span style={{ position: 'absolute', top: 0, bottom: 0, left: `${x(r.min)}%`, width: `${Math.max(1.5, x(r.max) - x(r.min))}%`, borderRadius: 4, background: r.color, opacity: 0.45 }} />
+                    <span style={{ position: 'absolute', top: 0, bottom: 0, left: `${x(r.min)}%`, width: `${Math.max(1.5, x(r.max) - x(r.min))}%`, borderRadius: 4, background: 'var(--accent-vivid)', opacity: 0.45 }} />
                     <span style={{ position: 'absolute', top: -3, bottom: -3, left: `${x(r.avg)}%`, width: 2, marginLeft: -1, background: 'var(--text)' }} />
-                    <span style={{ position: 'absolute', top: -1, left: `${x(r.last)}%`, width: 10, height: 10, marginLeft: -5, borderRadius: '50%', background: r.color, border: '2px solid var(--bg)', boxSizing: 'border-box' }} />
+                    <span style={{ position: 'absolute', top: -1, left: `${x(r.last)}%`, width: 10, height: 10, marginLeft: -5, borderRadius: '50%', background: 'var(--accent-vivid)', border: '2px solid var(--bg)', boxSizing: 'border-box' }} />
                   </div>
                   <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text2)', fontFamily: 'var(--mono)' }}>
                     {tr('avg')} {f(r.avg)} · {f(r.min)}–{f(r.max)} <span style={{ color: 'var(--text3)' }}>(Δ {f(r.max - r.min)})</span></div>
