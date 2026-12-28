@@ -77,6 +77,12 @@ device), and readings a device buffered offline were stored at their arrival tim
   (OTA, reversible), then the same processor for NILM.
 - A `ts` before 2023-11-14 or more than 5 minutes ahead of the Pi clock (a device without NTP time)
   keeps the arrival time: `json_time_key` would have stored it in 1970, outside the retention.
+- A `ts` older than 29 days is dropped (v1.98.2). InfluxDB refuses a point past the 30-day retention (422),
+  Telegraf then never acknowledges the messages of that write, and the broker stops sending to
+  `telegraf-sensors` at `max_inflight_messages` (100): sensors stop, NILM (its own session) goes on and
+  every alert stays silent. Source of such a `ts`: the last will, built once when a device boots.
+  Check: `grep telegraf-sensors /var/log/mosquitto/mosquitto.log` shows "Outgoing messages are being dropped".
+  Remove the cause before restarting Telegraf: the session gives the same messages back.
 - Readings a device buffered offline (`data_buffer_flush`, QoS 0, `buffered: true`) now land at their
   own time; as QoS 0 they are still lost if Telegraf is down at that moment.
 

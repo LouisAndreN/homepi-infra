@@ -2,15 +2,16 @@ import { tr } from '../i18n/tr.js'   // v1.80.0: translated texts
 import { useState, useEffect } from 'react'
 import { usePresenceWindow } from '../hooks/useDeviceStatus.js'
 import { useFlux, FLUX } from '../hooks/useInflux.js'
+import { splitGaps, polylineOf } from '../hooks/timeSegments.js'
 import { statusColorForValue, METRIC_DOMAIN, METRIC_UNIT, METRIC_LABEL } from '../hooks/thresholds.js'
 import { Modal } from './Modal.jsx'
 
 
 
 const RANGE_CFG = {
-  h24: { label:'24h', start:'-24h', every:'5m'  },
-  d7:  { label:'7j',  start:'-7d',  every:'1h'  },
-  d30: { label:'30j', start:'-30d', every:'6h'  },
+  h24: { label:'24h', start:'-24h', every:'5m', ms:864e5,      stepMs:3e5 },
+  d7:  { label:'7j',  start:'-7d',  every:'1h', ms:7 * 864e5,  stepMs:36e5 },
+  d30: { label:'30j', start:'-30d', every:'6h', ms:30 * 864e5, stepMs:216e5 },
 }
 
 const STATUS_META = {
@@ -101,7 +102,8 @@ function PresenceTimeline({ deviceId, rangeKey, setRangeKey }) {
 
 // ── Metric-focused mini chart: a light version of AxisChart (FloorPlanEditor),
 // same thresholds/domains shared through hooks/thresholds.js, without the solar markers.
-function MiniAxisChart({ series, metric, height = 130 }) {
+// Points sit at their own time (they were spaced by index: an outage disappeared); a gap over 3 windows is left empty.
+function MiniAxisChart({ series, metric, windowMs, stepMs, height = 130 }) {
   if (!series.length) return null
   const vals = series.map(p => p.v)
   const [domMin, domMax] = METRIC_DOMAIN[metric] || [Math.min(...vals), Math.max(...vals)]
@@ -109,7 +111,9 @@ function MiniAxisChart({ series, metric, height = 130 }) {
   const W = 400, PAD = { left:8, right:8, top:8, bottom:8 }
   const pw = W - PAD.left - PAD.right, ph = height - PAD.top - PAD.bottom
   const yOf = v => PAD.top + (1 - (Math.max(domMin, Math.min(domMax, v)) - domMin) / range) * ph
-  const pts = series.map((p, i) => `${PAD.left + (i / (series.length - 1)) * pw},${yOf(p.v)}`).join(' ')
+  const to = Date.now(), from = to - windowMs
+  const xOf = t => PAD.left + Math.min(1, Math.max(0, (t - from) / windowMs)) * pw
+  const fmt = t => new Date(t).toLocaleString([], windowMs <= 864e5 ? { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false } : { month:'2-digit', day:'2-digit' })
   const last = series.at(-1).v
   const color = statusColorForValue(metric, last)
 
@@ -119,8 +123,13 @@ function MiniAxisChart({ series, metric, height = 130 }) {
         {last.toFixed(1)}{METRIC_UNIT[metric] || ''}
       </div>
       <svg width="100%" viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none">
-        <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+        {splitGaps(series, stepMs * 3).map((seg, i) => (
+          <polyline key={i} points={polylineOf(seg, xOf, yOf)} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+        ))}
       </svg>
+      <div style={{ display:'flex', justifyContent:'space-between', fontSize:9, color:'var(--text3)', fontFamily:'var(--mono)' }}>
+        <span>{fmt(from)}</span><span>{fmt(to)}</span>
+      </div>
     </div>
   )
 }
@@ -167,7 +176,7 @@ function MetricTabs({ deviceId, readings, rangeKey }) {
       </div>
       {series.length < 2
         ? <div style={{ height:120, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--text3)', fontSize:12 }}>{tr('Not enough data')}</div>
-        : <MiniAxisChart series={series} metric={shown}/>
+        : <MiniAxisChart series={series} metric={shown} windowMs={cfg.ms} stepMs={cfg.stepMs}/>
       }
     </div>
   )
@@ -230,4 +239,4 @@ export function DeviceDetailModal({ device, readings, onClose }) {
       </div>
     </Modal>
   )
-}
+}

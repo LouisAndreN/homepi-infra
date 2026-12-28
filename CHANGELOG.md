@@ -21,6 +21,13 @@ once those minutes left the 28-day window (budget 95.3 % on 2026-12-26), with no
 v1.98.1: ADR 0001 sets a limit for warnings: fixed, silenced with a reason and an end date, or the rule
 changed, within 24 hours. `SystemdUnitFailed` had fired for more than a day on 2026-12-25 without action.
 
+v1.98.2 (2026-12-28): sensor data stopped being stored at 00:45 on 2026-12-28 while the NILM went on
+(docs/incidents/2026-12-28-telegraf-sensor-session-blocked.md). Telegraf now drops an `iot_sensors` point whose
+device time is older than 29 days instead of sending it to InfluxDB: refused writes are never acknowledged to the
+broker, and 100 unacknowledged messages stop the sensor session. Dashboard: in a device's detail, the chart places
+each point at its own time (they were spaced by index, so an outage disappeared) and leaves a gap empty.
+
+- `v1.98.2` 2026-12-28: sensor data stored again: Telegraf drops points past the retention; device charts keep real times
 - `v1.98.1` 2026-12-27: warnings are closed within 24 hours (ADR 0001)
 - `v1.98.0` 2026-12-26: NILM accuracy checks stored on the Pi (held back until the API error budget recovered, no exception)
 
