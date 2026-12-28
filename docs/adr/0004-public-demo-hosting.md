@@ -1,6 +1,6 @@
 # ADR 0004: the public demo is a static build in its own account, published on release tags
 
-Status: accepted, 2026-12-08.
+Status: accepted, 2026-12-08; cost and WAF revised 2026-12-28.
 
 ## Context
 
@@ -43,6 +43,22 @@ validation, A/AAAA alias) now live in the parent zone, written by this root with
 The label is `homepi`: the domain will carry one subdomain per public project and a portfolio at its root.
 Moving to a delegated zone later, when a project gets its own account and changes its DNS often, is a
 cut-over of a few minutes (create the zone, copy the records, add the NS delegation, remove them here).
+
+## Revision 2026-12-28: a bill that cannot follow traffic
+
+Point 5 held for visitors, not for someone downloading the site in a loop: past the free tier, Japan costs
+0.114 USD a GB, about 1,000 USD for 10 TB. The budget alarm warns hours later and stops nothing.
+
+- **The distribution goes on CloudFront's flat-rate Free plan:** 0 USD, no overage charge, attacks included. Past
+  1 million requests or 100 GB a month, AWS may slow the site down; it does not charge.
+- **What it asks for:** a WAF web ACL (one rule: 2,000 requests in five minutes from one address, then blocked;
+  blocked requests do not count), and no response headers policy of our own. A CloudFront Function writes the same
+  security headers instead.
+- **SCP:** WAF and the flat-rate plans are allowed in us-east-1 too, like ACM, because CloudFront takes them there.
+- **Rejected:** a Lambda that disables the distribution on a budget alarm. Billing data comes hours late, so the bill
+  runs meanwhile, and anyone could then switch the demo off on purpose.
+- **Limits:** the plan covers CloudFront, WAF and an S3 credit, not the whole account; the budget alarm stays. Error
+  answers (403) no longer carry the headers: they hold no page.
 
 ## Alternatives rejected
 

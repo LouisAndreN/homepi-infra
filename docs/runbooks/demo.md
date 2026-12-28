@@ -42,6 +42,31 @@ by `.github/workflows/demo-deploy.yml` on every v* tag.
 6. **First publication:** Actions > demo-deploy > Run workflow, on the latest tag. The last step checks that
    the public page references the new script and carries a CSP header.
 
+## Free plan without overage (once, v1.102.0)
+
+Until step 3 the web ACL is charged at the usual WAF price: do the three steps in a row.
+
+1. **SCP** (allows WAF and the flat-rate plans in us-east-1):
+   ```bash
+   awsmgmt && cd ~/homepi-infra/terraform/aws/org && tfinit_mgmt && terraform plan -out=/tmp/org.plan
+   ```
+   Expected: 1 change, `homepi-guardrails`, nothing created or destroyed. Then `terraform apply /tmp/org.plan`.
+2. **Demo root:**
+   ```bash
+   cd ~/homepi-infra/terraform/aws/demo && tfinit_mgmt && terraform plan -out=/tmp/demo.plan
+   ```
+   Expected: 2 creations (function, web ACL), 1 change (distribution), nothing destroyed. Then
+   `terraform apply /tmp/demo.plan`: a few minutes, the site stays up.
+3. **Subscribe** (AWS CLI 2.36.12 or later):
+   ```bash
+   ~/homepi-infra/scripts/demo/flat-rate-plan subscribe
+   ```
+   `ok   Free plan active: no overage charge`. Then run the Checks below: the CSP header must still be there.
+
+`flat-rate-plan status` tells where it stands. To leave the plan (needed before destroying the distribution):
+CloudFront console > the distribution > manage plan > cancel; traffic is then billed by use again. If the plan is
+refused and will not be used, revert this release's Terraform: the web ACL costs a few dollars a month on its own.
+
 ## Checks
 
 ```bash

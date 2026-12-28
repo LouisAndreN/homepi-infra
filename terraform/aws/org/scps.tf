@@ -64,8 +64,9 @@ data "aws_iam_policy_document" "guardrails" {
       "tax:*", "trustedadvisor:*", "cloudfront:*", "waf:*", "shield:*", "globalaccelerator:*",
       "s3:GetAccountPublicAccessBlock", "s3:PutAccountPublicAccessBlock", "s3:ListAllMyBuckets",
       "notifications:*", "cost-optimization-hub:*",
-      # ACM: CloudFront takes certificates from us-east-1 only (the demo); limited by DenyAcmOutsideTokyoAndVirginia
-      "acm:*",
+      # CloudFront takes its certificate (ACM), its web ACL (WAF) and its flat-rate plan from us-east-1 only (the
+      # demo); limited by DenyAcmOutsideTokyoAndVirginia
+      "acm:*", "wafv2:*", "pricingplanmanager:*",
     ]
     resources = ["*"]
     condition {
@@ -83,12 +84,12 @@ data "aws_iam_policy_document" "guardrails" {
     }
   }
 
-  # ACM is exempt above for one reason: a CloudFront certificate must live in us-east-1 (public demo,
-  # ADR 0004). Everywhere else than Tokyo and us-east-1, it stays denied.
+  # ACM, and since v1.102.0 WAF and the flat-rate plans, are exempt above for one reason: CloudFront takes them
+  # from us-east-1 (public demo, ADR 0004). Everywhere else than Tokyo and us-east-1, they stay denied.
   statement {
     sid       = "DenyAcmOutsideTokyoAndVirginia"
     effect    = "Deny"
-    actions   = ["acm:*"]
+    actions   = ["acm:*", "wafv2:*", "pricingplanmanager:*"]
     resources = ["*"]
     condition {
       test     = "StringNotEquals"

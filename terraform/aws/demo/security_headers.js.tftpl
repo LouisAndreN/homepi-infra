@@ -1,0 +1,7 @@
+// Rendered by Terraform (site.tf): the headers come from local.security_headers
+var HEADERS = ${headers};
+function handler(event) {
+  var response = event.response;
+  Object.keys(HEADERS).forEach(function (name) { response.headers[name] = { value: HEADERS[name] }; });
+  return response;
+}

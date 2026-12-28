@@ -85,6 +85,35 @@ resource "aws_s3_bucket_policy" "demo" {
 
 # Security headers. The build has no inline script (register-sw.js, v1.86.0) and fetches nothing outside
 # its origin; React sets styles through the DOM, and index.html keeps one small inline <style>.
+# Written by a function at the edge (v1.102.0): the flat-rate Free plan (flat_rate.tf) refuses a response headers
+# policy of our own. It does not run on an error answer (403 of a missing file): that one carries no page.
+locals {
+  security_headers = {
+    "content-security-policy" = join("; ", [
+      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'",
+      "manifest-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'self'",
+      "form-action 'none'", "frame-ancestors 'none'",
+    ])
+    "strict-transport-security" = "max-age=31536000; includeSubDomains"
+    "x-content-type-options"    = "nosniff"
+    "x-frame-options"           = "DENY"
+    "referrer-policy"           = "no-referrer"
+    "permissions-policy"        = "camera=(), microphone=(), geolocation=(), payment=()"
+  }
+}
+
+resource "aws_cloudfront_function" "security_headers" {
+  provider = aws.demo
+  name     = "homepi-demo-security-headers"
+  runtime  = "cloudfront-js-2.0"
+  comment  = "Security headers of the demo"
+  publish  = true
+  code     = templatefile("${path.module}/security_headers.js.tftpl", { headers = jsonencode(local.security_headers) })
+}
+
+# The policy that carried them until v1.102.0, attached to nothing: CloudFront refuses to delete it in the apply that
+# detaches it. Free. Remove this block in a later release.
 resource "aws_cloudfront_response_headers_policy" "demo" {
   provider = aws.demo
   name     = "homepi-demo-security"
@@ -132,7 +161,8 @@ resource "aws_cloudfront_distribution" "demo" {
   default_root_object = "index.html"
   http_version        = "http2and3"
   is_ipv6_enabled     = true
-  # Edge locations in Asia (Japan included), North America and Europe; the always-free tier covers the traffic
+  web_acl_id          = aws_wafv2_web_acl.demo.arn # required by the flat-rate plan (flat_rate.tf)
+  # Edge locations in Asia (Japan included), North America and Europe
   price_class = "PriceClass_200"
 
   origin {
@@ -142,13 +172,17 @@ resource "aws_cloudfront_distribution" "demo" {
   }
 
   default_cache_behavior {
-    target_origin_id           = "demo-bucket"
-    viewer_protocol_policy     = "redirect-to-https"
-    allowed_methods            = ["GET", "HEAD"]
-    cached_methods             = ["GET", "HEAD"]
-    compress                   = true
-    cache_policy_id            = "658327ea-f89d-4fab-a63d-7e88639e58f6" # Managed-CachingOptimized
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.demo.id
+    target_origin_id       = "demo-bucket"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    compress               = true
+    cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6" # Managed-CachingOptimized
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.security_headers.arn
+    }
   }
 
   restrictions {

@@ -1,0 +1,40 @@
+#!/bin/bash
+# flat-rate-plan-test: with a fake AWS CLI. It must never ask for a paid plan, never act outside the demo account,
+# and never subscribe a distribution that is not ready.
+set -uo pipefail
+S="$(cd "$(dirname "$0")/.." && pwd)/flat-rate-plan"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; fails=0; ACC=111111111111
+cat > "$T/aws" <<'FAKE'
+#!/bin/bash
+echo "$*" >> "$F/calls"
+case "$1 $2" in
+  "sts assume-role") printf 'k\ts\tt\n' ;;
+  "sts get-caller-identity") echo "${WHO:-111111111111}" ;;
+  "cloudfront list-distributions") printf 'arn:aws:cloudfront::111111111111:distribution/E1\t%s\t%s\n' "${ACL-arn:aws:wafv2:us-east-1:111111111111:global/webacl/homepi-demo/a1}" "${STATE:-Deployed}" ;;
+  "pricing-plan-manager help") exit "${OLD:-0}" ;;
+  "pricing-plan-manager list-subscriptions") if [ "${SUB:-}" = 1 ] || grep -q create-subscription "$F/calls"; then id=E1; else id=E2; fi
+    echo "{\"subscriptionSummaries\":[{\"planTier\":\"FREE\",\"status\":\"ACTIVE\",\"resourceArns\":[\"arn:aws:cloudfront::111111111111:distribution/$id\"]}]}" ;;
+  "pricing-plan-manager create-subscription") [ -z "${REFUSE:-}" ] || exit 254; echo '{}' ;;
+esac
+FAKE
+chmod +x "$T/aws"
+run() { # run 0|1 created|none label command [VAR=value...]
+  local want=$1 made=$2 label=$3 cmd=$4 rc got=none; shift 4
+  : > "$T/calls"
+  env PATH="$T:$PATH" F="$T" TF_VAR_demo_account_id="$ACC" "$@" "$S" "$cmd" > "$T/out" 2>&1; rc=$?
+  grep -q create-subscription "$T/calls" && got=created
+  if [ "$rc" = "$want" ] && [ "$got" = "$made" ]; then echo "ok   $label"; else echo "FAIL $label (exit $rc, $got)"; cat "$T/out"; fails=$((fails + 1)); fi
+}
+run 1 none "status: a plan on another distribution does not count" status
+run 0 created "subscribe" subscribe
+if ! grep -q -- '--plan-tier FREE ' "$T/calls" || grep -qE 'PRO|BUSINESS|PREMIUM' "$T/calls"; then echo "FAIL the Free tier only"; fails=$((fails + 1)); fi
+run 0 none "again: nothing done" subscribe SUB=1
+run 0 none "status, subscribed" status SUB=1
+run 1 created "a subscription refused by AWS is an error" subscribe REFUSE=1
+run 1 none "no web ACL yet" subscribe ACL=
+run 1 none "distribution being deployed" subscribe STATE=InProgress
+run 1 none "another account" subscribe WHO=222222222222
+run 1 none "AWS CLI too old" subscribe OLD=252
+run 1 none "awsmgmt not run" subscribe TF_VAR_demo_account_id=
+echo "flat-rate-plan-test: $fails failure(s)"
+[ "$fails" -eq 0 ]
