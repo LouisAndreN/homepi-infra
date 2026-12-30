@@ -28,7 +28,7 @@ release, all of this would have been designed and tested the day the radio fails
 3. The Opal is a bridge only: reserved at 192.168.200.2 (dhcp-host), no egress at all, and on the Pi
    nothing but DHCP, DNS and NTP (nftables). Its admin is reached through an SSH tunnel via the Pi and
    restricted to the Pi's address on the Opal.
-4. The switch stays a manual, physical operation: the MAC in `10-iot0.link`, a controlled reboot, the
+4. The switch stays a manual, physical operation: the driver in `10-iot0.link` (its MAC until v1.105.0), a controlled reboot, the
    checks of the runbook, then the release of the file. It is not automated: it happens rarely, needs
    the Opal powered and cabled, and changes the path of every device.
 

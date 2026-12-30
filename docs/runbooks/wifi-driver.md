@@ -1,13 +1,13 @@
 # Runbook: IoT Wi-Fi radio, driver and kernel updates
 
 The IoT access point is `iot0` (v1.93.0): a stable name that `/etc/systemd/network/10-iot0.link`
-gives to the radio whose MAC it lists. hostapd, systemd-networkd (`20-wlx.network`, 192.168.200.1/24),
+gives to the interface whose driver it lists (by MAC until v1.105.0). hostapd, systemd-networkd (`20-wlx.network`, 192.168.200.1/24),
 nftables, node_exporter and the checks only know `iot0`.
 
 | Since | Radio | Driver |
 |---|---|---|
-| 2026-12-10 | Raspberry Pi 5 built-in Wi-Fi, 2c:cf:67:43:a0:2f | `brcmfmac`, in-tree |
-| until 2026-12-10 | Realtek RTL88x2BU USB key (0bda:b812), 00:13:ef:f2:70:90 | `88x2bu`, out-of-tree (DKMS) |
+| 2026-12-10 | Raspberry Pi 5 built-in Wi-Fi | `brcmfmac`, in-tree |
+| until 2026-12-10 | Realtek RTL88x2BU USB key (0bda:b812) | `88x2bu`, out-of-tree (DKMS) |
 
 The USB key froze on 2026-12-10 and then stopped answering on USB
 (`docs/incidents/2026-12-10-iot-ap-silent.md`). The built-in radio is a stopgap: its access point mode
@@ -16,11 +16,13 @@ MT7610U) and the Japanese radio certification (技適).
 
 ## Changing the radio
 
-1. Read the new radio's permanent MAC: `ethtool -P <ifname>` (or `ip link` before the rename).
-2. Change `PermanentMACAddress=` in `ansible/roles/network/files/10-iot0.link`, install the file on the
+1. Read the new radio's driver: `ethtool -i <ifname> | grep ^driver`. No other interface may use it.
+2. Change `Driver=` in `ansible/roles/network/files/10-iot0.link`, install the file on the
    Pi (`sudo install -m 0644 ... /etc/systemd/network/10-iot0.link`), reboot.
 3. Check: `ip -br link show iot0`, `sudo hostapd_cli -i iot0 status` (state=ENABLED),
    `sudo iw dev iot0 station dump | grep -c ^Station` (the 7 devices within 5 minutes).
+   With `MACAddressPolicy=random`, `cat /sys/class/net/iot0/addr_assign_type` is 3 (address set by udev),
+   not 0 (permanent).
 4. Release the repository change; the network role then finds no drift.
 
 ## Watchdog (v1.94.1)
@@ -53,7 +55,7 @@ LUA4-U3-AGTE-BK) that becomes `iot0`; the Pi stays router, firewall and DHCP ser
 the Pi runs either kind of access point without a release: hostapd starts only on a Wi-Fi `iot0`,
 `20-iot0-wired.network` configures an Ethernet `iot0`, the checks and alerts follow the kind in use, and
 the Opal has a reserved address (192.168.200.2) with no Internet and nothing but DHCP, DNS and NTP on
-the Pi (nftables). The switch is the MAC in `10-iot0.link` and a reboot (below).
+the Pi (nftables). The switch is the driver in `10-iot0.link` and a reboot (below).
 
 Preparation, from the laptop on a LAN port of the Opal (192.168.8.1), never on the IoT network:
 
@@ -71,21 +73,21 @@ Preparation, from the laptop on a LAN port of the Opal (192.168.8.1), never on t
 
 ### Switching to the spare (about 30 minutes, physical access)
 
-1. Buffalo adapter in a USB 3 port of the Pi. Its name and MAC (expected 90:96:f3:49:5b:a8):
-   `for d in /sys/class/net/*; do echo "${d##*/} $(ethtool -P "${d##*/}" 2>&1)"; done`
-2. Keep a copy, then point `iot0` at the adapter:
+1. Buffalo adapter in a USB 3 port of the Pi. Its driver (the interface that appeared):
+   `for d in /sys/class/net/*; do echo "${d##*/} $(ethtool -i "${d##*/}" 2>/dev/null | grep ^driver)"; done`
+2. Keep a copy, then point `iot0` at the adapter (replace DRIVER with the value read in step 1):
 
        sudo cp /etc/systemd/network/10-iot0.link /root/10-iot0.link.wifi
-       sudo sed -i 's/^PermanentMACAddress=.*/PermanentMACAddress=90:96:f3:49:5b:a8/' /etc/systemd/network/10-iot0.link
-       grep PermanentMACAddress /etc/systemd/network/10-iot0.link
+       sudo sed -i 's/^Driver=.*/Driver=DRIVER/' /etc/systemd/network/10-iot0.link
+       grep ^Driver= /etc/systemd/network/10-iot0.link
 
 3. Opal: WAN port to the adapter, powered on.
 4. Controlled reboot from the laptop: `scripts/homepi-controlled-reboot` (its checks expect no hostapd
    when `iot0` is wired). The built-in radio comes back as `wlan0`, unconfigured.
 5. Checks on the Pi: `networkctl status iot0` names `20-iot0-wired.network` and 192.168.200.1;
    `journalctl -u dnsmasq -b | grep -i dhcp` shows the Opal's request (no request within a minute: move
-   the cable to a LAN port of the Opal) and then the devices'; if the Opal asks with another MAC than its
-   label, change `dhcp-host` in `dnsmasq.conf` (by hand, then in the release of step 8); `ping -c 3
+   the cable to a LAN port of the Opal) and then the devices'; if the Opal asks with a MAC outside the
+   GL.iNet prefix 94:83:c4, change `dhcp-host` in `dnsmasq.conf` (by hand, then in the release of step 8); `ping -c 3
    192.168.200.2`; `ss -tnH state established '( sport = :8883 )' | wc -l` back to the device count.
 6. The Opal's admin, through the Pi only: `ssh -L 8443:192.168.200.2:443 homepi`, then
    https://127.0.0.1:8443 on the laptop. In Advanced settings (LuCI), the web admin and SSH accept
@@ -93,7 +95,7 @@ Preparation, from the laptop on a LAN port of the Opal (192.168.8.1), never on t
    of the Opal (a wired client of the same segment): the admin must not answer, and no device either.
 7. The watchdog cannot restart a wired access point: it gives up at once (`IotWatchdogGaveUp`) and the
    fix is to power-cycle the Opal. `IotAccessPointDown` now watches the link and the Opal's answer.
-8. Release the new `10-iot0.link` (MAC and the comment listing the radios) the same day: until then the
+8. Release the new `10-iot0.link` (driver and the comment listing the radios) the same day: until then the
    network role reports drift and the precheck refuses every tag.
 
 Back to the built-in radio: `sudo cp /root/10-iot0.link.wifi /etc/systemd/network/10-iot0.link`, the
@@ -125,9 +127,8 @@ taught:
 - The Opal had no Internet through the home router ("connected, but the Internet can't be accessed"):
   not needed, the firmware was current. A firmware update is a local upgrade (SYSTEM -> Upgrade ->
   Local Upgrade) from a file downloaded on the laptop and checked against its published SHA-256.
-- Addresses, from the labels (check them at the switch: `ethtool -P` for the adapter, the dnsmasq log for
-  the address the Opal asks a lease with): Opal 94:83:c4:9b:96:5d, Buffalo LUA4-U3-AGTE-BK
-  90:96:f3:49:5b:a8.
+- MAC addresses: on the labels of the two devices, not here (public repository). At the switch, the
+  dnsmasq log shows the address the Opal asks a lease with.
 - Upstream port: the GL.iNet documentation does not name it for Access Point mode. At the switch, cable
   the Opal's WAN port to the adapter; if no DHCP request from the Opal shows in
   `journalctl -u dnsmasq -f` within a minute, move the cable to a LAN port.
